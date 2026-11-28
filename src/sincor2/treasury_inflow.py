@@ -229,18 +229,31 @@ def _ensure_ledger_dir() -> None:
         logger.warning("Could not create ledger directory: %s", exc)
 
 
-def _find_inflow_by_key(*, tx_hash: str, source: str, note: str,
+def _find_inflow_by_key(*, tx_hash: Optional[str], source: str, note: str,
                         amount: float, asset: str,
-                        projected: bool) -> Optional[InflowEvent]:
-    """Existing ledger event for the same payment key, if one was
-    already appended (see the dedupe note in record_inflow)."""
+                        projected: bool,
+                        supersedes: Optional[str] = None) -> Optional[InflowEvent]:
+    """Existing ledger event for the same booking key, if one was
+    already appended (see the dedupe note in record_inflow).
+
+    Two key shapes, by whether the booking carries a settlement hash:
+
+    - With a hash: (tx_hash, source, note, amount, asset, projected) —
+      the original hunt-29 R1 key, unchanged.
+    - Without one (W-227): the hash-independent booking key (source,
+      note, amount, asset, projected, supersedes), matched only
+      against other hash-less rows.  ``supersedes`` is part of this
+      key because it is the one field that distinguishes two
+      otherwise-identical re-books of different projected events.
+    """
     try:
         if not _LEDGER_PATH.is_file():
             return None
         lines = _LEDGER_PATH.read_text(encoding="utf-8").splitlines()
     except OSError:
         return None
-    tx = tx_hash.lower()
+    tx = (tx_hash or "").lower()
+    want_supersedes = supersedes or None
     for line in lines:
         if not line.strip():
             continue
@@ -249,6 +262,8 @@ def _find_inflow_by_key(*, tx_hash: str, source: str, note: str,
         except json.JSONDecodeError:
             continue
         if (row.get("tx_hash") or "").lower() != tx:
+            continue
+        if not tx and (row.get("supersedes") or None) != want_supersedes:
             continue
         if row.get("source") != source or row.get("note") != note:
             continue
@@ -299,6 +314,12 @@ def record_inflow(
     excluded from ledger aggregates so a projected->realized transition
     counts exactly once.  The ledger stays append-only: nothing is edited
     or deleted.
+
+    Idempotent on the booking key: re-recording the same booking
+    returns the existing event instead of appending a duplicate.
+    Bookings with a settlement hash key on the hash; bookings without
+    one key on (source, note, amount, asset, projected, supersedes)
+    (W-227).
     """
     if amount < 0:
         raise ValueError("inflow amount must be non-negative")
@@ -320,29 +341,43 @@ def record_inflow(
 
     with _lock:
         with _ledger_file_lock():
-            if tx_hash:
-                # Crash-safe idempotency (hunt-29 R1): a caller can crash
-                # after this append but before its own commit lands, then
-                # retry. An identical (tx_hash, source, note, amount,
-                # asset, projected) row already in the ledger IS that
-                # payment — return it instead of appending a duplicate.
-                # The check + append run under the OS ledger lock
-                # (NEW-4), not just the threading lock, so the dedupe is
-                # atomic across processes too.
-                #
-                # Known limitation (NEW-6): the key does NOT include
-                # ``supersedes`` — two otherwise-identical bookings that
-                # supersede DIFFERENT earlier events dedupe into the
-                # first row. The one legitimate re-book flow (projected
-                # -> realized) is unaffected: it differs in the
-                # projected flag (and fee notes carry task ids), so it
-                # never collides on this key.
-                existing = _find_inflow_by_key(
-                    tx_hash=tx_hash, source=source, note=note,
-                    amount=float(amount), asset=asset.upper(),
-                    projected=bool(projected))
-                if existing is not None:
-                    return existing
+            # Crash-safe idempotency (hunt-29 R1): a caller can crash
+            # after this append but before its own commit lands, then
+            # retry. An identical booking already in the ledger IS that
+            # payment — return it instead of appending a duplicate.
+            # The check + append run under the OS ledger lock
+            # (NEW-4), not just the threading lock, so the dedupe is
+            # atomic across processes too.
+            #
+            # Booking identity: with a settlement hash, the key is
+            # (tx_hash, source, note, amount, asset, projected).
+            # Known limitation (NEW-6): the hashed key does NOT
+            # include ``supersedes`` — two otherwise-identical bookings
+            # that supersede DIFFERENT earlier events dedupe into the
+            # first row. The one legitimate re-book flow (projected
+            # -> realized) is unaffected: it differs in the
+            # projected flag (and fee notes carry task ids), so it
+            # never collides on this key.
+            #
+            # W-227: the dedupe used to run only `if tx_hash:`, which
+            # left every hash-less booking unguarded. Two real caller
+            # shapes pass no hash — the wash-guard clearance re-book
+            # (wash_guard.clear_wash_anomaly) and the activity-engine
+            # fee booking for non-broadcast settlements — so a retry
+            # of either appended a second realized row and inflated
+            # the 24h treasury KPI (PoC: 20.0 booked vs 12.5 real).
+            # Hash-less bookings now dedupe on the hash-independent
+            # booking key (source, note, amount, asset, projected,
+            # supersedes) against other hash-less rows, exactly like
+            # hashed bookings dedupe on theirs. The dedupe never
+            # depends on a hash existing.
+            existing = _find_inflow_by_key(
+                tx_hash=tx_hash, source=source, note=note,
+                amount=float(amount), asset=asset.upper(),
+                projected=bool(projected),
+                supersedes=str(supersedes) if supersedes else None)
+            if existing is not None:
+                return existing
             try:
                 with _LEDGER_PATH.open("a", encoding="utf-8") as fh:
                     fh.write(line)
