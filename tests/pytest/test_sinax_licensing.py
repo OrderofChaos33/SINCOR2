@@ -103,3 +103,32 @@ def test_registries_isolate_licenses():
     registry.activate(b, "dev-1", SECRET, at=T0 + 60)
     assert registry.active_seats(a["license_id"]) == {"dev-1"}
     assert registry.active_seats(b["license_id"]) == {"dev-1"}
+
+
+# -- W-219: the seat cap must hold across instances / process restarts -----
+
+
+def test_seat_cap_holds_across_registry_instances():
+    payload = _issued(seats=1).payload()
+    registry_a = SeatRegistry()
+    registry_a.activate(payload, "seat-Alice", SECRET, at=T0 + 100)
+    registry_b = SeatRegistry()  # a second process, or this one restarted
+    with pytest.raises(SeatLimitExceeded):
+        registry_b.activate(payload, "seat-Bob", SECRET, at=T0 + 200)
+    live = registry_a.active_seats(
+        payload["license_id"]
+    ) | registry_b.active_seats(payload["license_id"])
+    assert live == {"seat-Alice"}
+
+
+def test_seat_state_shared_across_instances_and_restart(tmp_path):
+    path = tmp_path / "seats.json"
+    payload = _issued(seats=1).payload()
+    first = SeatRegistry(store_path=path)
+    first.activate(payload, "seat-Alice", SECRET, at=T0 + 100)
+    restarted = SeatRegistry(store_path=path)
+    assert restarted.active_seats(payload["license_id"]) == {"seat-Alice"}
+    assert restarted.deactivate(payload["license_id"], "seat-Alice") is True
+    assert first.active_seats(payload["license_id"]) == set()
+    first.activate(payload, "seat-Bob", SECRET, at=T0 + 200)
+    assert restarted.active_seats(payload["license_id"]) == {"seat-Bob"}
