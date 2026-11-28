@@ -109,6 +109,7 @@ class TtlServer:
         now = int(time.time() * 1000)
         self.tasks[task_id] = {
             "task_id": task_id, "state": "open", "sealed": True,
+            "poster_id": "external-poster",
             "tags": list(tags), "bounty_axm": bounty, "seed_key": "",
             "title": "T", "commit_deadline": now + 5 * 60_000,
             "reveal_deadline": now + 10 * 60_000,
