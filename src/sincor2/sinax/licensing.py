@@ -12,7 +12,11 @@ This module is the issuance/verification core of the license pack:
     offline, no server round-trip, no database.
   * :class:`SeatRegistry` enforces the seat cap at activation time:
     activating a seat id is idempotent, a new seat beyond the licensed
-    count is refused, and expired licenses activate nothing.
+    count is refused, and expired licenses activate nothing. The
+    activation ledger is backed by the repo's LockedJsonStore, so the
+    cap holds across processes and restarts (W-219) — an in-memory
+    registry let a second process activate a full second set of seats
+    against the same license.
   * Terms constants are the catalog's: $1,149 per developer seat per
     year (2026-11-16 researched list price), 365-day term. Changing the
     price is a founder/catalog act, not a code default to drift.
@@ -32,9 +36,13 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import os
 import time
-from dataclasses import asdict, dataclass, field
-from typing import Dict, Optional, Set
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Dict, Optional, Set, Union
+
+from sincor2.locked_store import LockedJsonStore
 
 LICENSE_PRICE_USD_PER_SEAT_YEAR = 1149
 TERM_DAYS = 365
@@ -169,31 +177,77 @@ def verify_license(
     return lic
 
 
-@dataclass
-class SeatRegistry:
-    """Activation ledger: which seat ids are live against which license."""
+def _default_store_path() -> Path:
+    """Seat-ledger location: SINAX_SEAT_REGISTRY_PATH, else the data dir.
 
-    _seats: Dict[str, Set[str]] = field(default_factory=dict)
+    Mirrors the KYA store's resolution (``SINCOR_DATA_DIR`` first, then
+    :func:`sincor2.data_paths.data_dir`), under a ``sinax`` subfolder.
+    """
+    explicit = os.environ.get("SINAX_SEAT_REGISTRY_PATH", "").strip()
+    if explicit:
+        return Path(explicit)
+    data_root = os.environ.get("SINCOR_DATA_DIR", "").strip()
+    if data_root:
+        base = Path(data_root)
+    else:
+        try:
+            from sincor2.data_paths import data_dir
+
+            base = data_dir()
+        except Exception:
+            base = Path(__file__).resolve().parents[3] / "data"
+    return base / "sinax" / "seat_registry.json"
+
+
+class SeatRegistry:
+    """Activation ledger: which seat ids are live against which license.
+
+    Durable (W-219): the ledger lives in a LockedJsonStore — flock +
+    reload-under-lock + atomic replace — so every process and every
+    restart enforces the cap against the same seat set. State on disk
+    is ``{license_id: [seat_id, ...]}``.
+    """
+
+    def __init__(
+        self, store_path: Optional[Union[str, Path]] = None
+    ) -> None:
+        path = Path(store_path) if store_path is not None else _default_store_path()
+        self._store = LockedJsonStore(path, default={}, fail_closed=True)
 
     def activate(self, payload: dict, seat_id: str, secret: str, at: Optional[int] = None) -> SeatLicense:
         lic = verify_license(payload, secret, at=at)
-        active = self._seats.setdefault(lic.license_id, set())
-        if seat_id in active:
-            return lic  # idempotent re-activation of the same seat
-        if len(active) >= lic.seats:
-            raise SeatLimitExceeded(
-                f"license {lic.license_id} allows {lic.seats} seats; "
-                f"{seat_id!r} would exceed it"
-            )
-        active.add(seat_id)
+
+        def _apply(state: Dict[str, list]) -> Dict[str, list]:
+            active = set(state.get(lic.license_id, []))
+            if seat_id in active:
+                return state  # idempotent re-activation of the same seat
+            if len(active) >= lic.seats:
+                raise SeatLimitExceeded(
+                    f"license {lic.license_id} allows {lic.seats} seats; "
+                    f"{seat_id!r} would exceed it"
+                )
+            active.add(seat_id)
+            state[lic.license_id] = sorted(active)
+            return state
+
+        self._store.mutate(_apply)
         return lic
 
     def deactivate(self, license_id: str, seat_id: str) -> bool:
-        active = self._seats.get(license_id)
-        if not active or seat_id not in active:
-            return False
-        active.discard(seat_id)
-        return True
+        removed = False
+
+        def _apply(state: Dict[str, list]) -> Dict[str, list]:
+            nonlocal removed
+            active = set(state.get(license_id, []))
+            if seat_id in active:
+                active.discard(seat_id)
+                state[license_id] = sorted(active)
+                removed = True
+            return state
+
+        self._store.mutate(_apply)
+        return removed
 
     def active_seats(self, license_id: str) -> Set[str]:
-        return set(self._seats.get(license_id, set()))
+        state = self._store.read()
+        return set(state.get(license_id, []))
