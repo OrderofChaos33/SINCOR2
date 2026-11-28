@@ -94,3 +94,25 @@ def test_denomination_carried_through():
     book.accrue("user-1", 100_000.0, DAY, ts=T0, denomination="SINC", price_usd=2.0)
     stmt = book.statement("user-1", T0 - 1, T0 + 1)
     assert stmt.denomination == "SINC"
+
+
+# -- W-220: a late accrual journaled into an invoiced period stays billable --
+
+
+def test_backdated_accrual_invoiceable_via_supplementary_invoice():
+    book = StatementBook()
+    book.accrue("u1", 1_000_000.0, DAY, ts=1000.0)
+    inv1 = book.generate_invoice("u1", 0.0, 2000.0)
+    assert inv1.amount_token_wei > 0
+    # Late accrual journaled inside the already-invoiced period.
+    book.accrue("u1", 1_000_000.0, DAY, ts=1500.0)
+    supp = book.generate_invoice("u1", 0.0, 2000.0)
+    assert supp.invoice_id != inv1.invoice_id
+    # The supplementary carries exactly the late accrual: together the
+    # two invoices bill the period's full accrued amount, no more.
+    stmt = book.statement("u1", 0.0, 2000.0)
+    assert inv1.amount_token_wei + supp.amount_token_wei == stmt.total_fee_token_wei
+    assert supp.amount_token_wei == inv1.amount_token_wei  # identical ticks
+    # Nothing uninvoiced remains in the period: a third attempt is refused.
+    with pytest.raises(StatementError):
+        book.generate_invoice("u1", 0.0, 2000.0)

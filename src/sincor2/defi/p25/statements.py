@@ -15,7 +15,11 @@ This module is that layer (P45 productization):
 - :meth:`StatementBook.generate_invoice` issues the client-facing
   invoice record for a period (content-addressed ID, the repo's
   hold/invoice pattern), refusing overlapping windows so a period can
-  never be billed twice. Lifecycle: DRAFT -> ISSUED -> PAID / OVERDUE.
+  never be billed twice. An invoice carries only accruals not already
+  billed, so re-issuing the *same* period after a late (backdated)
+  accrual produces a supplementary invoice for just that accrual
+  (W-220) instead of stranding the fee outside every invoice.
+  Lifecycle: DRAFT -> ISSUED -> PAID / OVERDUE.
 
 RATE NOTE (founder ratification item, see PRODUCTIZATION.md): the
 ledger accrues at ``PARAMS["fee_bps"]`` = 10 bps p.a. The SKU's catalog
@@ -33,7 +37,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 from . import PARAMS
 from .fees import FeeAccrual, FeeLedger, Settlement
@@ -96,6 +100,11 @@ class StatementBook:
         self._accrual_journal: List[Tuple[float, FeeAccrual]] = []
         self._settlement_journal: List[Tuple[float, Settlement]] = []
         self.invoices: Dict[str, ClientInvoice] = {}
+        # Journal indexes already carried on an invoice (W-220): an
+        # invoice bills only accruals not in this set, so a late
+        # accrual can be billed by a supplementary invoice and no
+        # accrual is ever billed twice.
+        self._invoiced_accruals: Set[int] = set()
 
     # -- delegated ledger operations (journaled) -------------------------
 
@@ -168,15 +177,39 @@ class StatementBook:
     def generate_invoice(
         self, user_id: str, period_start: float, period_end: float
     ) -> ClientInvoice:
+        same_period = [
+            existing
+            for existing in self.invoices.values()
+            if existing.user_id == user_id
+            and existing.period_start == period_start
+            and existing.period_end == period_end
+        ]
+        same_period_ids = {inv.invoice_id for inv in same_period}
         for existing in self.invoices.values():
+            if existing.user_id != user_id or existing.invoice_id in same_period_ids:
+                continue
             if (
-                existing.user_id == user_id
-                and period_start < existing.period_end
+                period_start < existing.period_end
                 and existing.period_start < period_end
             ):
                 raise StatementError(
                     f"period overlaps invoice {existing.invoice_id} for {user_id!r}"
                 )
+        # Bill only accruals in the window not already carried on an
+        # invoice: a first invoice bills the whole window; re-issuing
+        # the same period bills just the late accruals (W-220).
+        pending = [
+            (idx, accrual)
+            for idx, (ts, accrual) in enumerate(self._accrual_journal)
+            if accrual.user_id == user_id
+            and period_start <= ts < period_end
+            and idx not in self._invoiced_accruals
+        ]
+        if same_period and not pending:
+            raise StatementError(
+                f"period [{period_start}, {period_end}) for {user_id!r} is "
+                "fully invoiced; no uninvoiced accruals remain"
+            )
         stmt = self.statement(user_id, period_start, period_end)
         content = {
             "user_id": user_id,
@@ -184,14 +217,26 @@ class StatementBook:
             "period_end": period_end,
             "denomination": stmt.denomination,
             "fee_bps": stmt.fee_bps,
-            "amount_token_wei": stmt.total_fee_token_wei,
-            "amount_usd": round(stmt.total_fee_usd, 6),
+            "amount_token_wei": sum(a.fee_token_wei for _, a in pending),
+            "amount_usd": round(sum(a.fee_usd for _, a in pending), 6),
         }
+        if same_period:
+            content["supplement_of"] = same_period[0].invoice_id
         invoice_id = hashlib.sha256(
             json.dumps(content, sort_keys=True, separators=(",", ":")).encode()
         ).hexdigest()
-        invoice = ClientInvoice(invoice_id=invoice_id, **content)
+        invoice = ClientInvoice(
+            invoice_id=invoice_id,
+            user_id=content["user_id"],
+            period_start=content["period_start"],
+            period_end=content["period_end"],
+            denomination=content["denomination"],
+            fee_bps=content["fee_bps"],
+            amount_token_wei=content["amount_token_wei"],
+            amount_usd=content["amount_usd"],
+        )
         self.invoices[invoice_id] = invoice
+        self._invoiced_accruals.update(idx for idx, _ in pending)
         return invoice
 
     def set_invoice_status(self, invoice_id: str, status: str) -> ClientInvoice:
