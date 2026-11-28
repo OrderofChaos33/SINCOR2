@@ -521,7 +521,11 @@ def quarantine_check(agent_id: str, task_id: str = "") -> Dict[str, Any]:
         }
 
     Quarantine (block) when the cluster has >= QUARANTINE_CLUSTER_SIZE
-    identities, OR any cluster member is tombstoned, OR the ring
+    identities, OR any cluster member is tombstoned (external payees
+    only — an internal-origin payee is flagged for audit instead: the
+    tombstone layer targets external rebirth whitewashing, and engine
+    identities are platform-minted; see the exemption note in the
+    verdict construction below), OR the ring
     assessment finds a newborn burst paid by a newborn poster. Hold
     (manual review, payout not staged) when the ring assessment fires
     on a platform-posted or poster-unknown task. Fail-closed: on any
@@ -564,11 +568,29 @@ def quarantine_check(agent_id: str, task_id: str = "") -> Dict[str, Any]:
                 "payout quarantined" % (len(members), QUARANTINE_CLUSTER_SIZE)
             )
         elif verdict["tombstoned_members"]:
-            verdict["quarantined"] = True
-            verdict["reason"] = (
-                "cluster member(s) tombstoned: %s; payout quarantined"
-                % ",".join(verdict["tombstoned_members"])
-            )
+            if str(agent.get("origin") or "") == "internal":
+                # Internal (engine) payee: platform-minted and
+                # server-stamped at registration (origin spoofing
+                # stays external).  The tombstone layer exists to
+                # stop EXTERNAL rebirth whitewashing; the ring layer
+                # and the pool-backing gate already exempt internal
+                # origin for the same reason.  A ghosted engine agent
+                # has already paid the economic penalty (reputation
+                # reset to 0.0, probation), and KYA tombstones are
+                # permanent — blocking here exiled the platform's own
+                # market-maker cohort forever for loop-side reveal
+                # misses (production 2026-11-25: all six
+                # sincor-liveness agents tombstoned, every cohort
+                # payout 403'd, settlement frozen at 273).  Flag the
+                # payout for audit instead of quarantining it; the
+                # tombstone stays on the verdict and on record.
+                verdict["flagged"] = True
+            else:
+                verdict["quarantined"] = True
+                verdict["reason"] = (
+                    "cluster member(s) tombstoned: %s; payout quarantined"
+                    % ",".join(verdict["tombstoned_members"])
+                )
         # W-81 distinct-wallet ring layer: correlates what the attacker
         # cannot cheaply rotate (burst timing, winner standing, poster
         # standing) instead of the wallet alone.
