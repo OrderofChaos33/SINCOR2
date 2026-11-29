@@ -106,7 +106,7 @@ STATIC = REPO_ROOT / "static"
 HOME_PRIMARY_COPY = "Put your first agent to work"
 GATE_PRIMARY_COPY = "Claim your free pass before the gate closes"
 LOCKED_HEADLINE = "You Found the Edge"
-LOCKED_SUBLINE = "Unbridled. Autonomous. Relentless. Flawless. Recursive."
+LOCKED_SUBLINE = "We showed up."
 LOCKED_POSITIONING = (
     "SINCOR Business Solutions is the Execution Layer "
     "for the Autonomous Machine Economy."
