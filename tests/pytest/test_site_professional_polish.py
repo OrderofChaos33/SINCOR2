@@ -138,6 +138,6 @@ def test_docs_header_nav_points_at_pricing_and_products():
 def test_pro_footer_blurb_is_control_plane_copy():
     src = _source("_pro_footer.html")
     assert (
-        "The control plane for autonomous agents — governance, "
-        "verification, and settlement for the agent economy."
+        "The referee for the agent economy. Governance, "
+        "verification, and settlement — with somebody accountable watching."
     ) in src
