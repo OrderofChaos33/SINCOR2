@@ -63,7 +63,14 @@ TX_A = "0x" + "aa" * 32
 
 
 @pytest.fixture
-def client(tmp_path):
+def client(tmp_path, monkeypatch):
+    # Audit fix 3c: isolate the shared consumed-tx registry (orders DB
+    # under the data dir) per test — see test_stake_deposit_dedupe.
+    monkeypatch.setenv("SINCOR_DATA_DIR", str(tmp_path))
+    # ORDERS_DB_PATH outranks SINCOR_DATA_DIR in orders_db_path()
+    # and test_d2_buyer_flow leaks it session-wide via a raw
+    # os.environ write — pin it to this test's tmp dir too.
+    monkeypatch.setenv("ORDERS_DB_PATH", str(tmp_path / "orders.db"))
     reset_fabric()
     reset_stake_ledger(path=str(tmp_path / "stake.json"))
     app = Flask(__name__)

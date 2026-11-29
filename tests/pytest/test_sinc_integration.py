@@ -505,12 +505,18 @@ class TestMarketplaceSINCPricing:
 
 class TestA2AQuoteSINC:
     def test_a2a_agents_list_includes_sinc_price(self, client):
+        # Audit fix 1d (2026-11-29): SINC was advertised here but never
+        # accepted by any verifier — the fields are REMOVED, and the
+        # AXM pricing that IS accepted must be present instead.
         res = client.get("/api/a2a/agents")
         assert res.status_code == 200
         data = res.get_json()
-        assert "sinc_contract" in data
+        assert "sinc_contract" not in data
+        assert "axiom_contract" in data
         for agent in data.get("agents", []):
-            assert "sinc_price_per_task" in agent
+            assert "sinc_price_per_task" not in agent
+            assert "sinc_price" not in agent
+            assert "axm_price_wei" in agent
 
     def test_a2a_quote_includes_axiom_amount(self, client):
         # Get a valid skill ID first
@@ -522,5 +528,6 @@ class TestA2AQuoteSINC:
         res = client.post("/api/a2a/quote", json={"skill_id": skill_id})
         assert res.status_code == 200
         data = res.get_json()
-        assert "sinc_amount" in data
+        assert "sinc_amount" not in data  # audit fix 1d: removed
+        assert "sinc_contract" not in data
         assert data["primary_token"] == "AXIOM"
