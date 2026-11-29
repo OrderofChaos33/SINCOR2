@@ -1989,6 +1989,25 @@ def submit_proof(task_id: str, agent_id: str, receipt_hash: str,
         except Exception as err:
             logger.warning(
                 "settle-fee bridge skipped for %s: %s", task_id, err)
+    # P04 re-auction fee (2026-11-28): a completed settlement of a
+    # re-auctioned task (relist_count >= 1) books the 1000 bps
+    # re-auction fee as a pending ConversionLedger obligation. The rule
+    # is DEFAULT-OFF (SINCOR_REAUCTION_FEE_ENABLED) pending ratification
+    # of the researched 10% rate; flag off => this is a no-op. Wash-
+    # anomalous settlements recognize no fee (W-89). Accrual only — the
+    # conversion executor stays disarmed; never bricks settlement.
+    if receipt.get("ok"):
+        try:
+            from sincor2.reauction_fee import book_reauction_fee
+            _wash = proof.get("wash_anomaly") or {}
+            if not _wash.get("anomalous"):
+                book_reauction_fee(
+                    task_id=task_id, amount_axm=amount, agent_id=agent_id,
+                    poster_id=(task or {}).get("poster_id"),
+                    relist_count=(task or {}).get("relist_count") or 0)
+        except Exception as err:
+            logger.warning(
+                "re-auction fee skipped for %s: %s", task_id, err)
     fabric.publish("proof.settled", tags, snap)
     _save_agents(fabric)
     _save_tasks(fabric)
@@ -2283,6 +2302,21 @@ def _release_sybil_hold(task_id: str, decided_by: str = "admin") -> Dict[str, An
         except Exception as err:
             logger.warning(
                 "settle-fee bridge skipped for %s: %s", task_id, err)
+    # P04 re-auction fee (2026-11-28): a released hold IS a completed
+    # settlement — if the task was re-auctioned, book the 1000 bps
+    # re-auction fee obligation into the shared ConversionLedger
+    # (admin-reviewed release, so no wash gate here). DEFAULT-OFF rule
+    # flag; accrual only; never bricks the release.
+    if receipt.get("ok"):
+        try:
+            from sincor2.reauction_fee import book_reauction_fee
+            book_reauction_fee(
+                task_id=task_id, amount_axm=amount, agent_id=agent_id,
+                poster_id=(task or {}).get("poster_id"),
+                relist_count=(task or {}).get("relist_count") or 0)
+        except Exception as err:
+            logger.warning(
+                "re-auction fee skipped for %s: %s", task_id, err)
     logger.warning("sybil hold released: task %s paid %.4f AXM to %s (by %s)",
                    task_id, amount, agent_id, decided_by)
     fabric.publish("proof.settled", tags, snap)
