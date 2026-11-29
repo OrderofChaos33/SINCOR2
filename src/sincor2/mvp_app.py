@@ -171,6 +171,16 @@ try:
 except Exception as _ofac_exc:
     logger.warning('[OFAC] freshness badge not registered: %s', _ofac_exc)
 
+# x402 trust-data API: free discovery at /api/x402 plus the standard
+# facilitator-settled paid sanctions-screen / KYA trust-score calls.
+try:
+    from sincor2.x402_trust_api import attach_x402_trust_api
+    attach_x402_trust_api(app)
+    logger.info('[X402] trust-data API routes registered')
+except Exception as _x402_trust_exc:
+    logger.warning(
+        '[X402] trust-data API not registered: %s', _x402_trust_exc)
+
 # C2 (P2 audit): boot-time queue readiness gate. A configured-but-unreachable
 # broker or a celery backend without shared job storage fails boot fast with
 # a clear error instead of booting a half-working queue. Degraded (no-broker)
