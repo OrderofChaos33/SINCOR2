@@ -1972,6 +1972,23 @@ def submit_proof(task_id: str, agent_id: str, receipt_hash: str,
                 [s["name"] for s in _wash_verdict["signals"]])
     except Exception as err:  # guard must never brick settlement
         logger.warning("[WASH-GUARD] guard failed for %s: %s", task_id, err)
+    # Settle -> fee bridge (2026-11-28): a completed settlement books the
+    # 500 bps platform fee as a pending ConversionLedger obligation. The
+    # offchain settle plane produces no onchain Transfer for the fee
+    # listener to see, so without this the fee evaporates from the books.
+    # Wash-anomalous settlements recognize no fee (W-89). Accrual only —
+    # the conversion executor stays disarmed; never bricks settlement.
+    if receipt.get("ok"):
+        try:
+            from sincor2.settle_fee_bridge import book_settlement_fee
+            _wash = proof.get("wash_anomaly") or {}
+            if not _wash.get("anomalous"):
+                book_settlement_fee(
+                    task_id=task_id, amount_axm=amount, agent_id=agent_id,
+                    poster_id=(task or {}).get("poster_id"))
+        except Exception as err:
+            logger.warning(
+                "settle-fee bridge skipped for %s: %s", task_id, err)
     fabric.publish("proof.settled", tags, snap)
     _save_agents(fabric)
     _save_tasks(fabric)
@@ -2253,6 +2270,19 @@ def _release_sybil_hold(task_id: str, decided_by: str = "admin") -> Dict[str, An
         except Exception as err:
             logger.warning(
                 "sponsored-stake recoup skipped for %s: %s", agent_id, err)
+    # Settle -> fee bridge (2026-11-28): a released hold IS a completed
+    # settlement — book the 500 bps fee obligation into the shared
+    # ConversionLedger (admin-reviewed release, so no wash gate here).
+    # Accrual only; never bricks the release.
+    if receipt.get("ok"):
+        try:
+            from sincor2.settle_fee_bridge import book_settlement_fee
+            book_settlement_fee(
+                task_id=task_id, amount_axm=amount, agent_id=agent_id,
+                poster_id=(task or {}).get("poster_id"))
+        except Exception as err:
+            logger.warning(
+                "settle-fee bridge skipped for %s: %s", task_id, err)
     logger.warning("sybil hold released: task %s paid %.4f AXM to %s (by %s)",
                    task_id, amount, agent_id, decided_by)
     fabric.publish("proof.settled", tags, snap)
