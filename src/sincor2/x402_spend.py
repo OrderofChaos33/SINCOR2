@@ -16,7 +16,12 @@ Pipeline (every step fail-closed; any failure = NO payment, logged):
    where the fee is 500 bps (5%) of the payment amount. The comparison
    is STRICT: an exact break-even does not clear.
 3. SEAL-style spending envelope: per-transaction cap and daily cap,
-   enforced client-side against the durable spent-proof store.
+   enforced client-side against the durable spent-proof store. The
+   daily cap is enforced by an ATOMIC RESERVATION taken inside the
+   store's lock before signing (hunt 77, W-229): the reservation
+   counts toward the daily total from the moment it is taken, so two
+   concurrent payments cannot both pass the check; settlement
+   converts it into the final proof, failure releases it.
 4. Live-spend flag: the facilitator credential is NOT yet wired in
    production (the founder is creating the CDP key), so the live path
    is behind ``SINCOR_X402_SPEND_ENABLED`` (default OFF). With the flag
@@ -33,6 +38,12 @@ Pipeline (every step fail-closed; any failure = NO payment, logged):
    that reached the facilitator (status ``settled_verified`` or
    ``settlement_unverified``), in a LockedJsonStore — the same
    flock + reload-under-lock discipline as the W-192..W-215 family.
+   Cap accounting (hunt 77, W-228): a payment the facilitator SETTLED
+   counts toward the daily cap whether or not the settlement verifier
+   confirmed it — unverified means spent-but-unreconciled, never
+   free. Live spend therefore REQUIRES a settlement verifier at
+   construction: without one, no settlement could ever be verified
+   and the middleware would run fail-open, so it refuses to build.
 
 Env names read (VALUES ARE NEVER LOGGED OR RETURNED):
 - ``SINCOR_X402_FACILITATOR_URL`` — facilitator base URL.
@@ -50,6 +61,7 @@ import hashlib
 import json
 import logging
 import os
+import secrets
 import time
 import urllib.error
 import urllib.request
@@ -235,16 +247,32 @@ def _utc_day(ts: Optional[float] = None) -> str:
 class SpentProofStore:
     """Durable per-payment spent-proof records (LockedJsonStore-backed).
 
-    One record per payment attempt that reached the facilitator. Only
-    ``settled_verified`` records count toward the daily spend total —
-    an unverified settlement is recorded for reconciliation but never
-    treated as paid.
+    One record per payment attempt that reached the facilitator, plus
+    one transient ``reserved`` record per in-flight payment (W-229).
+
+    Daily-cap accounting (hunt 77, W-228): a record counts toward the
+    daily total when the money has moved or is committed to move —
+    status ``settled_verified``, status ``reserved`` (an in-flight
+    reservation), or status ``settlement_unverified`` with
+    ``settle_success`` set (the facilitator settled; the verifier did
+    not confirm — spent-but-unreconciled, never free). An unverified
+    settlement is still never treated as PAID by the caller; it is
+    only counted so the cap cannot be bypassed by re-paying.
     """
 
     def __init__(self, path: Path | str) -> None:
         self._store = LockedJsonStore(
             path, default={"proofs": []}, fail_closed=True
         )
+
+    @staticmethod
+    def _counts_toward_cap(proof: dict[str, Any]) -> bool:
+        status = proof.get("status")
+        if status in ("settled_verified", "reserved"):
+            return True
+        if status == "settlement_unverified":
+            return bool(proof.get("settle_success"))
+        return False
 
     def record(self, proof: dict[str, Any]) -> dict[str, Any]:
         entry = dict(proof)
@@ -265,11 +293,103 @@ class SpentProofStore:
         return sum(
             float(p.get("amount_usd") or 0)
             for p in self.all()
-            if p.get("status") == "settled_verified" and p.get("day") == day
+            if p.get("day") == day and self._counts_toward_cap(p)
         )
 
     def spent_today_usd(self) -> float:
         return self.spent_on_usd(_utc_day())
+
+    # -- W-229 atomic reservation ---------------------------------------
+    # The daily-cap check and the encumbrance must be one atomic step:
+    # envelope.check() reads the spent total, but a second payment can
+    # pass the same check before the first one's proof is recorded
+    # (the proof lands only after facilitator settle). reserve() does
+    # check-and-record inside a single LockedJsonStore mutation, so
+    # concurrent payments serialize on the store lock and at most one
+    # of them can take the last of the daily cap.
+
+    def reserve(
+        self, proof: dict[str, Any], *, daily_cap_usd: float
+    ) -> dict[str, Any]:
+        """Atomically check the daily cap and record a reservation.
+
+        Raises :class:`DailyCapExceeded` (recording nothing) when
+        today's counted total plus this payment would exceed
+        ``daily_cap_usd``. On success the returned entry has status
+        ``reserved`` and a ``reservation_id``; convert it with
+        :meth:`settle_reservation` once the facilitator answers, or
+        release it with :meth:`release_reservation` on failure.
+        """
+        entry = dict(proof)
+        entry.setdefault("recorded_at", datetime.now(timezone.utc).isoformat())
+        entry.setdefault("day", _utc_day())
+        entry["status"] = "reserved"
+        entry["settle_success"] = False
+        entry["reservation_id"] = secrets.token_hex(16)
+        amount = float(entry.get("amount_usd") or 0)
+        day = entry["day"]
+
+        def _reserve(state: dict) -> None:
+            proofs = state.setdefault("proofs", [])
+            total = sum(
+                float(p.get("amount_usd") or 0)
+                for p in proofs
+                if p.get("day") == day and self._counts_toward_cap(p)
+            )
+            if total + amount > daily_cap_usd:
+                raise DailyCapExceeded(
+                    f"payment ${amount:.4f} on top of today's counted "
+                    f"${total:.4f} (incl. in-flight reservations) "
+                    f"exceeds daily cap ${daily_cap_usd:.4f}; "
+                    "no payment attempted"
+                )
+            proofs.append(entry)
+
+        self._store.mutate(_reserve)
+        return entry
+
+    def settle_reservation(
+        self, reservation_id: str, final_fields: dict[str, Any]
+    ) -> Optional[dict[str, Any]]:
+        """Convert a reservation into its final proof record in place.
+
+        Merges ``final_fields`` (status, tx hash, settle_success, ...)
+        into the reserved record. Returns the converted record, or
+        None when no live reservation carries that id.
+        """
+        converted: list[dict[str, Any]] = []
+
+        def _convert(state: dict) -> None:
+            for p in state.get("proofs") or []:
+                if (
+                    p.get("reservation_id") == reservation_id
+                    and p.get("status") == "reserved"
+                ):
+                    p.update(final_fields)
+                    converted.append(dict(p))
+                    return
+
+        self._store.mutate(_convert)
+        return converted[0] if converted else None
+
+    def release_reservation(self, reservation_id: str) -> None:
+        """Drop a live reservation, freeing its cap encumbrance.
+
+        Only records still in ``reserved`` status are removed; a
+        converted proof is never touched.
+        """
+
+        def _release(state: dict) -> None:
+            state["proofs"] = [
+                p
+                for p in state.get("proofs") or []
+                if not (
+                    p.get("reservation_id") == reservation_id
+                    and p.get("status") == "reserved"
+                )
+            ]
+
+        self._store.mutate(_release)
 
 
 # ---------------------------------------------------------------------------
@@ -437,6 +557,17 @@ class X402SpendMiddleware:
                 os.environ.get(ENV_SPEND_ENABLED) or ""
             ).strip() == "1"
         self._live = bool(live_enabled)
+        if self._live and settlement_verifier is None:
+            # W-228: with no verifier injected, every settlement would
+            # be recorded unverified — the exact fail-open shape that
+            # let settled payments count $0 toward the cap. Refuse to
+            # construct a live middleware that cannot verify.
+            raise ValueError(
+                "live x402 spend requires a settlement_verifier: "
+                "without one no settlement can be verified and settled "
+                "payments would be recorded unverified (W-228); inject "
+                "a verifier or disable live spend"
+            )
 
     # -- public API -----------------------------------------------------
 
@@ -502,9 +633,45 @@ class X402SpendMiddleware:
                 "no payment attempted"
             )
 
-        signed = self._buyer.sign_authorization(req)
+        # W-229: atomically reserve the daily-cap headroom BEFORE
+        # signing. The envelope.check above is a sequential pre-check;
+        # this reservation is the authoritative one — it counts toward
+        # the daily total from here on, so a concurrent fetch_paid for
+        # the same cap cannot also pass. Settlement converts the
+        # reservation into the final proof; failure releases it.
+        reservation = self._proofs.reserve(
+            {
+                "url": url,
+                "amount_usd": req.amount_usd,
+                "amount_atomic": req.amount_atomic,
+                "asset": req.asset,
+                "network": req.network,
+                "pay_to": req.pay_to,
+            },
+            daily_cap_usd=self._envelope.daily_cap_usd,
+        )
+        reservation_id = reservation["reservation_id"]
+        try:
+            # W-228: route signing through the buyer's W-75 in-flight
+            # journal. A retry of the same logical purchase reuses the
+            # journaled signed authorization instead of minting a fresh
+            # nonce (parse_402 generates a random one per parse when
+            # the challenge carries none) — the on-chain nonce can be
+            # spent only once, so reuse can never double-pay.
+            signed = self._buyer._reuse_inflight(url, req)
+            if signed is None:
+                signed = self._buyer.sign_authorization(req)
+                self._buyer._record_inflight(url, req, signed)
+        except BaseException:
+            self._proofs.release_reservation(reservation_id)
+            raise
+
+        # The authorization actually signed is the payment's identity:
+        # on a journal reuse its nonce is the journaled one, not the
+        # freshly parsed challenge's.
+        auth_nonce = str(signed.authorization.get("nonce") or req.nonce)
         payment_id = hashlib.sha256(
-            f"{req.nonce}|{req.pay_to}|{req.amount_atomic}|{url}".encode()
+            f"{auth_nonce}|{req.pay_to}|{req.amount_atomic}|{url}".encode()
         ).hexdigest()[:32]
         payment_payload = {
             "x402Version": 2,
@@ -521,7 +688,14 @@ class X402SpendMiddleware:
             },
         }
 
-        settle = self._facilitator.settle(payment_payload, req)
+        try:
+            settle = self._facilitator.settle(payment_payload, req)
+        except BaseException:
+            # The facilitator never answered: the reservation is
+            # released (no proof — the attempt is unreconciled by the
+            # raised error itself, exactly as before W-229).
+            self._proofs.release_reservation(reservation_id)
+            raise
         tx_hash = str(
             settle.get("transaction") or settle.get("txHash") or ""
         ).strip()
@@ -541,9 +715,14 @@ class X402SpendMiddleware:
             "asset": req.asset,
             "network": req.network,
             "pay_to": req.pay_to,
-            "nonce": req.nonce,
+            "nonce": auth_nonce,
             "tx_hash": tx_hash or None,
             "facilitator_status": str(settle.get("status") or ""),
+            # W-228 cap accounting: settle_success records that the
+            # facilitator settled (money moved) independently of
+            # verification — SpentProofStore counts it toward the
+            # daily cap as spent-but-unreconciled.
+            "settle_success": settled,
             "status": "settled_verified" if (settled and verified) else (
                 "settlement_unverified"
             ),
@@ -553,7 +732,7 @@ class X402SpendMiddleware:
                 "fee_usd": decision.fee_usd,
             },
         }
-        self._proofs.record(proof)
+        self._proofs.settle_reservation(reservation_id, proof)
 
         if not (settled and verified):
             logger.info(
@@ -578,6 +757,12 @@ class X402SpendMiddleware:
                 f"verified settlement (payment_id {payment_id}, tx "
                 f"{tx_hash}); proof recorded — reconcile, do not re-pay"
             )
+        # The logical payment is complete: drop the W-75 journal entry
+        # so a later, genuinely new purchase of this URL signs fresh
+        # (mirrors X402Buyer.fetch clearing on paid-leg success). On
+        # every non-success exit above the entry survives, so a retry
+        # reuses the same authorization instead of re-paying.
+        self._buyer._clear_inflight(url)
         return {
             "ok": True,
             "paid": True,

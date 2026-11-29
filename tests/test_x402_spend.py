@@ -6,6 +6,7 @@ middleware's live path stays behind a default-off env flag.
 """
 
 import json
+import threading
 import time
 
 import pytest
@@ -23,6 +24,7 @@ from sincor2.x402_spend import (
     LiveSpendDisabled,
     PerTxCapExceeded,
     SettlementNotVerified,
+    SpendError,
     SpendRefused,
     SpentProofStore,
     SpendingEnvelope,
@@ -282,7 +284,11 @@ def test_unverified_settlement_not_treated_as_paid(tmp_path):
     proofs = store.all()
     assert len(proofs) == 1
     assert proofs[0]["status"] == "settlement_unverified"
-    assert store.spent_today_usd() == 0.0
+    # W-228: the facilitator DID settle — the money moved — so the
+    # payment counts toward the daily cap as spent-but-unreconciled,
+    # even though it is never treated as paid (asserted above).
+    assert proofs[0]["settle_success"] is True
+    assert store.spent_today_usd() == pytest.approx(0.02)
 
 
 def test_spent_proof_is_durable_across_instances(tmp_path):
@@ -328,6 +334,145 @@ def test_http_facilitator_verify_rejection_never_settles():
     with pytest.raises(SettlementNotVerified):
         client.settle({"x402Version": 2}, req)
     assert calls == ["https://facilitator.example/verify"]
+
+
+# ---------------------------------------------------------------------------
+# Hunt 77 fixes — W-228 (settled-but-uncounted + retry re-pay),
+# W-229 (daily-cap check-then-act race), dev-watch hedge 540.
+# PoC: red-team-scratch/poc77_x402_spend_cap_and_repay.py
+# ---------------------------------------------------------------------------
+
+
+def test_live_middleware_requires_settlement_verifier(tmp_path):
+    # W-228: settlement_verifier=None was the constructor default — a
+    # live middleware built that way settles payments it can NEVER
+    # verify and records them unverified (fail-open). Construction must
+    # refuse it; with live spend off, no verifier is needed.
+    buyer = X402Buyer(WALLET, lambda td: "0x" + "ab" * 65,
+                      max_payment_usd=5.0)
+    with pytest.raises(ValueError):
+        X402SpendMiddleware(
+            buyer, facilitator=MockFacilitator(),
+            proof_store=SpentProofStore(tmp_path / "p.json"),
+            settlement_verifier=None, live_enabled=True)
+    X402SpendMiddleware(
+        buyer, facilitator=MockFacilitator(),
+        proof_store=SpentProofStore(tmp_path / "p2.json"),
+        settlement_verifier=None, live_enabled=False)
+
+
+def test_settled_but_unverified_counts_toward_daily_cap(tmp_path):
+    # W-228 (PoC scenario A, with a verifier wired): the facilitator
+    # settles (money moved) but the verifier does not confirm. The
+    # payment is not treated as paid — but it MUST count toward the
+    # daily cap, so retrying the same purchase hits the cap instead of
+    # settling a second authorization.
+    fac = MockFacilitator()
+    mw, signed, store = make_middleware(
+        tmp_path, facilitator=fac, verifier=lambda tx, req: False,
+        envelope=SpendingEnvelope(1.0, 0.03))
+    with pytest.raises(SettlementNotVerified):
+        mw.fetch_paid(URL, carry=carry())
+    assert store.spent_today_usd() == pytest.approx(0.02)
+    with pytest.raises(DailyCapExceeded):
+        mw.fetch_paid(URL, carry=carry())
+    assert len(fac.calls) == 1  # settled exactly once
+    assert len(signed) == 1
+
+
+def test_retry_reuses_inflight_authorization(tmp_path):
+    # W-228: after a VERIFIED settlement whose paid re-request fails
+    # (ambiguous outcome — reconcile, do not re-pay), a caller retry of
+    # the same logical purchase reuses the W-75 journaled authorization:
+    # no fresh signature, no fresh nonce, same payment_id. The seller's
+    # challenge carries no nonce, so each parse mints a random one —
+    # without the journal the retry would sign (and settle) a second,
+    # distinct authorization.
+    transport = FakeTransport(paid_status=500)
+    fac = MockFacilitator()
+    mw, signed, store = make_middleware(
+        tmp_path, transport=transport, facilitator=fac)
+    with pytest.raises(SpendError):
+        mw.fetch_paid(URL, carry=carry())
+    transport.paid_status = 200
+    out = mw.fetch_paid(URL, carry=carry())
+    assert out["paid"] is True
+    assert len(signed) == 1  # signed exactly once across both attempts
+    nonces = [c[0]["payload"]["authorization"]["nonce"] for c in fac.calls]
+    assert len(fac.calls) == 2 and nonces[0] == nonces[1]
+    assert out["payment_id"] == store.all()[0]["payment_id"]
+
+
+def test_concurrent_fetch_cannot_breach_daily_cap(tmp_path):
+    # W-229 (PoC scenario B): daily cap $0.03, two concurrent $0.02
+    # payments. envelope.check() alone is check-then-act — both calls
+    # pass while spent == 0. The atomic reservation taken before
+    # signing must let exactly one payment proceed.
+    barrier = threading.Barrier(2)
+
+    class BarrierFacilitator(MockFacilitator):
+        def settle(self, payment_payload, requirements):
+            try:
+                barrier.wait(timeout=2)
+            except threading.BrokenBarrierError:
+                pass
+            return super().settle(payment_payload, requirements)
+
+    fac = BarrierFacilitator()
+    mw, signed, store = make_middleware(
+        tmp_path, facilitator=fac, envelope=SpendingEnvelope(1.0, 0.03))
+    results, errors = [], []
+
+    def run():
+        try:
+            results.append(mw.fetch_paid(URL, carry=carry()))
+        except Exception as exc:  # collected for assertion below
+            errors.append(exc)
+
+    threads = [threading.Thread(target=run) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=30)
+    assert len(results) == 1
+    assert len(errors) == 1 and isinstance(errors[0], DailyCapExceeded)
+    assert len(fac.calls) == 1
+    assert store.spent_today_usd() == pytest.approx(0.02)
+
+
+def test_settle_exception_releases_reservation(tmp_path):
+    # W-229: a facilitator settle that RAISES releases the pending
+    # reservation — no proof record, no phantom encumbrance — so the
+    # daily cap is not poisoned by an attempt that never settled.
+    class BoomFacilitator(MockFacilitator):
+        def settle(self, payment_payload, requirements):
+            raise RuntimeError("facilitator unreachable")
+
+    mw, signed, store = make_middleware(
+        tmp_path, facilitator=BoomFacilitator(),
+        envelope=SpendingEnvelope(1.0, 0.03))
+    with pytest.raises(RuntimeError):
+        mw.fetch_paid(URL, carry=carry())
+    assert store.all() == []
+    assert store.spent_today_usd() == 0.0
+    # A later healthy attempt is not blocked by the released hold.
+    mw._facilitator = MockFacilitator()
+    out = mw.fetch_paid(URL, carry=carry())
+    assert out["paid"] is True
+    assert store.spent_today_usd() == pytest.approx(0.02)
+
+
+def test_nonjson_402_body_never_produces_signature(tmp_path):
+    # Hedge 540 regression: the 402 body is parsed exactly once and an
+    # unparsable challenge is a refusal BEFORE signing — never a pass.
+    class GarbageTransport:
+        def __call__(self, url, method, body, headers):
+            return 402, {}, b"<html>not a payment challenge</html>"
+
+    mw, signed, _ = make_middleware(tmp_path, transport=GarbageTransport())
+    with pytest.raises(MalformedChallenge):
+        mw.fetch_paid(URL, carry=carry())
+    assert signed == []
 
 
 def test_unpaid_200_passes_through(tmp_path):
