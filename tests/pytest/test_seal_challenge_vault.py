@@ -333,6 +333,27 @@ class Env:
         self.attempt(env, self.signer)
         return env
 
+    def settle_direct(self, env_dict, key_acct, sender=None):
+        """Settle an envelope directly on the Hub, bypassing the vault —
+        the direct-Hub break path. Returns the envelope's EIP-712 digest."""
+        v, r, s, digest = self.sign_envelope(env_dict, key_acct)
+        self.send(sender or self.relayer, self.hub.functions.verifyAndSettleSeal(env_dict, v, r, s))
+        return digest
+
+    def adjudicate(self, env_dict, key_acct, sender=None):
+        v, r, s, digest = self.sign_envelope(env_dict, key_acct)
+        return self.send(
+            sender or self.guardian,
+            self.vault.functions.adjudicateWin(env_dict, digest, v, r, s),
+        )
+
+    def adjudicate_fail(self, env_dict, key_acct, sender=None, digest_override=None):
+        v, r, s, digest = self.sign_envelope(env_dict, key_acct)
+        self.send_fail(
+            sender or self.guardian,
+            self.vault.functions.adjudicateWin(env_dict, digest_override or digest, v, r, s),
+        )
+
     def broken_events(self, rcpt):
         return self.vault.events.ChallengeBroken().process_receipt(rcpt)
 
@@ -419,7 +440,15 @@ def test_only_guardian_adjudicates(env):
     env.latch()
     env.send_fail(env.founder, env.vault.functions.confirmWin())
     env.send_fail(env.stranger, env.vault.functions.voidWin(Web3.keccak(b"receipt")))
-    env.send_fail(env.founder, env.vault.functions.adjudicateWin(env.winner.address, Web3.keccak(b"t"), Web3.keccak(b"h")))
+    # adjudicateWin is guardian-only too: even carrying a genuine,
+    # Hub-settled envelope, founder and stranger callers revert.
+    env.send(env.guardian, env.vault.functions.voidWin(Web3.keccak(b"receipt")))
+    e = env.envelope(task=b"task-2", sigil=b"sigil-2")
+    env.settle_direct(e, env.signer)
+    env.adjudicate_fail(e, env.signer, sender=env.founder)
+    env.adjudicate_fail(e, env.signer, sender=env.stranger)
+    env.adjudicate(e, env.signer)  # guardian succeeds with the same evidence
+    assert env.vault.functions.winner().call() == env.winner.address
 
 
 def test_void_claim_reopens_challenge(env):
@@ -434,13 +463,19 @@ def test_void_claim_reopens_challenge(env):
 
 
 def test_adjudicated_win_for_direct_hub_break(env):
-    rcpt = env.send(
-        env.guardian,
-        env.vault.functions.adjudicateWin(env.winner.address, Web3.keccak(b"task-x"), Web3.keccak(b"digest-x")),
-    )
+    # A genuine direct-Hub break: the envelope settles on the Hub itself,
+    # then the guardian latches it in the vault by presenting the full
+    # envelope + signature as evidence.
+    e = env.envelope(task=b"task-x", sigil=b"sigil-x")
+    env.settle_direct(e, env.signer)
+    assert env.hub.functions.isTaskVerified(e["taskId"], e["sigilCommitment"]).call() is True
+    rcpt = env.adjudicate(e, env.signer)
     assert len(env.broken_events(rcpt)) == 1
     assert env.vault.functions.state().call() == CLAIM_PENDING
     assert env.vault.functions.winner().call() == env.winner.address
+    assert bytes(env.vault.functions.winEnvelopeHash().call()) == bytes(
+        env.sign_envelope(e, env.signer)[3]
+    )
 
 
 # ----------------------------------------------------------------------
@@ -521,12 +556,26 @@ def test_pause_blocks_attempts_and_emits_public_event(env):
 
 
 def test_cancel_ends_challenge_and_frees_prize(env):
-    env.send(env.founder, env.vault.functions.cancel())
+    # Lane A fix: the founder alone can no longer cancel a LIVE
+    # challenge — mid-challenge cancel is the guardian's call alone.
+    env.send_fail(env.founder, env.vault.functions.cancel())
+    assert env.vault.functions.state().call() == OPEN
+    env.send(env.guardian, env.vault.functions.cancel())
     assert env.vault.functions.state().call() == CANCELLED
     env.attempt_fail(env.envelope(), env.signer)
     before = env.axm.functions.balanceOf(env.founder.address).call()
     env.send(env.founder, env.vault.functions.reclaimPrize())
     assert env.axm.functions.balanceOf(env.founder.address).call() == before + PRIZE
+
+
+def test_founder_cancel_allowed_after_deadline(env):
+    # Once the deadline has passed the challenge is over either way, so
+    # the founder's cancel opens up again (and the prize frees).
+    env.advance_to(env.deadline + 1)
+    env.send(env.founder, env.vault.functions.cancel())
+    assert env.vault.functions.state().call() == CANCELLED
+    env.send(env.founder, env.vault.functions.reclaimPrize())
+    assert env.axm.functions.balanceOf(env.vesting.address).call() == 0
 
 
 def test_cancel_blocked_while_claim_pending(env):
@@ -535,7 +584,10 @@ def test_cancel_blocked_while_claim_pending(env):
     env.send_fail(env.founder, env.vault.functions.cancel())
     env.send_fail(env.guardian, env.vault.functions.cancel())
     env.send(env.guardian, env.vault.functions.voidWin(Web3.keccak(b"receipt")))
-    env.send(env.founder, env.vault.functions.cancel())  # fine once voided
+    # Back in Open, but the challenge is still live: the founder alone
+    # still cannot cancel — the guardian can.
+    env.send_fail(env.founder, env.vault.functions.cancel())
+    env.send(env.guardian, env.vault.functions.cancel())
     assert env.vault.functions.state().call() == CANCELLED
 
 
@@ -553,6 +605,13 @@ def test_deadline_end_and_reclaim(env):
 # ----------------------------------------------------------------------
 
 def test_reclaim_before_latch(env):
+    # Lane A fix: while the challenge is LIVE (Open, before the
+    # deadline) the allocation is committed — the founder cannot pull
+    # it unilaterally, the same gate cancel() carries. Once the
+    # deadline passes with no latch, the founder reclaims.
+    env.send_fail(env.founder, env.vault.functions.reclaimPrize())
+    assert env.axm.functions.balanceOf(env.vesting.address).call() == PRIZE
+    env.advance_to(env.deadline + 1)
     env.send(env.founder, env.vault.functions.reclaimPrize())
     assert env.axm.functions.balanceOf(env.vesting.address).call() == 0
     assert env.axm.functions.balanceOf(env.founder.address).call() == PRIZE
@@ -618,3 +677,79 @@ def test_reentrant_token_cannot_double_latch(env):
     evts = vault2.events.ChallengeBroken().process_receipt(rcpt)
     assert len(evts) == 1
     assert vault2.functions.winner().call() == env.winner.address
+
+
+# ----------------------------------------------------------------------
+# Adversarial: adjudicateWin evidence binding (lane A re-check fix)
+#
+# Before the fix, adjudicateWin(winner, taskId, hash) latched ANY
+# guardian-supplied triple with zero verification — the lane A PoC
+# fabricated a win from nothing and released real prize. These tests
+# pin the evidence-bound behaviour.
+# ----------------------------------------------------------------------
+
+def test_adjudicate_fabricated_win_never_settled_reverts(env):
+    # The lane A fabrication, replayed against the fix: a perfectly
+    # well-formed envelope (stand-in signature and all) that was NEVER
+    # settled on the Hub must not latch — there is no SealSettled and
+    # the Hub records nothing verified for its task.
+    e = env.envelope(task=b"task-fake", sigil=b"sigil-fake")
+    assert env.hub.functions.isTaskVerified(e["taskId"], e["sigilCommitment"]).call() is False
+    env.adjudicate_fail(e, env.signer)
+    assert env.vault.functions.state().call() == OPEN
+    # A garbage claimed hash fails too, even for a settled envelope's
+    # sibling: the recomputed digest must equal the claimed hash.
+    env.adjudicate_fail(e, env.signer, digest_override=Web3.keccak(b"not-the-digest"))
+    assert env.vault.functions.state().call() == OPEN
+    assert env.vault.functions.winner().call() == "0x0000000000000000000000000000000000000000"
+
+
+def test_adjudicate_repointed_envelope_reverts(env):
+    # The subtle fabrication: take a REAL settlement's (taskId, sigil)
+    # — isTaskVerified passes — but re-point the envelope at a
+    # different provider. The original signature no longer recovers to
+    # the challenge signer over the re-pointed digest, so the latch
+    # must refuse. This is the hole the signature re-verification
+    # closes; the settlement check alone cannot see it.
+    e = env.envelope(task=b"task-real", sigil=b"sigil-real")
+    env.settle_direct(e, env.signer)
+    assert env.hub.functions.isTaskVerified(e["taskId"], e["sigilCommitment"]).call() is True
+
+    repointed = dict(e)
+    repointed["provider"] = env.winner2.address
+    v, r, s, orig_digest = env.sign_envelope(e, env.signer)
+    _, _, _, repointed_digest = env.sign_envelope(repointed, env.signer)
+    assert repointed_digest != orig_digest
+    env.send_fail(
+        env.guardian,
+        env.vault.functions.adjudicateWin(repointed, repointed_digest, v, r, s),
+    )
+    assert env.vault.functions.state().call() == OPEN
+    # The genuine envelope still adjudicates cleanly afterwards.
+    env.adjudicate(e, env.signer)
+    assert env.vault.functions.winner().call() == env.winner.address
+
+
+def test_adjudicate_other_buyers_settlement_reverts(env):
+    # An ordinary Hub settlement by some OTHER buyer is not a challenge
+    # win, even though it settled and is "verified" on the Hub.
+    env.send(env.founder, env.usdc.functions.mint(env.stranger.address, SIGNER_USDC))
+    env.send(env.stranger, env.usdc.functions.approve(env.hub.address, SIGNER_USDC))
+    e = env.envelope(buyer=env.stranger, task=b"task-other", sigil=b"sigil-other")
+    env.settle_direct(e, env.stranger)
+    assert env.hub.functions.isTaskVerified(e["taskId"], e["sigilCommitment"]).call() is True
+    env.adjudicate_fail(e, env.stranger)
+    assert env.vault.functions.state().call() == OPEN
+
+
+def test_adjudicate_after_challenge_deadline_reverts(env):
+    # Lane A 4c: a late latch would block the published deadline end
+    # condition. Settle genuinely, wait past the challenge deadline —
+    # adjudication must now refuse, and endChallenge must still work.
+    e = env.envelope(task=b"task-late", sigil=b"sigil-late")
+    env.settle_direct(e, env.signer)
+    env.advance_to(env.deadline + 1)
+    env.adjudicate_fail(e, env.signer)
+    assert env.vault.functions.state().call() == OPEN
+    env.send(env.stranger, env.vault.functions.endChallenge())
+    assert env.vault.functions.state().call() == ENDED

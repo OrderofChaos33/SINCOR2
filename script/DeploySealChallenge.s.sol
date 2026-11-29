@@ -33,9 +33,15 @@ import {SealPrizeVesting} from "../contracts/modules/SealPrizeVesting.sol";
 ///                        the wrong token is the one unforgivable typo.
 ///   SEAL_CHALLENGE_SIGNER  The designated buyer whose key never signs a
 ///                        SEAL envelope (pair mode).
-///   SEAL_GUARDIAN        Audit committee address. Adjudicates claims;
-///                        in vesting-only mode also the vesting operator.
-///   SEAL_FOUNDER         Founder address. Defaults to the broadcaster.
+///   SEAL_GUARDIAN        Audit committee address (its 2-of-3 multisig).
+///                        Adjudicates claims; in vesting-only mode also
+///                        the vesting operator. One-shot: the operator
+///                        can never be changed after deployment.
+///   SEAL_FOUNDER         Founder address. REQUIRED — no default: the
+///                        script reverts if it is unset. (It used to
+///                        default to the broadcaster, so a missed export
+///                        silently made the fresh, to-be-retired
+///                        deployer wallet the founder.)
 ///   SEAL_DEADLINE        Challenge end, unix seconds (pair mode).
 ///   SEAL_WRITE_MANIFEST  "true" only on a real broadcast run: writes
 ///                        onchain/deployments/base-sepolia-seal-challenge.json
@@ -44,17 +50,49 @@ import {SealPrizeVesting} from "../contracts/modules/SealPrizeVesting.sol";
 ///                        (vesting-only mode, chain 8453). Broadcast-gated
 ///                        via vm.isContext(ScriptBroadcast): a simulation
 ///                        never writes a manifest.
+///
+/// Chain guards (same style as DeploySettlementHub.s.sol): a broadcast
+/// in pair mode is accepted on Base Sepolia (84532) only; a broadcast
+/// in vesting-only mode on Base mainnet (8453) only; and whenever the
+/// chain IS Base mainnet, SEAL_AXM must equal the canon AXM address —
+/// a mainnet prize lock watching the wrong token is unrecoverable.
 contract DeploySealChallenge is Script {
+    /// @notice Canon AXM on Base mainnet (TOKEN_CANON.json).
+    address internal constant CANON_AXM_BASE = 0x4c3fb66f14fbaa2088c9ae91017ba770da53715a;
+    uint256 internal constant BASE_MAINNET = 8453;
+    uint256 internal constant BASE_SEPOLIA = 84532;
+
     function run() external {
         string memory mode = vm.envOr("SEAL_DEPLOY_MODE", string("pair"));
+        bool vestingOnly = keccak256(bytes(mode)) == keccak256(bytes("vesting-only"));
         address axm = vm.envAddress("SEAL_AXM");
         address guardian = vm.envAddress("SEAL_GUARDIAN");
-        address founder = vm.envOr("SEAL_FOUNDER", address(0));
-        if (founder == address(0)) founder = msg.sender;
+        // SEAL_FOUNDER is required, explicitly. envAddress reverts when
+        // the variable is unset; there is deliberately no fallback to
+        // msg.sender (the throwaway deployer).
+        address founder = vm.envAddress("SEAL_FOUNDER");
         require(axm != address(0), "SEAL_AXM zero");
         require(guardian != address(0), "SEAL_GUARDIAN zero");
+        require(founder != address(0), "SEAL_FOUNDER zero");
 
-        if (keccak256(bytes(mode)) == keccak256(bytes("vesting-only"))) {
+        if (vm.isContext(VmSafe.ForgeContext.ScriptBroadcast)) {
+            if (vestingOnly) {
+                require(
+                    block.chainid == BASE_MAINNET,
+                    "vesting-only mode broadcasts on Base mainnet (8453) only"
+                );
+            } else {
+                require(
+                    block.chainid == BASE_SEPOLIA,
+                    "pair mode broadcasts on Base Sepolia (84532) only"
+                );
+            }
+        }
+        if (block.chainid == BASE_MAINNET) {
+            require(axm == CANON_AXM_BASE, "SEAL_AXM must be canon AXM on Base mainnet");
+        }
+
+        if (vestingOnly) {
             _runVestingOnly(axm, guardian, founder);
         } else {
             _runPair(axm, guardian, founder);

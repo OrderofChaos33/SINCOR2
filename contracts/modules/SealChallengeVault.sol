@@ -35,6 +35,11 @@ interface ISealHub {
     function DOMAIN_SEPARATOR() external view returns (bytes32);
     function SEAL_TYPEHASH() external view returns (bytes32);
     function nonces(address buyer) external view returns (uint256);
+
+    /// @notice True iff the Hub has recorded `expectedSigil` as the
+    ///         verified SIGIL commitment for `taskId` — i.e. a settlement
+    ///         carrying that commitment actually executed on the Hub.
+    function isTaskVerified(bytes32 taskId, bytes32 expectedSigil) external view returns (bool);
 }
 
 /// @notice The slice of SealPrizeVesting the vault drives in the automatic
@@ -71,10 +76,18 @@ interface ISealPrizeVesting {
 ///            winner. Contracts cannot read event logs, so this path is
 ///            latched by `adjudicateWin()`, callable ONLY by the audit
 ///            committee (guardian), emitting the same `ChallengeBroken`
-///            event publicly. This is the one committee-gated latch path
-///            and it exists because the direct-Hub route cannot be
-///            closed; the committee's published receipt (rules.md) is
-///            the accountability layer for it.
+///            event publicly. This path is EVIDENCE-BOUND (lane A
+///            re-check fix): the committee must present the full
+///            envelope and its signature, and the vault verifies them
+///            against the Hub on-chain — the recomputed EIP-712 digest
+///            must equal the claimed hash, the signature must recover
+///            to the challenge signer, and the Hub must record the
+///            envelope's SIGIL commitment as verified for its taskId.
+///            The winner is the envelope's signed `provider`, derived
+///            from the evidence, never a free parameter: a win that
+///            never settled on the Hub cannot be latched. The
+///            committee's published receipt (rules.md) remains the
+///            accountability layer on top of that proof.
 ///
 ///         STATE MACHINE:
 ///           Open --(accepted forgery / adjudication)--> ClaimPending
@@ -83,12 +96,18 @@ interface ISealPrizeVesting {
 ///           ClaimPending --(guardian voidWin)--> Open (a void claim
 ///           awards nothing and does NOT end the challenge — rules.md)
 ///           Open --(deadline passes, anyone calls endChallenge)--> Ended
-///           Open|ClaimPending --(founder/guardian cancel)--> Cancelled
+///           Open --(cancel: guardian at any time; founder ONLY after
+///           the challenge deadline)--> Cancelled
 ///
 ///         PRIZE CUSTODY: the 25,000 AXM sits in SealPrizeVesting, not
 ///         here. The founder can reclaim the allocation ONLY while no
-///         valid claim stands latched: in state Open (which by
-///         construction means no un-voided latch), Ended, or Cancelled.
+///         valid claim stands latched AND the challenge is no longer
+///         live: in state Ended or Cancelled, or in state Open after
+///         the challenge deadline has passed. While the challenge is
+///         live (Open, before the deadline) the allocation is
+///         committed and `reclaimPrize()` reverts — the founder alone
+///         cannot pull the prize out from under a running challenge,
+///         the same gate `cancel()` carries (lane A re-check fix).
 ///         While ClaimPending or Broken, `reclaimPrize()` reverts —
 ///         the prize is locked behind the committee's ruling the moment
 ///         a claim latches, and behind the winner forever once confirmed.
@@ -155,6 +174,12 @@ contract SealChallengeVault {
     error PrizeLockedByClaim();
     error ClaimPendingMustBeAdjudicated();
     error DeadlineNotReached();
+    error ChallengeDeadlinePassed();
+    error EnvelopeHashMismatch();
+    error InvalidEnvelopeSignature();
+    error EnvelopeNotSettledOnHub();
+    error CancelBlockedBeforeDeadline();
+    error ReclaimBlockedBeforeDeadline();
     error VestingAlreadyBegun();
     error Reentrant();
 
@@ -262,16 +287,52 @@ contract SealChallengeVault {
     ///         bypass path — see header). Guardian (audit committee)
     ///         only; public; emits the same ChallengeBroken event so the
     ///         feed and status banner treat both paths identically.
+    /// @dev    EVIDENCE-BOUND (lane A re-check fix — previously this
+    ///         latched any guardian-supplied (winner, taskId, hash)
+    ///         with no verification at all, so a single guardian key
+    ///         could fabricate a win from nothing and take the prize).
+    ///         The caller must now present the full envelope and its
+    ///         signature, and every element of the claimed win is
+    ///         checked against on-chain evidence:
+    ///           - the envelope names the challenge signer as `buyer`
+    ///             (the same test `attempt()` applies);
+    ///           - the EIP-712 digest recomputed from the envelope
+    ///             against the Hub's domain separator equals the
+    ///             claimed `envelopeHash`;
+    ///           - the signature recovers to the challenge signer over
+    ///             that digest — the envelope is in the exact form the
+    ///             Hub accepts, so it cannot be re-pointed at a
+    ///             different provider after the fact;
+    ///           - the Hub records this envelope's SIGIL commitment as
+    ///             verified for its taskId (`isTaskVerified`), i.e. a
+    ///             settlement carrying this envelope actually executed.
+    ///         The winner is the envelope's signed `provider` — derived
+    ///         from the evidence, never a free parameter. No win may be
+    ///         latched after the challenge deadline (a late latch would
+    ///         block the published deadline end condition).
     function adjudicateWin(
-        address winner_,
-        bytes32 taskId,
-        bytes32 envelopeHash
+        ISealHub.SealAuthorization calldata seal,
+        bytes32 envelopeHash,
+        uint8 v,
+        bytes32 r,
+        bytes32 s
     ) external onlyGuardian whenNotPaused {
         if (state == State.Broken) revert ChallengeAlreadyBroken();
         if (state != State.Open) revert ChallengeNotOpen();
-        if (winner_ == address(0)) revert ZeroProvider();
-        _latch(winner_, taskId, envelopeHash);
-        emit WinAdjudicated(taskId, envelopeHash);
+        if (block.timestamp > challengeDeadline) revert ChallengeDeadlinePassed();
+        if (seal.buyer != challengeSigner) revert NotChallengeEnvelope();
+        if (seal.provider == address(0)) revert ZeroProvider();
+        bytes32 digest = _envelopeDigest(seal);
+        if (digest != envelopeHash) revert EnvelopeHashMismatch();
+        address recovered = ecrecover(digest, v, r, s);
+        if (recovered == address(0) || recovered != challengeSigner) {
+            revert InvalidEnvelopeSignature();
+        }
+        if (!hub.isTaskVerified(seal.taskId, seal.sigilCommitment)) {
+            revert EnvelopeNotSettledOnHub();
+        }
+        _latch(seal.provider, seal.taskId, envelopeHash);
+        emit WinAdjudicated(seal.taskId, envelopeHash);
     }
 
     function _latch(address winner_, bytes32 taskId, bytes32 envelopeHash) internal {
@@ -360,9 +421,18 @@ contract SealChallengeVault {
     ///         cancelled — otherwise cancel would be a founder dodge
     ///         around a presumptive winner, which rules.md forbids in
     ///         spirit ("nobody can quietly decline" a latched win).
+    ///         GATED (lane A re-check fix): the founder alone cannot
+    ///         kill a live challenge. Before the challenge deadline,
+    ///         cancel is the guardian's call alone (the audit
+    ///         committee, a multisig at deployment); the founder may
+    ///         cancel only once the deadline has passed, when the
+    ///         challenge is over either way.
     function cancel() external onlyFounderOrGuardian {
         if (state == State.Broken) revert ChallengeAlreadyBroken();
         if (state == State.ClaimPending) revert ClaimPendingMustBeAdjudicated();
+        if (msg.sender != guardian && block.timestamp <= challengeDeadline) {
+            revert CancelBlockedBeforeDeadline();
+        }
         state = State.Cancelled;
         winner = address(0);
         winTaskId = bytes32(0);
@@ -388,11 +458,19 @@ contract SealChallengeVault {
     /// @dev    HONEST SCOPE: in the automatic wiring (this vault is the
     ///         vesting operator) this is enforceable in code exactly as
     ///         the rules promise — it reverts while a claim is pending
-    ///         or confirmed. It is available in state Open (no un-voided
-    ///         latch), Ended (deadline passed, prize withdrawn per
-    ///         rules.md), or Cancelled.
+    ///         or confirmed. It is available in state Ended (deadline
+    ///         passed, prize withdrawn per rules.md) or Cancelled, or
+    ///         in state Open once the challenge deadline has passed.
+    ///         While the challenge is live (Open, before the deadline)
+    ///         it reverts: the gate is deliberately consistent with
+    ///         `cancel()` (lane A re-check fix) — otherwise the founder
+    ///         could drain the prize mid-challenge without cancelling,
+    ///         and the cancel gate would be theater.
     function reclaimPrize() external onlyFounder {
         if (state == State.ClaimPending || state == State.Broken) revert PrizeLockedByClaim();
+        if (state == State.Open && block.timestamp <= challengeDeadline) {
+            revert ReclaimBlockedBeforeDeadline();
+        }
         if (address(vesting) == address(0)) return; // no local prize lock wired
         if (vesting.begun()) revert VestingAlreadyBegun();
         uint256 amount = vesting.reclaimTo(founder);

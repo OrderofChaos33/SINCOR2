@@ -10,6 +10,15 @@ interface IDrillUSDC {
 }
 
 /// @notice On-chain settle rehearsal for ceremony time (Base Sepolia first).
+///
+/// @dev WARNING — "Break the SEAL" challenge safety: this script signs a
+///      GENUINE SEAL envelope with DEPLOYER_PRIVATE_KEY as the buyer.
+///      NEVER run it with the challenge signer's key, and NEVER point
+///      HUB_ADDRESS at the live challenge Hub: a drill run in that
+///      combination settles a real winning envelope and breaks the
+///      challenge with a legitimate signature. Test envelopes for the
+///      challenge are signed ONLY with the scratch key (see the deploy
+///      ceremony, signer-key completion rules).
 ///         The one-shot deployer acts as the BUYER: it approves the Hub, signs
 ///         a SEAL in-script (vm.sign), and a settlement is submitted for a
 ///         small amount; provider/treasury deltas are asserted in-script.
