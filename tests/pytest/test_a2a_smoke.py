@@ -75,13 +75,16 @@ def test_agent_card_no_security_requirement(client):
 
 
 def test_agent_card_skills_have_pricing(client):
-    """Every skill in the agent card must expose axmPriceWei and sincPrice."""
+    """Every skill in the agent card must expose axmPriceWei.
+
+    Audit fix 1d: sincPrice is GONE — SINC was advertised on the card
+    but never accepted by any verifier."""
     response = client.get("/.well-known/agent-card.json")
     payload = response.get_json()
     for skill in payload.get("skills", []):
         sid = skill["id"]
         assert "axmPriceWei" in skill, f"skill {sid} missing axmPriceWei"
-        assert "sincPrice" in skill, f"skill {sid} missing sincPrice"
+        assert "sincPrice" not in skill, f"skill {sid} still advertises SINC"
         assert "inputSchema" in skill, f"skill {sid} missing inputSchema"
         assert "outputSchema" in skill, f"skill {sid} missing outputSchema"
         assert "estimatedLatencySeconds" in skill, f"skill {sid} missing latency"
@@ -100,7 +103,7 @@ def test_a2a_quote_post_known_skill(client):
     data = response.get_json()
     assert data["skill_id"] == "lead-enrichment"
     assert "axm_price_wei" in data
-    assert "sinc_amount" in data
+    assert "sinc_amount" not in data  # audit fix 1d: SINC removed
     assert "pay_to" in data
     assert "input_schema" in data
     assert "output_schema" in data
@@ -190,7 +193,7 @@ def test_a2a_quote_non_free_skill(client):
     assert data.get("is_free") is False
     assert int(data["axm_price_wei"]) > 0
     assert data.get("primary_token") == "AXIOM"
-    assert int(data.get("sinc_amount") or 0) == 0
+    assert "sinc_amount" not in data  # audit fix 1d: removed, not zeroed
     assert data.get("platform_fee_bps") == 500
     assert int(data.get("platform_fee_wei", "0")) > 0
     fee_split = data.get("treasury_fee_split", {})
@@ -210,7 +213,7 @@ def test_a2a_agents_endpoint(client):
     # Each agent entry must include live pricing
     for agent in data["agents"]:
         assert "axm_price_wei" in agent
-        assert "sinc_price" in agent
+        assert "sinc_price" not in agent  # audit fix 1d: SINC removed
 
 
 # ── Pricing snapshot ──────────────────────────────────────────────────────────

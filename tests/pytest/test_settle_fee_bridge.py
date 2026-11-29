@@ -108,7 +108,9 @@ def test_settlement_books_exactly_one_fee_obligation(_isolated_state):
     _register("fee-agent-1", key)
     _assigned_task("task-fee-1", "fee-agent-1", bounty=2.0)
 
-    result = submit_proof("task-fee-1", "fee-agent-1", "0x" + "ab" * 16)
+    result = submit_proof("task-fee-1", "fee-agent-1", "0x" + "ab" * 16,
+                      deliverable={"work_product": "done"},
+                      deliverable_uri="https://example.com/deliverable")
     assert result is not None
     assert get_fabric().tasks["task-fee-1"]["state"] == "settled"
 

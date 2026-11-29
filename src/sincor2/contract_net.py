@@ -348,6 +348,30 @@ class ContractNetEvaluator:
             return {"ok": False, "error": "not_assigned"}
         amount = float(meta.get("winning_bid_axm") or 0)
         agent = meta.get("assigned_agent") or ""
+        # Audit fix 3d (2026-11-29): this legacy path stages payouts
+        # directly, bypassing submit_proof — per the founder's
+        # production-safety rule it first emits a deterministic
+        # verification record from its own settlement state (task meta
+        # present + assigned + winning bid recorded + receipt format +
+        # artifact hash of the canonical meta), so no payout stages
+        # anywhere without a verification record.
+        if not (str(receipt_hash or "").startswith("0x")
+                and len(str(receipt_hash)) >= 10):
+            return {"ok": False, "error": "bad_receipt_hash"}
+        if not meta.get("winning_bid_axm"):
+            return {"ok": False, "error": "no_winning_bid"}
+        artifact_hash = "0x" + hashlib.sha256(
+            json.dumps(meta, sort_keys=True).encode()).hexdigest()
+        from sincor2.proof_verification import (
+            METHOD_LEGACY_STATE_CHECK, record_verification)
+        verification = record_verification(
+            task_id, agent, method=METHOD_LEGACY_STATE_CHECK,
+            passed=True,
+            checks=["task_meta_present", "status_assigned",
+                    "winning_bid_recorded", "receipt_hash_format",
+                    "artifact_hash_computed"],
+            details={"artifact_hash": artifact_hash,
+                     "receipt_hash": receipt_hash})
         receipt = stage_payout(
             agent_id=agent,
             wallet=agent_wallet or agent,
@@ -355,6 +379,7 @@ class ContractNetEvaluator:
             task_id=task_id,
             receipt_hash=receipt_hash,
         )
+        receipt["verification"] = verification
         payout = payout_broadcast_status(receipt)
         payout_fields = {
             "status": "settled",

@@ -493,6 +493,146 @@ class PaymentVerifier:
                 "verified_transfer": True, "verification": "onchain"}
 
     @classmethod
+    def _sum_transfer_value_by_sender(
+        cls,
+        logs: List[Dict[str, Any]],
+        expected_to: str,
+    ) -> Dict[str, int]:
+        """AXM Transfer totals to *expected_to*, grouped by sender.
+
+        Same qualifying-log rule as :meth:`_sum_transfer_value`, but
+        keeps ``topics[1]`` (the sender) — the payment binding checks
+        that the qualifying amount came FROM the caller's wallet.
+        """
+        axm_addr = AXIOM_CONTRACT.lower()
+        expected_to_norm = expected_to.lower()
+        totals: Dict[str, int] = {}
+        for log in logs:
+            addr = (log.get("address") or "").lower()
+            if addr != axm_addr:
+                continue
+            topics = log.get("topics") or []
+            if len(topics) < 3:
+                continue
+            topic0 = topics[0].lower() if isinstance(topics[0], str) else str(topics[0]).lower()
+            if topic0 != cls._TRANSFER_TOPIC:
+                continue
+            topic2 = topics[2] if isinstance(topics[2], str) else str(topics[2])
+            to_addr = ("0x" + topic2[-40:]).lower()
+            if to_addr != expected_to_norm:
+                continue
+            topic1 = topics[1] if isinstance(topics[1], str) else str(topics[1])
+            from_addr = ("0x" + topic1[-40:]).lower()
+            raw_value = log.get("data") or "0x0"
+            if not isinstance(raw_value, str):
+                raw_value = str(raw_value)
+            try:
+                value = int(raw_value, 16)
+            except ValueError:
+                continue
+            totals[from_addr] = totals.get(from_addr, 0) + value
+        return totals
+
+    @classmethod
+    def _fetch_block_number(cls, rpc_url: str) -> int:
+        payload = json.dumps({
+            "jsonrpc": "2.0", "id": 1,
+            "method": "eth_blockNumber", "params": [],
+        }).encode()
+        with _urllib_request.urlopen(_urllib_request.Request(
+            rpc_url, data=payload,
+            headers={"Content-Type": "application/json"},
+        ), timeout=BASE_RPC_TIMEOUT) as resp:
+            data = json.loads(resp.read())
+        if data.get("error"):
+            raise RuntimeError(f"RPC error: {data['error']}")
+        return int(data["result"], 16)
+
+    @classmethod
+    def verified_transfer_details(
+        cls, tx_hash: str, expected_to: str = TREASURY_WALLET,
+        *, allow_simulated: bool = False
+    ) -> Optional[Dict[str, Any]]:
+        """Binding-grade chain data for the /api/a2a payment binding.
+
+        Returns ``{"tx_hash", "block_number", "confirmations",
+        "total_wei", "sender_totals", "verified_transfer",
+        "verification"}`` for a successful receipt; ``None`` when the
+        tx is malformed, simulated (without the test-only opt-in),
+        unmined, or failed on-chain; a ``dev_bypass``-labeled record in
+        non-production envs. Raises PaymentRpcError when every provider
+        fails transiently. Uses the raw urllib receipt so the block
+        number (needed for confirmation depth) is present.
+        """
+        env = os.getenv("FLASK_ENV", "production").lower()
+        if env in _DEV_ENVS:
+            logger.warning("PaymentVerifier: skipping on-chain check (non-prod env)")
+            return {"tx_hash": tx_hash, "block_number": None,
+                    "confirmations": None, "total_wei": 0,
+                    "sender_totals": {}, "verified_transfer": False,
+                    "verification": "dev_bypass"}
+        if not tx_hash or not str(tx_hash).startswith("0x"):
+            return None
+        if str(tx_hash).startswith("0xSIMULATED"):
+            if not allow_simulated:
+                return None
+            return {"tx_hash": tx_hash, "block_number": None,
+                    "confirmations": None, "total_wei": 0,
+                    "sender_totals": {}, "verified_transfer": False,
+                    "verification": "simulated_test"}
+
+        urls = cls._rpc_urls()
+        if not urls:
+            raise cls.PaymentRpcError("no RPC URLs configured")
+        transient_errors: List[str] = []
+        for rpc_url in urls:
+            for attempt in range(1, cls._MAX_ATTEMPTS + 1):
+                try:
+                    receipt = cls._fetch_receipt_urllib(rpc_url, tx_hash)
+                    if not receipt:
+                        transient_errors.append(
+                            f"{rpc_url}: receipt null (attempt {attempt})")
+                        time.sleep(cls._BACKOFF_BASE * (2 ** (attempt - 1)))
+                        continue
+                    status = str(receipt.get("status", "")).lower()
+                    if status not in ("0x1", "1"):
+                        return None
+                    sender_totals = cls._sum_transfer_value_by_sender(
+                        receipt.get("logs") or [], expected_to)
+                    total = sum(sender_totals.values())
+                    block_raw = receipt.get("blockNumber")
+                    try:
+                        block_number = (
+                            int(block_raw, 16)
+                            if isinstance(block_raw, str)
+                            else int(block_raw)
+                            if isinstance(block_raw, int) else None
+                        )
+                    except (TypeError, ValueError):
+                        block_number = None
+                    confirmations: Optional[int] = None
+                    if block_number is not None:
+                        head = cls._fetch_block_number(rpc_url)
+                        confirmations = max(0, head - block_number + 1)
+                    return {
+                        "tx_hash": tx_hash,
+                        "block_number": block_number,
+                        "confirmations": confirmations,
+                        "total_wei": total,
+                        "sender_totals": sender_totals,
+                        "verified_transfer": total > 0,
+                        "verification": "onchain",
+                    }
+                except Exception as err:
+                    msg = f"{rpc_url} attempt {attempt}: {err}"
+                    transient_errors.append(msg)
+                    logger.warning("PaymentVerifier RPC error: %s", msg)
+                    time.sleep(cls._BACKOFF_BASE * (2 ** (attempt - 1)))
+        raise cls.PaymentRpcError(
+            f"unable to read transfer details for {tx_hash}: "
+            + "; ".join(transient_errors[-6:]))
+
+    @classmethod
     def _validate_transfer_log(
         cls,
         logs: List[Dict[str, Any]],

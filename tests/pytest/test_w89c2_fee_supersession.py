@@ -79,7 +79,23 @@ def _flagged_proof():
             "agent_id": "ext-worker", "revealed": True,
         }
     receipt = "0x" + "ab" * 32
-    proof = submit_proof(task_id, "ext-worker", receipt)
+    # Audit fix 3d: settle bound (the verification gate requires it),
+    # then stamp the historical unbound verdict — the fee-supersession
+    # flow serves stored records, including pre-gate ones.
+    proof = submit_proof(
+        task_id, "ext-worker", receipt,
+        deliverable={"work_product": "completed deliverable"},
+        deliverable_uri="https://example.com/deliverable")
+    from sincor2.wash_guard import assess_settlement
+    verdict = assess_settlement(
+        fabric.tasks[task_id], "ext-worker", content_bound=False,
+        receipt_hash=receipt, fabric=fabric, now_ms=_now_ms())
+    with fabric.lock:
+        fabric.tasks[task_id]["wash_anomaly"] = verdict
+        stored = fabric.proofs.get(proof["proof_id"])
+        if stored is not None:
+            stored["wash_anomaly"] = verdict
+    proof["wash_anomaly"] = verdict
     assert (proof.get("wash_anomaly") or {}).get("anomalous") is True
     return poster_key, task_id, proof
 

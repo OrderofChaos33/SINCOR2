@@ -86,6 +86,32 @@ def _add_bid(task_id, agent_id):
         }
 
 
+# Audit fix 3d migration: settlements bind their deliverable so the
+# deterministic verification gate passes (bare receipts now hold).
+_BOUND_PROOF = {
+    "deliverable": {"work_product": "completed deliverable"},
+    "deliverable_uri": "https://example.com/deliverable",
+}
+
+
+def _stamp_historical_unbound_verdict(task_id, proof, winner, receipt):
+    """Stamp the wash verdict a PRE-GATE bare-receipt settlement would
+    have recorded onto the settled task + proof (clearance serves
+    stored records, including historical ones shaped like this)."""
+    fabric = get_fabric()
+    task = fabric.tasks[task_id]
+    verdict = assess_settlement(
+        task, winner, content_bound=False, receipt_hash=receipt,
+        fabric=fabric, now_ms=_now_ms())
+    with fabric.lock:
+        fabric.tasks[task_id]["wash_anomaly"] = verdict
+        stored = fabric.proofs.get(proof["proof_id"])
+        if stored is not None:
+            stored["wash_anomaly"] = verdict
+    proof["wash_anomaly"] = verdict
+    return verdict
+
+
 def _sign_acceptance(key, task_id, proof_id, receipt):
     message = "\n".join([POSTER_ACCEPT_DOMAIN, task_id, proof_id, receipt])
     return Account.sign_message(
@@ -111,8 +137,17 @@ def test_poc_baseline_flags_self_deal(iso):
     self_deal_wallet among the signals."""
     _, task_id = _shared_wallet_poc()
     receipt = "0x" + "ab" * 32
+    # Audit fix 3d: the bare-receipt PoC submission is now stopped at
+    # the proof-verification gate (held, no payout) before any wash
+    # assessment runs.
     proof = submit_proof(task_id, "c1-worker", receipt)
-    verdict = proof.get("wash_anomaly") or {}
+    assert proof["status"] == "held"
+    assert proof["payout"] is None
+    # The guard's verdict logic itself is unchanged (unit level).
+    fabric = get_fabric()
+    verdict = assess_settlement(
+        fabric.tasks[task_id], "c1-worker", content_bound=False,
+        receipt_hash=receipt, fabric=fabric, now_ms=_now_ms())
     names = {s["name"] for s in verdict.get("signals", [])}
     assert verdict.get("anomalous") is True
     assert "self_deal_wallet" in names
@@ -155,7 +190,7 @@ def test_selfdeal_clearance_refused_post_settle(iso):
     flag stays anomalous=True."""
     poster_key, task_id = _shared_wallet_poc()
     receipt = "0x" + "cd" * 32
-    proof = submit_proof(task_id, "c1-worker", receipt)
+    proof = submit_proof(task_id, "c1-worker", receipt, **_BOUND_PROOF)
     proof_id = proof["proof_id"]
     fabric = get_fabric()
     stamp = fabric.tasks[task_id]["wash_anomaly"]
@@ -177,7 +212,7 @@ def test_selfdeal_refused_even_with_projected_fee(iso, tmp_path, monkeypatch):
                         tmp_path / "ledger.jsonl")
     poster_key, task_id = _shared_wallet_poc()
     receipt = "0x" + "ef" * 32
-    proof = submit_proof(task_id, "c1-worker", receipt)
+    proof = submit_proof(task_id, "c1-worker", receipt, **_BOUND_PROOF)
     proof_id = proof["proof_id"]
     fabric = get_fabric()
     with fabric.lock:
@@ -205,9 +240,13 @@ def test_non_selfdeal_clearance_keeps_wash_history(iso, tmp_path, monkeypatch):
     _mk_agent("c1-ns-worker", origin="external")
     task_id = _mk_assigned_task("c1-ns-poster", "c1-ns-worker",
                                assigned_ago_ms=5_000)
-    _add_bid(task_id, "c1-ns-worker")  # sole bidder, instant, bare receipt
+    _add_bid(task_id, "c1-ns-worker")  # sole bidder, instant
     receipt = "0x" + "12" * 32
-    proof = submit_proof(task_id, "c1-ns-worker", receipt)
+    # Audit fix 3d: settle bound, then stamp the historical unbound
+    # verdict — the clearable flag class clearance exists to serve.
+    proof = submit_proof(task_id, "c1-ns-worker", receipt, **_BOUND_PROOF)
+    _stamp_historical_unbound_verdict(task_id, proof, "c1-ns-worker",
+                                      receipt)
     proof_id = proof["proof_id"]
     fabric = get_fabric()
     stamp_before = fabric.tasks[task_id]["wash_anomaly"]

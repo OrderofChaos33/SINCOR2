@@ -171,7 +171,10 @@ def test_payout_amount_equals_winning_bid_axm(tmp_path):
     r = client.post(
         "/v1/a2a/proofs",
         json={"task_id": task_id, "agent_id": "cnp4-p1",
-              "receipt_hash": "0x" + "ab" * 32},
+              "receipt_hash": "0x" + "ab" * 32,
+              # Audit fix 3d: content-bound deliverable for the gate.
+              "deliverable": {"work_product": "done"},
+              "deliverable_uri": "https://example.com/deliverable"},
     )
     assert r.status_code == 202, r.get_json()
     task = get_fabric().tasks[task_id]

@@ -90,23 +90,60 @@ def _add_bid(task_id, agent_id):
         }
 
 
+# Audit fix 3d migration: legit settlements bind their deliverable so
+# the deterministic verification gate passes (bare receipts now hold
+# for adjudicator sign-off instead of settling).
+_BOUND_PROOF = {
+    "deliverable": {"work_product": "completed deliverable"},
+    "deliverable_uri": "https://example.com/deliverable",
+}
+
+
+def _stamp_historical_unbound_verdict(task_id, proof, winner, receipt):
+    """Stamp the wash verdict a PRE-GATE bare-receipt settlement would
+    have recorded (assess_settlement with content_bound=False) onto the
+    settled task + proof. Clearance operates on stored records; this
+    reproduces the historical record shape it exists to serve."""
+    from sincor2.wash_guard import assess_settlement
+    fabric = get_fabric()
+    task = fabric.tasks[task_id]
+    verdict = assess_settlement(
+        task, winner, content_bound=False, receipt_hash=receipt,
+        fabric=fabric, now_ms=_now_ms())
+    with fabric.lock:
+        fabric.tasks[task_id]["wash_anomaly"] = verdict
+        stored = fabric.proofs.get(proof["proof_id"])
+        if stored is not None:
+            stored["wash_anomaly"] = verdict
+    proof["wash_anomaly"] = verdict
+    return verdict
+
+
 def test_wash_caught_and_settlement_not_bricked(iso):
     _mk_agent("ext-poster", origin="external")
     _mk_agent("ext-worker", origin="external")
     task_id = _mk_assigned_task("ext-poster", "ext-worker", assigned_ago_ms=5_000)
     _add_bid(task_id, "ext-worker")  # sole bidder
+    # Audit fix 3d: this exact shape (sole bidder, instant, BARE receipt)
+    # is now stopped one layer earlier — the proof-verification gate
+    # holds the payout for adjudicator sign-off, so the settlement tail
+    # (and its wash assessment) never runs on an unverified receipt.
     proof = submit_proof(task_id, "ext-worker", "0x" + "ab" * 32)
-    verdict = proof.get("wash_anomaly") or {}
+    assert proof["status"] == "held"
+    assert proof["payout"] is None
+    fabric = get_fabric()
+    assert fabric.tasks[task_id]["state"] == "held"
+    # The guard's own verdict logic is unchanged (unit level): the same
+    # shape assessed directly still flags with all three signals.
+    from sincor2.wash_guard import assess_settlement
+    verdict = assess_settlement(
+        fabric.tasks[task_id], "ext-worker", content_bound=False,
+        receipt_hash="0x" + "ab" * 32, fabric=fabric, now_ms=_now_ms())
     assert verdict.get("anomalous") is True
     names = {s["name"] for s in verdict.get("signals", [])}
     assert "unbound_no_acceptance" in names
     assert "sole_bidder" in names
     assert "instant_settle" in names
-    # Never bricks: settlement still completes, payout still stages.
-    assert proof["status"] in ("paid", "payout_staged", "rejected")
-    fabric = get_fabric()
-    assert fabric.tasks[task_id]["state"] in ("settled", "failed")
-    assert fabric.tasks[task_id].get("wash_anomaly", {}).get("anomalous") is True
 
 
 def test_internal_winner_exempt(iso):
@@ -115,7 +152,7 @@ def test_internal_winner_exempt(iso):
     task_id = _mk_assigned_task("ext-poster", "sincor-liveness-01",
                                assigned_ago_ms=5_000)
     _add_bid(task_id, "sincor-liveness-01")  # sole bidder + instant, but internal
-    proof = submit_proof(task_id, "sincor-liveness-01", "0x" + "cd" * 32)
+    proof = submit_proof(task_id, "sincor-liveness-01", "0x" + "cd" * 32, **_BOUND_PROOF)
     verdict = proof.get("wash_anomaly") or {}
     assert verdict.get("anomalous") is False
     assert verdict.get("exempt") is True
@@ -130,7 +167,7 @@ def test_legit_external_competitive_clean(iso):
                                assigned_ago_ms=60_000)  # 60s: real work time, not stale
     for w in ("worker-a", "worker-b", "worker-c"):
         _add_bid(task_id, w)
-    proof = submit_proof(task_id, "worker-a", "0x" + "ef" * 32)
+    proof = submit_proof(task_id, "worker-a", "0x" + "ef" * 32, **_BOUND_PROOF)
     verdict = proof.get("wash_anomaly") or {}
     assert verdict.get("anomalous") is False
 
@@ -159,7 +196,7 @@ def test_self_deal_wallet_flags_alone(iso):
     _add_bid(task_id, "worker-self")
     _add_bid(task_id, "other-bidder")
     _mk_agent("other-bidder", origin="external")
-    proof = submit_proof(task_id, "worker-self", "0x" + "34" * 32)
+    proof = submit_proof(task_id, "worker-self", "0x" + "34" * 32, **_BOUND_PROOF)
     verdict = proof.get("wash_anomaly") or {}
     assert verdict.get("anomalous") is True
     assert "self_deal_wallet" in {s["name"] for s in verdict["signals"]}
@@ -226,8 +263,15 @@ def test_pair_concentration_corroborates(iso, monkeypatch):
     _add_bid(task_id, "ext-worker")
     _add_bid(task_id, "decoy")
     _mk_agent("decoy", origin="external")
-    proof = submit_proof(task_id, "ext-worker", "0x" + "78" * 32)
-    verdict = proof.get("wash_anomaly") or {}
+    # Audit fix 3d: pair concentration corroborates the UNBOUND signal,
+    # and unbound receipts no longer settle through submit_proof (the
+    # verification gate holds them) — so the corroboration rule is
+    # covered at the assess_settlement unit level it lives in.
+    from sincor2.wash_guard import assess_settlement
+    fabric = get_fabric()
+    verdict = assess_settlement(
+        fabric.tasks[task_id], "ext-worker", content_bound=False,
+        receipt_hash="0x" + "78" * 32, fabric=fabric, now_ms=_now_ms())
     assert verdict.get("anomalous") is True
     assert "pair_concentration" in {s["name"] for s in verdict["signals"]}
 
@@ -283,7 +327,7 @@ def test_false_positive_analysis_engine_traffic(iso):
                                    assigned_ago_ms=30_000)
         _add_bid(task_id, "sincor-liveness-01")
         _add_bid(task_id, "sincor-liveness-02")
-        proof = submit_proof(task_id, winner, "0x" + f"{i:02x}" * 32)
+        proof = submit_proof(task_id, winner, "0x" + f"{i:02x}" * 32, **_BOUND_PROOF)
         if (proof.get("wash_anomaly") or {}).get("anomalous"):
             flags += 1
     assert flags == 0
@@ -314,7 +358,12 @@ def _flagged_proof(iso_unused=None):
                                assigned_ago_ms=5_000)
     _add_bid(task_id, "ext-worker")  # sole bidder
     receipt = "0x" + "ab" * 32
-    proof = submit_proof(task_id, "ext-worker", receipt)
+    # Audit fix 3d: settle bound (the gate requires it), then stamp the
+    # historical unbound verdict — clearance serves stored records,
+    # including pre-gate ones shaped exactly like this.
+    proof = submit_proof(task_id, "ext-worker", receipt, **_BOUND_PROOF)
+    _stamp_historical_unbound_verdict(task_id, proof, "ext-worker",
+                                      receipt)
     assert (proof.get("wash_anomaly") or {}).get("anomalous") is True
     return poster_key, task_id, proof
 
@@ -372,7 +421,10 @@ def test_clearance_wrong_task_replay_resisted(iso):
     task_id_b = _mk_assigned_task("ext-poster2", "ext-worker",
                                  assigned_ago_ms=5_000)
     _add_bid(task_id_b, "ext-worker")
-    proof_b = submit_proof(task_id_b, "ext-worker", "0x" + "cd" * 32)
+    proof_b = submit_proof(task_id_b, "ext-worker", "0x" + "cd" * 32,
+                           **_BOUND_PROOF)
+    _stamp_historical_unbound_verdict(task_id_b, proof_b, "ext-worker",
+                                      "0x" + "cd" * 32)
     assert (proof_b.get("wash_anomaly") or {}).get("anomalous") is True
     # Acceptance signed for task A must not clear task B.
     sig_a = _sign_acceptance(poster_key, task_id_a,
@@ -457,10 +509,12 @@ def test_submit_proof_rejects_acceptance_kwarg_w100(iso):
     with pytest.raises(TypeError):
         submit_proof(task_id, "ext-worker", receipt,
                      poster_acceptance_sig="0x" + "00" * 65)
-    # Without the kwarg the settle still flags normally.
+    # Without the kwarg the request is well-formed — and (audit fix
+    # 3d) a bare receipt now holds at the proof-verification gate
+    # instead of settling, so no wash verdict is produced at all.
     proof = submit_proof(task_id, "ext-worker", receipt)
-    assert (proof.get("wash_anomaly") or {}).get("anomalous") is True
-    assert proof["status"] in ("paid", "payout_staged", "rejected")
+    assert proof["status"] == "held"
+    assert proof.get("wash_anomaly") is None
 
 
 @pytest.mark.parametrize("exc,status", [

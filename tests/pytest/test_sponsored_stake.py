@@ -247,7 +247,9 @@ def test_end_to_end_sponsored_auction_recoups(client, monkeypatch):
     closed = sdk.close_auction(task_id)
     assert closed["assigned_to"] == AGENT
 
-    proof = sdk.submit_proof(task_id, AGENT, "0xdeadbeef1234567890")
+    proof = sdk.submit_proof(task_id, AGENT, "0xdeadbeef1234567890",
+                         deliverable={"work_product": "done"},
+                         deliverable_uri="https://example.com/deliverable")
     # Founder adjudication 2026-11-14: payout staged until actually
     # paid — settlement presents "payout_staged"; "paid" requires a
     # real broadcast tx_hash (contract_net.payout_broadcast_status).

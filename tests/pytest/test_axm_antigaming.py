@@ -327,11 +327,14 @@ def test_honest_winner_settlement_releases_stake(iso):
     assert snap["state"] == "assigned"
     locked = int(ledger.balance_of("honest")["locked_wei"])
     assert locked > 0
-    # Minimal proof path is exercised through the market function with a
-    # bare receipt (content-unbound legacy path).
+    # Proof path is exercised through the market function with a
+    # content-bound deliverable (audit fix 3d: bare receipts now hold
+    # for adjudicator sign-off instead of settling).
     from sincor2.a2a_inbound_market import submit_proof
     proof = submit_proof(task_id, "honest",
-                         receipt_hash="0x" + "ab" * 32)
+                         receipt_hash="0x" + "ab" * 32,
+                         deliverable={"work_product": "done"},
+                         deliverable_uri="https://example.com/deliverable")
     # Honest-payout surface (PR #465): "paid" is only earned by a real
     # onchain broadcast. In test env the payout is staged, not paid.
     assert proof["status"] in ("payout_staged", "rejected")

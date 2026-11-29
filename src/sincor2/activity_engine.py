@@ -705,12 +705,28 @@ def _settle(task: Dict[str, Any], rec: Dict[str, Any]) -> str:
         f"|{_now_ms()}")
     receipt_hash = "0x" + hashlib.sha256(
         receipt_preimage.encode()).hexdigest()
-    # Bare-receipt path (documented legacy form): the engine has no
-    # deliverable artifact to bind — the settlement IS the ledger entry —
-    # and inventing a deliverable_uri would fabricate provenance. The
-    # settlement detail lives in the engine's own state record instead.
+    # Audit fix 3d migration (2026-11-29): the payout gate no longer
+    # settles bare receipts. The engine's deliverable IS its settlement
+    # record — the ledger entry is the artifact — so the record is
+    # passed as the deliverable and submit_proof binds it
+    # deterministically (schema + artifact hash) and writes the
+    # verification record before staging. The URI locates the task
+    # record the settlement belongs to; the record's content travels
+    # with the proof, hash-bound — no provenance is invented.
+    settlement_record = {
+        "kind": "activity-engine-settlement",
+        "task_key": rec["task_key"],
+        "task_id": task_id,
+        "winner": winner,
+        "receipt_preimage": receipt_preimage,
+        "mode": "gasless-ledger-only",
+    }
     try:
-        proof = submit_proof(task_id, winner, receipt_hash)
+        proof = submit_proof(
+            task_id, winner, receipt_hash,
+            deliverable=settlement_record,
+            deliverable_uri=(
+                f"https://getsincor.com/api/a2a/tasks/{task_id}"))
     except Exception as err:
         logger.warning("[ACTIVITY] settle failed %s: %s", task_id, err)
         return f"error: {err}"
@@ -720,8 +736,10 @@ def _settle(task: Dict[str, Any], rec: Dict[str, Any]) -> str:
     rec["settlement"] = {
         "mode": "gasless-ledger-only",
         "receipt_hash": receipt_hash,
-        "content_bound": False,
-        "note": "No on-chain activity; payout staged, fee recorded as "
+        "content_bound": True,
+        "verification": (proof.get("verification") or {}).get("method"),
+        "note": "No on-chain activity; payout staged after the "
+                "deterministic verification record, fee recorded as "
                 "off-chain accounting.",
     }
     logger.info("[ACTIVITY] settled %s winner=%s payout=%s",

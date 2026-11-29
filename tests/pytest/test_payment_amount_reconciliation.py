@@ -11,6 +11,7 @@ Covers:
 """
 
 import json
+import os
 import time
 import uuid
 
@@ -196,6 +197,23 @@ def _signed_auth_params(caller_id: str, skill_id: str) -> dict:
     }
 
 
+def _auth_account(caller_id: str, skill_id: str):
+    """(auth params, signer address) — the binding gate checks the
+    payment sender against this address, so send-level stubs need it."""
+    acct = Account.create()
+    ts = int(time.time())
+    nonce = uuid.uuid4().hex
+    message = _auth_create_message(caller_id, skill_id, ts, nonce)
+    sig = "0x" + acct.sign_message(encode_defunct(text=message)).signature.hex()
+    params = {
+        "ownerWallet": acct.address,
+        "authSignature": sig,
+        "authTimestamp": ts,
+        "authNonce": nonce,
+    }
+    return params, acct.address
+
+
 def _quota_params(skill_id: str, input_text: str) -> dict:
     """A genuine G2.6 quota signature from a fresh wallet.
 
@@ -211,7 +229,7 @@ def _quota_params(skill_id: str, input_text: str) -> dict:
     return {"signature": sig, "quota_ts": ts_ms, "wallet": acct.address}
 
 
-def _send(client, monkeypatch, claimed_wei, chain_wei, tx_hash="0x" + "a1" * 32,
+def _send(client, monkeypatch, claimed_wei, chain_wei, tx_hash=None,
           skill_id="compliance-sbom", caller_id="g25-amount-test",
           extra_params=None):
     """POST message/send with a patched verifier; return (payload, task_id).
@@ -219,8 +237,20 @@ def _send(client, monkeypatch, claimed_wei, chain_wei, tx_hash="0x" + "a1" * 32,
     Runs under FLASK_ENV=production so the real payment gate (and the
     reconciliation under test) executes instead of the dev bypass.
     """
+    import tempfile
+
     from types import SimpleNamespace
     monkeypatch.setenv("FLASK_ENV", "production")
+    # Payment binding (audit fix 1a): each send gets an isolated binding
+    # store and a unique tx hash — consumption is single-use now, so a
+    # hash shared across tests would (correctly) 409 the later sends.
+    monkeypatch.setenv(
+        "SINCOR_A2A_BINDING_DB_PATH",
+        os.path.join(tempfile.mkdtemp(prefix="a2a-binding-"), "binding.db"),
+    )
+    if tx_hash is None:
+        tx_hash = "0x" + uuid.uuid4().hex + uuid.uuid4().hex
+    auth_params, sender = _auth_account(caller_id, skill_id)
     monkeypatch.setattr(
         ai, "record_platform_fee_inflow",
         lambda **kwargs: SimpleNamespace(),
@@ -234,11 +264,38 @@ def _send(client, monkeypatch, claimed_wei, chain_wei, tx_hash="0x" + "a1" * 32,
             raise chain_wei
         monkeypatch.setattr(ai.PaymentVerifier, "verified_amount_wei",
                             classmethod(_boom))
+        monkeypatch.setattr(ai.PaymentVerifier, "verified_transfer_details",
+                            classmethod(_boom))
+    elif chain_wei is None:
+        monkeypatch.setattr(
+            ai.PaymentVerifier, "verified_amount_wei",
+            classmethod(lambda cls, tx, expected_to=ai.TREASURY_WALLET: None),
+        )
+        monkeypatch.setattr(
+            ai.PaymentVerifier, "verified_transfer_details",
+            classmethod(lambda cls, tx, expected_to=ai.TREASURY_WALLET: None),
+        )
     else:
         monkeypatch.setattr(
             ai.PaymentVerifier, "verified_amount_wei",
             classmethod(lambda cls, tx, expected_to=ai.TREASURY_WALLET: chain_wei),
         )
+
+        def _details(cls, tx, expected_to=ai.TREASURY_WALLET):
+            # The binding gate (fix 1a) requires the sender leg to cover
+            # the skill price; these tests exercise the AMOUNT seam
+            # (total_wei -> recorded axm_paid), so the sender leg models
+            # a price-satisfying transfer while total_wei stays the
+            # reconciled chain amount under test.
+            sender_wei = max(chain_wei, ai._price_engine.get_price(skill_id))
+            return {
+                "tx_hash": tx, "block_number": 100, "confirmations": 5,
+                "total_wei": chain_wei,
+                "sender_totals": {sender.lower(): sender_wei},
+                "verified_transfer": True, "verification": "onchain",
+            }
+        monkeypatch.setattr(ai.PaymentVerifier, "verified_transfer_details",
+                            classmethod(_details))
     response = client.post(
         "/api/a2a",
         json={
@@ -251,7 +308,7 @@ def _send(client, monkeypatch, claimed_wei, chain_wei, tx_hash="0x" + "a1" * 32,
                 "axmPaidWei": str(claimed_wei),
                 "txHash": tx_hash,
                 "message": {"parts": [{"text": "Run compliance scan"}]},
-                **_signed_auth_params(caller_id, skill_id),
+                **auth_params,
                 **(extra_params or {}),
             },
         },

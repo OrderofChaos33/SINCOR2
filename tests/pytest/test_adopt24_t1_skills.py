@@ -227,7 +227,7 @@ def test_agent_card_lists_all_t1_skills():
         assert skill_id in entries, skill_id
         entry = entries[skill_id]
         assert entry["axmPriceWei"] == str(int(axm * 10**18)), skill_id
-        assert entry["sincPrice"] == sinc, skill_id
+        assert "sincPrice" not in entry, skill_id  # audit fix 1d
         assert entry["estimatedLatencySeconds"] == latency, skill_id
         assert entry["reputationFloor"] == 0, skill_id
         assert entry["freeQuota"] == 0, skill_id
@@ -308,7 +308,7 @@ def test_peek_for_all_t1_skills(a2a_client):
         metadata = body["metadata"]
         assert metadata["id"] == skill_id
         assert metadata["axmPriceWei"] == str(int(axm * 10**18)), skill_id
-        assert metadata["sincPrice"] == sinc, skill_id
+        assert "sincPrice" not in metadata, skill_id  # audit fix 1d
         assert metadata["freeDailyRation"] == DAILY_RATION_LIMIT, skill_id
         assert metadata["estimatedLatencySeconds"] == latency, skill_id
 

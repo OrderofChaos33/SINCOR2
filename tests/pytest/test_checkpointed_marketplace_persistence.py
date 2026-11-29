@@ -288,7 +288,9 @@ def test_full_loop_with_restart_mid_auction_conserves_pool(persist_env):
 
     # Settle: payout staged (fee-bearing settlement record), pool
     # allocation consumed allocated -> spent.
-    proof = submit_proof(task_id, "persist-bidder", "0x" + "ab" * 32)
+    proof = submit_proof(task_id, "persist-bidder", "0x" + "ab" * 32,
+                         deliverable={"work_product": "done"},
+                         deliverable_uri="https://example.com/deliverable")
     assert proof["payout"]["ok"] is True
     assert get_fabric().tasks[task_id]["state"] == "settled"
     assert any(h["action"] == "spend" for h in pool2._history), \
