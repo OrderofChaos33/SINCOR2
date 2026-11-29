@@ -40,10 +40,25 @@ contract Sinc4626Vault is ERC4626, AccessControl, ReentrancyGuard, ISinc4626Vaul
     ///         every harvest and on every enable/disable flip.
     uint256 public lastFeeTimestamp;
 
+    /// @notice P18 internal exemption: accounts marked fee-exempt by
+    ///         admin configuration (SINCOR-internal wallets) are
+    ///         excluded from the management fee's AUM base — see
+    ///         feeExemptAssets(). Exemption is by account, whenever set;
+    ///         it covers the management (AUM) leg only. The performance
+    ///         leg stays vault-level: pooled yield is fungible, so one
+    ///         depositor's share of realized yield cannot be isolated
+    ///         without a separate share class.
+    mapping(address => bool) public feeExemptAccount;
+    /// @dev Enumerable companion to feeExemptAccount for the base
+    ///      computation. Entries are never removed; the mapping is the
+    ///      source of truth, so a stale entry costs one balanceOf read.
+    address[] private _feeExemptAccounts;
+
     event Harvested(uint256 yieldAmount, uint256 feeAmount, uint256 lossAmount);
     event FeesEnabledSet(bool enabled);
     event ManagementFeeBpsSet(uint16 bps);
     event ManagementFeeAccrued(uint256 feeAmount, uint256 elapsedSeconds);
+    event FeeExemptAccountSet(address indexed account, bool exempt);
 
     error InvalidConfig();
 
@@ -119,14 +134,42 @@ contract Sinc4626Vault is ERC4626, AccessControl, ReentrancyGuard, ISinc4626Vaul
         emit ManagementFeeBpsSet(bps);
     }
 
+    /// @notice Mark/unmark an account fee-exempt by configuration
+    ///         (SINCOR-internal deposits). Admin only; takes effect for
+    ///         the management-fee base immediately, whenever set.
+    function setFeeExemptAccount(address account, bool exempt) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        if (exempt && !feeExemptAccount[account]) {
+            _feeExemptAccounts.push(account);
+        }
+        feeExemptAccount[account] = exempt;
+        emit FeeExemptAccountSet(account, exempt);
+    }
+
+    /// @notice Current asset value of fee-exempt accounts' shares —
+    ///         the slice of AUM the management fee never touches.
+    function feeExemptAssets() public view returns (uint256) {
+        uint256 exemptTotal = 0;
+        for (uint256 i = 0; i < _feeExemptAccounts.length; i++) {
+            address account = _feeExemptAccounts[i];
+            if (!feeExemptAccount[account]) continue;
+            uint256 bal = balanceOf(account);
+            if (bal > 0) exemptTotal += convertToAssets(bal);
+        }
+        return exemptTotal;
+    }
+
     /// @notice Management fee accrued since the fee clock last settled,
-    ///         at the current totalAssets. Zero while the switch is off.
+    ///         on the feeable AUM base (totalAssets minus fee-exempt
+    ///         internal assets). Zero while the switch is off.
     function accruedManagementFee() public view returns (uint256) {
         if (!feesEnabled || managementFeeBps == 0) return 0;
         uint256 elapsed = block.timestamp - lastFeeTimestamp;
         if (elapsed == 0) return 0;
+        uint256 assets = totalAssets();
+        uint256 exemptAssets = feeExemptAssets();
+        uint256 feeableBase = exemptAssets >= assets ? 0 : assets - exemptAssets;
         return Math.mulDiv(
-            totalAssets(), uint256(managementFeeBps) * elapsed, uint256(SincConstants.BPS_DENOM) * 365 days
+            feeableBase, uint256(managementFeeBps) * elapsed, uint256(SincConstants.BPS_DENOM) * 365 days
         );
     }
 
