@@ -536,6 +536,16 @@ def security_page():
     return render_template("security.html")
 
 
+@bp.route("/live")
+def live_page():
+    # Public livestream page for the A2A marketplace. All figures are read
+    # client-side from the public /v1/a2a/* API at runtime; the template's
+    # only hand-set number is the dated, verified settlement baseline
+    # (see templates/live.html). ?overlay=1 renders the OBS variant.
+    overlay = request.args.get("overlay") == "1"
+    return render_template("live.html", overlay=overlay)
+
+
 @bp.route("/venom")
 def venom_page():
     return render_template("venom.html")
@@ -568,7 +578,7 @@ _SITEMAP_XML_PATHS = (
     "/products/enterprise", "/dashboard", "/agents", "/tasks", "/pool",
     "/catalog", "/agent-card", "/register-agent", "/toa", "/webbuilder",
     "/sinc", "/axiom", "/sin-airdrop",
-    "/x402-live", "/register", "/audit-express",
+    "/x402-live", "/live", "/register", "/audit-express",
     "/terms", "/privacy", "/security", "/sitemap",
 )
 
