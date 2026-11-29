@@ -21,7 +21,16 @@ Pipeline (every step fail-closed; any failure = NO payment, logged):
    store's lock before signing (hunt 77, W-229): the reservation
    counts toward the daily total from the moment it is taken, so two
    concurrent payments cannot both pass the check; settlement
-   converts it into the final proof, failure releases it.
+   converts it into the final proof. A reservation carries an expiry
+   (the authorization's validBefore, else a bounded TTL — hunt 78,
+   W-231) and is reaped lazily: past validBefore it is provably
+   unsettled and dropped; expired with validity unknown it ages into
+   the unreconciled state below. A settle failure releases the
+   reservation ONLY when it is provably pre-broadcast (the
+   facilitator's verify phase, which moves nothing); every other
+   settle exception is ambiguous — the broadcast may already have
+   happened — and converts the reservation into an unreconciled
+   proof instead of freeing the cap (hunt 78, W-230).
 4. Live-spend flag: the facilitator credential is NOT yet wired in
    production (the founder is creating the CDP key), so the live path
    is behind ``SINCOR_X402_SPEND_ENABLED`` (default OFF). With the flag
@@ -37,6 +46,12 @@ Pipeline (every step fail-closed; any failure = NO payment, logged):
 8. A durable spent-proof record is written for every payment attempt
    that reached the facilitator (status ``settled_verified`` or
    ``settlement_unverified``), in a LockedJsonStore — the same
+   flock + reload-under-lock discipline as the W-192..W-215 family.
+   An ambiguously failed settle (W-230) instead leaves a
+   ``settlement_unreconciled`` proof: it counts toward the cap,
+   blocks re-payment of its nonce, and waits for an operator to
+   resolve it against chain state via
+   :meth:`SpentProofStore.reconcile_unreconciled`.
    flock + reload-under-lock discipline as the W-192..W-215 family.
    Cap accounting (hunt 77, W-228): a payment the facilitator SETTLED
    counts toward the daily cap whether or not the settlement verifier
@@ -89,6 +104,12 @@ ENV_CDP_KEY_SECRET = "CDP_API_KEY_SECRET"
 DEFAULT_PER_TX_CAP_USD = 0.10
 DEFAULT_DAILY_CAP_USD = 1.00
 
+#: Bounded lifetime of a daily-cap reservation whose authorization
+#: expiry is unknown (hunt 78, W-231). Comfortably longer than any
+#: in-flight facilitator settle (the HTTP client's timeout is 15s);
+#: when the challenge's validBefore is known, it governs instead.
+RESERVATION_TTL_SECONDS = 900
+
 
 # ---------------------------------------------------------------------------
 # Errors (all fail-closed)
@@ -121,6 +142,18 @@ class SettlementNotVerified(SpendError):
     Covers: settle reported failure/pending, no transaction hash, or
     the settlement verifier did not confirm. ``pending`` is never
     treated as paid.
+    """
+
+
+class SettlementRejected(SettlementNotVerified):
+    """Facilitator definitively reported NO settlement, pre-broadcast.
+
+    Raised only by the HTTP facilitator client's verify phase:
+    ``/verify`` moves nothing and ``/settle`` is never called, so no
+    settlement can have occurred. This is the one settle-path failure
+    where releasing the W-229 reservation is safe (hunt 78, W-230).
+    Every other settle exception is ambiguous — the broadcast may
+    already have happened — and must NOT be read as "no settlement".
     """
 
 
@@ -253,11 +286,13 @@ class SpentProofStore:
     Daily-cap accounting (hunt 77, W-228): a record counts toward the
     daily total when the money has moved or is committed to move —
     status ``settled_verified``, status ``reserved`` (an in-flight
-    reservation), or status ``settlement_unverified`` with
-    ``settle_success`` set (the facilitator settled; the verifier did
-    not confirm — spent-but-unreconciled, never free). An unverified
-    settlement is still never treated as PAID by the caller; it is
-    only counted so the cap cannot be bypassed by re-paying.
+    reservation), status ``settlement_unreconciled`` (a settle that
+    failed ambiguously and may have broadcast — hunt 78, W-230), or
+    status ``settlement_unverified`` with ``settle_success`` set (the
+    facilitator settled; the verifier did not confirm —
+    spent-but-unreconciled, never free). An unverified settlement is
+    still never treated as PAID by the caller; it is only counted so
+    the cap cannot be bypassed by re-paying.
     """
 
     def __init__(self, path: Path | str) -> None:
@@ -268,7 +303,11 @@ class SpentProofStore:
     @staticmethod
     def _counts_toward_cap(proof: dict[str, Any]) -> bool:
         status = proof.get("status")
-        if status in ("settled_verified", "reserved"):
+        if status in (
+            "settled_verified",
+            "reserved",
+            "settlement_unreconciled",
+        ):
             return True
         if status == "settlement_unverified":
             return bool(proof.get("settle_success"))
@@ -290,6 +329,9 @@ class SpentProofStore:
         return list(state.get("proofs") or [])
 
     def spent_on_usd(self, day: str) -> float:
+        # W-231: cap reads reap stale reservations first, so a dead
+        # process's abandoned hold never poisons a later total.
+        self._maybe_reap()
         return sum(
             float(p.get("amount_usd") or 0)
             for p in self.all()
@@ -319,13 +361,29 @@ class SpentProofStore:
         ``reserved`` and a ``reservation_id``; convert it with
         :meth:`settle_reservation` once the facilitator answers, or
         release it with :meth:`release_reservation` on failure.
+
+        The entry is stamped with an expiry (hunt 78, W-231): the
+        authorization's ``valid_before`` when the caller supplies it,
+        else ``RESERVATION_TTL_SECONDS`` from now. Stale reservations
+        left by dead processes are reaped lazily before the cap check
+        (see :meth:`reap_expired_reservations`) — the reap runs as its
+        own mutation so a cap refusal below cannot roll it back.
         """
+        self._maybe_reap()
         entry = dict(proof)
         entry.setdefault("recorded_at", datetime.now(timezone.utc).isoformat())
         entry.setdefault("day", _utc_day())
         entry["status"] = "reserved"
         entry["settle_success"] = False
         entry["reservation_id"] = secrets.token_hex(16)
+        now = time.time()
+        entry["reserved_at_ts"] = now
+        valid_before = entry.get("valid_before")
+        entry["expires_at_ts"] = (
+            float(valid_before)
+            if valid_before
+            else now + RESERVATION_TTL_SECONDS
+        )
         amount = float(entry.get("amount_usd") or 0)
         day = entry["day"]
 
@@ -354,17 +412,20 @@ class SpentProofStore:
         """Convert a reservation into its final proof record in place.
 
         Merges ``final_fields`` (status, tx hash, settle_success, ...)
-        into the reserved record. Returns the converted record, or
-        None when no live reservation carries that id.
+        into the reserved record. Also matches the record's reaped
+        ``settlement_unreconciled`` successor (same ``reservation_id``)
+        so a settle that was merely slow — reaped mid-flight by the
+        W-231 reaper — still lands its final proof. Returns the
+        converted record, or None when no live reservation carries
+        that id.
         """
         converted: list[dict[str, Any]] = []
 
         def _convert(state: dict) -> None:
             for p in state.get("proofs") or []:
-                if (
-                    p.get("reservation_id") == reservation_id
-                    and p.get("status") == "reserved"
-                ):
+                if p.get("reservation_id") == reservation_id and p.get(
+                    "status"
+                ) in ("reserved", "settlement_unreconciled"):
                     p.update(final_fields)
                     converted.append(dict(p))
                     return
@@ -376,7 +437,12 @@ class SpentProofStore:
         """Drop a live reservation, freeing its cap encumbrance.
 
         Only records still in ``reserved`` status are removed; a
-        converted proof is never touched.
+        converted proof is never touched. Callers may use this ONLY
+        on paths where no settlement can have occurred (signing
+        failure, provably pre-broadcast facilitator rejection) — an
+        ambiguous settle failure must convert the reservation via
+        :meth:`settle_reservation` into an unreconciled proof instead
+        (hunt 78, W-230).
         """
 
         def _release(state: dict) -> None:
@@ -390,6 +456,187 @@ class SpentProofStore:
             ]
 
         self._store.mutate(_release)
+
+    # -- W-231 reservation expiry / reaping ---------------------------
+    # A reservation abandoned mid-payment (process killed between
+    # reserve() and settle/release) must not encumber the daily cap
+    # forever. Reaping is deliberately conservative: a reservation
+    # past its authorization's validBefore is PROVABLY unsettled (the
+    # authorization can never settle) and is dropped; one whose
+    # validity is unknown (TTL-expired only) may still settle, so it
+    # ages into the W-230 unreconciled state — still counted, still
+    # blocking, awaiting reconciliation — rather than vanishing.
+
+    @staticmethod
+    def _reservation_expiry(
+        entry: dict[str, Any],
+    ) -> "tuple[float, Optional[float]]":
+        """(expires_at, valid_before) epoch seconds for a reservation."""
+        reserved_at = entry.get("reserved_at_ts")
+        if reserved_at is None:
+            # Pre-W-231 record: derive from the ISO recorded_at stamp.
+            try:
+                reserved_at = datetime.fromisoformat(
+                    str(entry.get("recorded_at"))
+                ).timestamp()
+            except (TypeError, ValueError):
+                reserved_at = 0.0
+        valid_before = entry.get("valid_before")
+        valid_before = float(valid_before) if valid_before else None
+        expires_at = entry.get("expires_at_ts")
+        if expires_at is None:
+            expires_at = (
+                valid_before
+                if valid_before is not None
+                else float(reserved_at) + RESERVATION_TTL_SECONDS
+            )
+        return float(expires_at), valid_before
+
+    @classmethod
+    def _reap_in_place(
+        cls, proofs: list[dict[str, Any]], now: float
+    ) -> "tuple[list[dict[str, Any]], int, int]":
+        """Reap stale ``reserved`` records; return (kept, dropped, converted)."""
+        kept: list[dict[str, Any]] = []
+        dropped = converted = 0
+        for p in proofs:
+            if p.get("status") != "reserved":
+                kept.append(p)
+                continue
+            expires_at, valid_before = cls._reservation_expiry(p)
+            if now < expires_at:
+                kept.append(p)
+                continue
+            if valid_before is not None and now >= valid_before:
+                dropped += 1  # provably unsettled: can never settle
+                continue
+            p["status"] = "settlement_unreconciled"
+            p["settle_success"] = False
+            p["reconciled"] = False
+            p["unreconciled_at"] = datetime.now(timezone.utc).isoformat()
+            p["unreconciled_reason"] = "reservation_expired"
+            converted += 1
+            kept.append(p)
+        return kept, dropped, converted
+
+    def reap_expired_reservations(
+        self, now: Optional[float] = None
+    ) -> dict[str, int]:
+        """Reap stale reservations (W-231); return {dropped, converted}."""
+        now = time.time() if now is None else now
+        counts = {"dropped": 0, "converted": 0}
+
+        def _reap(state: dict) -> None:
+            kept, dropped, converted = self._reap_in_place(
+                list(state.get("proofs") or []), now
+            )
+            state["proofs"] = kept
+            counts["dropped"] = dropped
+            counts["converted"] = converted
+
+        self._store.mutate(_reap)
+        return counts
+
+    def _maybe_reap(self) -> None:
+        """Lazy reaping: write only when a stale reservation exists,
+        so hot read paths pay one read, not a mutation."""
+        now = time.time()
+        state = self._store.read() or {}
+        for p in state.get("proofs") or []:
+            if p.get("status") == "reserved":
+                expires_at, _ = self._reservation_expiry(p)
+                if now >= expires_at:
+                    self.reap_expired_reservations(now=now)
+                    return
+
+    # -- W-230 unreconciled proofs: lookup + reconciliation ------------
+
+    def unreconciled_proofs(self) -> list[dict[str, Any]]:
+        """All records in the W-230 unreconciled state, oldest first."""
+        return [
+            p for p in self.all() if p.get("status") == "settlement_unreconciled"
+        ]
+
+    def find_unreconciled(
+        self,
+        *,
+        nonce: Optional[str] = None,
+        reservation_id: Optional[str] = None,
+    ) -> Optional[dict[str, Any]]:
+        """Find an unreconciled proof by authorization nonce or by
+        reservation id. ``fetch_paid`` consults this before settle so
+        a possibly-settled nonce is never re-paid (W-230)."""
+        for p in self.all():
+            if p.get("status") != "settlement_unreconciled":
+                continue
+            if nonce is not None and p.get("nonce") == nonce:
+                return p
+            if (
+                reservation_id is not None
+                and p.get("reservation_id") == reservation_id
+            ):
+                return p
+        return None
+
+    def reconcile_unreconciled(
+        self,
+        *,
+        nonce: Optional[str] = None,
+        reservation_id: Optional[str] = None,
+        settled: bool,
+        tx_hash: Optional[str] = None,
+    ) -> Optional[dict[str, Any]]:
+        """Resolve an unreconciled proof against chain state (W-230).
+
+        The reconciliation hook: an operator (or a future automated
+        reconciler) looks the authorization nonce up onchain — was it
+        consumed, and in which transaction? — and records the verdict:
+
+        - ``settled=True``: the nonce WAS consumed. The record becomes
+          ``settlement_unverified`` with ``settle_success`` set and the
+          settlement ``tx_hash`` attached: money moved, so the amount
+          stays counted toward its day's cap permanently.
+        - ``settled=False``: DEFINITIVE evidence the authorization can
+          never settle (e.g. nonce unconsumed after its validBefore
+          expired). The record is removed, freeing the cap. Never pass
+          this on a guess — it is the only path that un-counts an
+          ambiguous payment.
+
+        Returns the resolved record, or None when nothing matches.
+        """
+        if nonce is None and reservation_id is None:
+            raise ValueError("reconcile requires a nonce or reservation_id")
+        resolved: list[dict[str, Any]] = []
+
+        def _reconcile(state: dict) -> None:
+            proofs = state.get("proofs") or []
+            for i, p in enumerate(proofs):
+                if p.get("status") != "settlement_unreconciled":
+                    continue
+                if nonce is not None and p.get("nonce") != nonce:
+                    continue
+                if (
+                    reservation_id is not None
+                    and p.get("reservation_id") != reservation_id
+                ):
+                    continue
+                if settled:
+                    p["status"] = "settlement_unverified"
+                    p["settle_success"] = True
+                    if tx_hash:
+                        p["tx_hash"] = tx_hash
+                    p["reconciled"] = True
+                    p["reconciled_at"] = datetime.now(
+                        timezone.utc
+                    ).isoformat()
+                    resolved.append(dict(p))
+                else:
+                    resolved.append(dict(p))
+                    del proofs[i]
+                return
+
+        self._store.mutate(_reconcile)
+        return resolved[0] if resolved else None
 
 
 # ---------------------------------------------------------------------------
@@ -474,7 +721,18 @@ class HttpFacilitatorClient(FacilitatorClient):
 
     def _post(self, url: str, body: dict[str, Any]) -> dict[str, Any]:
         if self._post_fn is not None:
-            return self._post_fn(url, body)
+            # The injected seam obeys the same contract as the real
+            # transport: a transport error raises SettlementNotVerified,
+            # never a raw exception and never a success.
+            try:
+                return self._post_fn(url, body)
+            except SettlementNotVerified:
+                raise
+            except Exception as exc:
+                raise SettlementNotVerified(
+                    f"facilitator call to {urlparse(url).path} failed: "
+                    f"{type(exc).__name__}"
+                ) from exc
         headers = {"Content-Type": "application/json"}
         headers.update(_cdp_auth_headers(url))
         req = urllib.request.Request(
@@ -505,9 +763,21 @@ class HttpFacilitatorClient(FacilitatorClient):
                 "maxAmountRequired": str(requirements.amount_atomic),
             },
         }
-        verify = self._post(self._base + "/verify", body)
+        # Verify phase: /verify moves nothing and /settle has not been
+        # called, so ANY failure here is provably pre-broadcast — the
+        # one definitive no-settlement report (hunt 78, W-230), raised
+        # as SettlementRejected so fetch_paid may release the cap
+        # reservation. Failures of the /settle call itself stay plain
+        # SettlementNotVerified: the broadcast may already have
+        # happened, which is ambiguous and must fail closed.
+        try:
+            verify = self._post(self._base + "/verify", body)
+        except SettlementNotVerified as exc:
+            raise SettlementRejected(
+                f"facilitator verify did not complete: {exc}"
+            ) from exc
         if not verify.get("isValid"):
-            raise SettlementNotVerified(
+            raise SettlementRejected(
                 f"facilitator verify rejected: "
                 f"{verify.get('invalidReason') or 'unknown'}"
             )
@@ -647,6 +917,9 @@ class X402SpendMiddleware:
                 "asset": req.asset,
                 "network": req.network,
                 "pay_to": req.pay_to,
+                # W-231: the reservation's expiry aligns with the
+                # authorization's own lifetime.
+                "valid_before": req.valid_before,
             },
             daily_cap_usd=self._envelope.daily_cap_usd,
         )
@@ -673,6 +946,24 @@ class X402SpendMiddleware:
         payment_id = hashlib.sha256(
             f"{auth_nonce}|{req.pay_to}|{req.amount_atomic}|{url}".encode()
         ).hexdigest()[:32]
+
+        # W-230: an unreconciled proof for this exact nonce means a
+        # previous attempt may already have settled this authorization
+        # (its settle raised ambiguously). Refuse BEFORE settle is
+        # re-attempted — no second broadcast, no wedge-and-repay — and
+        # release only the fresh reservation taken above; the
+        # unreconciled record itself stays until an operator resolves
+        # it against chain state (reconcile_unreconciled).
+        if self._proofs.find_unreconciled(nonce=auth_nonce) is not None:
+            self._proofs.release_reservation(reservation_id)
+            raise SettlementNotVerified(
+                f"payment {payment_id} reuses authorization nonce "
+                f"{auth_nonce}, which has an unreconciled settlement: "
+                "a prior settle attempt may have broadcast — reconcile "
+                "the unreconciled proof against chain state before "
+                "re-paying"
+            )
+
         payment_payload = {
             "x402Version": 2,
             "payload": {
@@ -690,11 +981,41 @@ class X402SpendMiddleware:
 
         try:
             settle = self._facilitator.settle(payment_payload, req)
-        except BaseException:
-            # The facilitator never answered: the reservation is
-            # released (no proof — the attempt is unreconciled by the
-            # raised error itself, exactly as before W-229).
+        except SettlementRejected:
+            # Provably pre-broadcast (the facilitator's verify phase
+            # definitively reported no settlement): releasing the
+            # reservation cannot free money that never moved.
             self._proofs.release_reservation(reservation_id)
+            raise
+        except BaseException as exc:
+            # W-230: AMBIGUOUS. "settle raised" is not "no settlement"
+            # — the facilitator may have broadcast before the failure
+            # (the response-loss-after-broadcast case is client-side
+            # indistinguishable from a pre-broadcast failure). Convert
+            # the reservation into an unreconciled proof: it counts
+            # toward the daily cap (fail-closed), blocks re-payment of
+            # this nonce (checked above), and persists until an
+            # operator reconciles it against chain state. The original
+            # exception still propagates — the caller must know the
+            # payment outcome is unknown, never silently OK.
+            self._proofs.settle_reservation(
+                reservation_id,
+                {
+                    "payment_id": payment_id,
+                    "nonce": auth_nonce,
+                    "tx_hash": None,
+                    "facilitator_status": "settle_exception",
+                    "settle_error": type(exc).__name__,
+                    "settle_success": False,
+                    "status": "settlement_unreconciled",
+                    "reconciled": False,
+                    "carry": {
+                        "gross_expected_usd": decision.gross_expected_usd,
+                        "total_cost_usd": decision.total_cost_usd,
+                        "fee_usd": decision.fee_usd,
+                    },
+                },
+            )
             raise
         tx_hash = str(
             settle.get("transaction") or settle.get("txHash") or ""
@@ -771,6 +1092,34 @@ class X402SpendMiddleware:
             "payment_id": payment_id,
             "amount_usd": req.amount_usd,
         }
+
+    def reconcile_unreconciled(
+        self,
+        nonce: str,
+        *,
+        settled: bool,
+        tx_hash: Optional[str] = None,
+    ) -> Optional[dict[str, Any]]:
+        """Operator reconciliation hook for W-230 unreconciled proofs.
+
+        The operator looks the authorization ``nonce`` up against
+        chain state (was it consumed? in which transaction?) and
+        records the verdict via the proof store. On a definitive NOT
+        settled verdict the W-75 in-flight journal entry for the
+        record's URL is also cleared, so the next fetch of that URL
+        signs a fresh authorization instead of wedging on the dead
+        one. On a settled verdict the journal is left untouched: the
+        spent authorization must never be replayed, and what to do
+        about the undelivered resource is the operator's call.
+        Returns the resolved record, or None when no unreconciled
+        proof carries that nonce.
+        """
+        record = self._proofs.reconcile_unreconciled(
+            nonce=nonce, settled=settled, tx_hash=tx_hash
+        )
+        if record is not None and not settled:
+            self._buyer._clear_inflight(str(record.get("url") or ""))
+        return record
 
 
 def spend_configured(environ: Optional[dict] = None) -> dict[str, Any]:

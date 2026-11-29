@@ -440,10 +440,16 @@ def test_concurrent_fetch_cannot_breach_daily_cap(tmp_path):
     assert store.spent_today_usd() == pytest.approx(0.02)
 
 
-def test_settle_exception_releases_reservation(tmp_path):
-    # W-229: a facilitator settle that RAISES releases the pending
-    # reservation — no proof record, no phantom encumbrance — so the
-    # daily cap is not poisoned by an attempt that never settled.
+def test_settle_exception_becomes_unreconciled_w230(tmp_path):
+    # Hunt 78, W-230 SUPERSEDES the W-229-era expectation that a
+    # raising settle releases the reservation: a generic settle
+    # exception is client-side indistinguishable from "settled
+    # onchain, response lost", so releasing would free cap for money
+    # that may have moved and let a retry pay twice. The reservation
+    # now converts to an UNRECONCILED proof that counts toward the
+    # cap and blocks re-payment until reconciled. (Release survives
+    # only for provably pre-broadcast failures — see
+    # test_x402_spend_w230_w231.py.)
     class BoomFacilitator(MockFacilitator):
         def settle(self, payment_payload, requirements):
             raise RuntimeError("facilitator unreachable")
@@ -453,12 +459,22 @@ def test_settle_exception_releases_reservation(tmp_path):
         envelope=SpendingEnvelope(1.0, 0.03))
     with pytest.raises(RuntimeError):
         mw.fetch_paid(URL, carry=carry())
-    assert store.all() == []
-    assert store.spent_today_usd() == 0.0
-    # A later healthy attempt is not blocked by the released hold.
+    records = store.all()
+    assert len(records) == 1
+    assert records[0]["status"] == "settlement_unreconciled"
+    assert store.spent_today_usd() == pytest.approx(0.02)
+    # A later healthy attempt cannot silently re-pay the same logical
+    # payment while the first is unreconciled: settle is never called.
     mw._facilitator = MockFacilitator()
+    with pytest.raises((DailyCapExceeded, SettlementNotVerified)):
+        mw.fetch_paid(URL, carry=carry())
+    assert mw._facilitator.calls == []
+    # After the operator reconciles the nonce as definitively
+    # unsettled, the purchase un-wedges and pays — exactly once.
+    mw.reconcile_unreconciled(records[0]["nonce"], settled=False)
     out = mw.fetch_paid(URL, carry=carry())
     assert out["paid"] is True
+    assert len(mw._facilitator.calls) == 1
     assert store.spent_today_usd() == pytest.approx(0.02)
 
 
