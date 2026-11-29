@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{ product.name }} — SINCOR Store</title>
+<meta name="description" content="{{ product.tagline }} ${{ product.price_usd }} from the SINCOR store.">
+<link rel="shortcut icon" href="/static/sincor_favicon.png">
+<meta property="og:title" content="{{ product.name }} — SINCOR Store">
+<meta property="og:description" content="{{ product.tagline }}">
+<meta property="og:image" content="https://getsincor.com/static/sincor_og_1200x630.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://getsincor.com/static/sincor_og_1200x630.jpg">
+<meta name="theme-color" content="#0a0c10">
+<link rel="canonical" href="https://getsincor.com/store/{{ product.slug }}">
+<link rel="stylesheet" href="/static/sincor-pro.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Sora:wght@600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Store product layer on top of the shared sincor-pro.css design system. */
+.pd-hero { position: relative; padding: 72px 0 8px; overflow: hidden; }
+.pd-hero::before { content: ""; position: absolute; inset: 0;
+  background: radial-gradient(680px 320px at 22% -60px, rgba(212,169,78,0.15), transparent 65%); pointer-events: none; }
+.pd-back { font-family: "JetBrains Mono", monospace; font-size: 12px; letter-spacing: 0.12em;
+  text-transform: uppercase; color: var(--text-faint); text-decoration: none; }
+.pd-back:hover { color: var(--gold-bright); }
+.pd-fmt { display: inline-block; margin-top: 26px; font-family: "JetBrains Mono", monospace; font-size: 11px;
+  letter-spacing: 0.14em; text-transform: uppercase; color: var(--gold-bright);
+  border: 1px solid var(--gold-hairline); border-radius: 999px; padding: 7px 14px; background: rgba(212,169,78,0.06); }
+.pd-h1 { font-family: var(--font-display); font-size: clamp(34px, 4.8vw, 54px); line-height: 1.08; font-weight: 800; margin: 18px 0 12px; max-width: 820px; }
+.pd-tag { font-size: var(--fs-lede); color: var(--text-dim); max-width: 760px; margin: 0; }
+.pd-layout { display: grid; grid-template-columns: 1fr 340px; gap: 34px; padding: 40px 0 84px; align-items: start; }
+@media (max-width: 900px) { .pd-layout { grid-template-columns: 1fr; } }
+.pd-body p { color: var(--text-dim); font-size: 17px; max-width: 68ch; }
+.pd-body h2 { font-family: var(--font-display); font-size: 26px; margin: 36px 0 14px; }
+.pd-includes { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.pd-includes li { background: var(--bg-card); border: 1px solid var(--line); border-left: 3px solid var(--gold);
+  border-radius: 10px; padding: 14px 16px; color: var(--text-dim); font-size: 15px; }
+.pd-includes li strong { color: var(--text); }
+.pd-note { color: var(--text-faint); font-size: 13.5px; border-top: 1px solid var(--line); padding-top: 18px; margin-top: 34px; max-width: 68ch; }
+.pd-buy { position: sticky; top: 96px; background: linear-gradient(180deg, var(--bg-card-2), var(--bg-card));
+  border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 26px 24px; box-shadow: var(--shadow); }
+.pd-buy::before { content: ""; display: block; height: 2px; margin: -26px -24px 22px;
+  background: linear-gradient(90deg, transparent, var(--gold), transparent); }
+.pd-price { font-family: var(--font-display); font-size: 46px; font-weight: 800; color: var(--gold-bright); line-height: 1; }
+.pd-price small { display: block; font-size: 12.5px; color: var(--text-faint); font-family: var(--font); font-weight: 500; margin-top: 8px; letter-spacing: .03em; }
+.pd-buy .sp-btn { width: 100%; text-align: center; margin-top: 22px; }
+.pd-soon-btn { width: 100%; margin-top: 22px; padding: 14px 18px; border-radius: 10px; cursor: not-allowed;
+  border: 1px dashed var(--gold-hairline); background: rgba(212,169,78,0.05); color: var(--gold-bright);
+  font-family: "JetBrains Mono", monospace; font-size: 13px; letter-spacing: 0.14em; text-transform: uppercase; }
+.pd-assure { list-style: none; margin: 20px 0 0; padding: 16px 0 0; border-top: 1px solid var(--line);
+  display: grid; gap: 9px; color: var(--text-dim); font-size: 13.5px; }
+.pd-assure li::before { content: "◆ "; color: var(--gold); font-size: 10px; vertical-align: 2px; }
+</style>
+</head>
+<body>
+{% include "_pro_nav.html" %}
+<header class="pd-hero">
+  <div class="sp-wrap" style="position:relative">
+    <a class="pd-back" href="/store">← All products</a>
+    <div><span class="pd-fmt">{{ product.format }}</span></div>
+    <h1 class="pd-h1">{{ product.name }}</h1>
+    <p class="pd-tag">{{ product.tagline }}</p>
+  </div>
+</header>
+<main class="sp-wrap">
+  <div class="pd-layout">
+    <div class="pd-body">
+      <p>{{ product.blurb }}</p>
+      <h2>What's inside</h2>
+      <ul class="pd-includes">
+        {% for item in product.includes %}
+        <li>{{ item }}</li>
+        {% endfor %}
+      </ul>
+      <p class="pd-note">{{ product.note }}</p>
+    </div>
+    <aside class="pd-buy" aria-label="Purchase">
+      <div class="pd-price">${{ product.price_usd }}<small>USD · one-time · digital download</small></div>
+      {% if product.buy_enabled %}
+      <a class="sp-btn sp-btn-gold" href="{{ product.buy_link }}" rel="noopener">Buy now →</a>
+      {% else %}
+      <button class="pd-soon-btn" type="button" disabled>Opening soon</button>
+      {% endif %}
+      <ul class="pd-assure">
+        <li>Secure checkout via PayPal</li>
+        <li>Delivered as a private download link, valid 72 hours</li>
+        <li>Sold direct by SINCOR Business Solutions — no middleman</li>
+      </ul>
+    </aside>
+  </div>
+</main>
+{% include "_pro_footer.html" %}
+</body>
+</html>

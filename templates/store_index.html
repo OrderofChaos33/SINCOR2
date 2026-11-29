@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SINCOR Store — Playbooks &amp; Templates</title>
+<meta name="description" content="The SINCOR store: the AI Governance Template Suite, the Small-Company Compliance Roadmap, and the 90-Day Growth Forecast Template. Packaged working documents from SINCOR Business Solutions, sold direct.">
+<link rel="shortcut icon" href="/static/sincor_favicon.png">
+<meta property="og:title" content="SINCOR Store — Playbooks &amp; Templates">
+<meta property="og:description" content="Working governance, compliance, and forecasting documents from SINCOR Business Solutions. Sold direct — no middleman.">
+<meta property="og:image" content="https://getsincor.com/static/sincor_og_1200x630.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://getsincor.com/static/sincor_og_1200x630.jpg">
+<meta name="theme-color" content="#0a0c10">
+<link rel="canonical" href="https://getsincor.com/store">
+<link rel="stylesheet" href="/static/sincor-pro.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Sora:wght@600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Store layer on top of the shared sincor-pro.css design system. */
+.store-hero { position: relative; padding: 84px 0 30px; overflow: hidden; }
+.store-hero::before { content: ""; position: absolute; inset: 0;
+  background:
+    radial-gradient(640px 320px at 18% -60px, rgba(212,169,78,0.16), transparent 65%),
+    radial-gradient(760px 380px at 88% -80px, rgba(61,220,132,0.07), transparent 65%);
+  pointer-events: none; }
+.store-grid-bg { position: absolute; inset: 0; opacity: .5; pointer-events: none;
+  background-image: linear-gradient(rgba(255,255,255,0.035) 1px, transparent 1px),
+                    linear-gradient(90deg, rgba(255,255,255,0.035) 1px, transparent 1px);
+  background-size: 56px 56px;
+  -webkit-mask-image: radial-gradient(70% 90% at 50% 0%, #000 30%, transparent 100%);
+          mask-image: radial-gradient(70% 90% at 50% 0%, #000 30%, transparent 100%); }
+.store-eyebrow { display: inline-flex; align-items: center; gap: 9px; font-family: "JetBrains Mono", monospace;
+  font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--gold-bright);
+  border: 1px solid var(--gold-hairline); border-radius: 999px; padding: 7px 14px; background: rgba(212,169,78,0.06); }
+.store-eyebrow .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--gold-bright);
+  box-shadow: 0 0 10px var(--gold-bright); animation: storepulse 1.8s ease-in-out infinite; }
+@keyframes storepulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
+.store-h1 { font-family: var(--font-display); font-size: clamp(38px, 5.4vw, 62px); line-height: 1.06;
+  font-weight: 800; margin: 22px 0 14px; letter-spacing: -0.01em; }
+.store-h1 .gold { background: linear-gradient(120deg, var(--gold-bright), var(--gold) 55%, var(--gold-deep));
+  -webkit-background-clip: text; background-clip: text; color: transparent; }
+.store-lede { font-size: var(--fs-lede); color: var(--text-dim); max-width: 720px; margin: 0; }
+.store-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; padding: 44px 0 84px; }
+@media (max-width: 900px) { .store-grid { grid-template-columns: 1fr; } }
+.store-card { position: relative; display: flex; flex-direction: column; text-decoration: none;
+  background: linear-gradient(180deg, var(--bg-card-2), var(--bg-card)); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 28px 26px; color: var(--text); overflow: hidden;
+  transition: transform .25s ease, border-color .25s ease, box-shadow .25s ease; }
+.store-card::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px;
+  background: linear-gradient(90deg, transparent, var(--gold), transparent); opacity: .55; }
+.store-card:hover { transform: translateY(-5px); border-color: rgba(212,169,78,0.5); box-shadow: var(--shadow); }
+.store-card .fmt { font-family: "JetBrains Mono", monospace; font-size: 11px; letter-spacing: 0.14em;
+  text-transform: uppercase; color: var(--text-faint); }
+.store-card h2 { font-family: var(--font-display); font-size: 24px; line-height: 1.25; margin: 12px 0 10px; }
+.store-card p { color: var(--text-dim); font-size: 15px; margin: 0 0 18px; flex: 1; }
+.store-price { font-family: var(--font-display); font-size: 40px; font-weight: 800; color: var(--gold-bright); line-height: 1; }
+.store-price small { font-size: 13px; color: var(--text-faint); font-family: var(--font); font-weight: 500; letter-spacing: .04em; }
+.store-card .row { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; margin-top: 20px; }
+.store-soon { font-family: "JetBrains Mono", monospace; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--gold-bright); border: 1px dashed var(--gold-hairline); padding: 8px 12px; border-radius: 999px; white-space: nowrap; }
+.store-view { font-weight: 600; color: var(--text); white-space: nowrap; }
+.store-view span { color: var(--gold-bright); }
+.store-note { color: var(--text-faint); font-size: 13px; text-align: center; padding: 0 0 70px; margin: -30px 0 0; }
+</style>
+</head>
+<body>
+{% include "_pro_nav.html" %}
+<header class="store-hero">
+  <div class="store-grid-bg" aria-hidden="true"></div>
+  <div class="sp-wrap" style="position:relative">
+    <span class="store-eyebrow"><span class="dot"></span>The SINCOR Store</span>
+    <h1 class="store-h1">Working documents,<br><span class="gold">not slide decks.</span></h1>
+    <p class="store-lede">The governance suite, compliance roadmap, and forecasting workbook SINCOR runs on — packaged for your company, sold direct from getsincor.com. No middleman, no cut, no fluff.</p>
+  </div>
+</header>
+<main class="sp-wrap">
+  <div class="store-grid">
+    {% for p in products %}
+    <a class="store-card" href="/store/{{ p.slug }}">
+      <span class="fmt">{{ p.format }}</span>
+      <h2>{{ p.name }}</h2>
+      <p>{{ p.tagline }}</p>
+      <div class="row">
+        <span class="store-price">${{ p.price_usd }} <small>USD · one-time</small></span>
+        {% if p.buy_enabled %}<span class="store-view">View <span>→</span></span>{% else %}<span class="store-soon">Opening soon</span>{% endif %}
+      </div>
+    </a>
+    {% endfor %}
+  </div>
+  <p class="store-note">Every product is a digital download, delivered against a secure single-product download link after checkout.</p>
+</main>
+{% include "_pro_footer.html" %}
+</body>
+</html>
