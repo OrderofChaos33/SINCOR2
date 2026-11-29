@@ -19,6 +19,16 @@ means age <= the P20 48h fail-closed window
 (``LIST_FRESHNESS_FAIL_SECONDS``), the exact window the paid serve path
 enforces.
 
+Additive refresh-loop provenance (2026-11-28): the payload also carries
+``refresh_last_attempt_at`` / ``refresh_last_success_at`` /
+``refresh_last_error`` from the auto-refresh loop's module state
+(:func:`sincor2.ofac_auto_refresh.refresh_state`) — when the loop last
+tried, when it last succeeded, and what its last failure was — so
+staleness risk is visible *before* the wall, not only at it. Same
+honesty contract: provenance only, no entries, no verdicts, and the
+fields are present (``None``-valued) even when the snapshot itself
+cannot be loaded.
+
 Purely additive: one read-only route + one payload builder. It never
 touches screening semantics, money paths, or auth.
 """
@@ -28,8 +38,26 @@ from __future__ import annotations
 import time
 from typing import Any, Dict, Optional
 
-from sincor2 import sanctions_screen
+from sincor2 import ofac_auto_refresh, sanctions_screen
 from sincor2.defi.compliance_automation import LIST_FRESHNESS_FAIL_SECONDS
+
+
+def _refresh_provenance() -> Dict[str, Any]:
+    """Auto-refresh loop state for the badge. Never raises."""
+    fields: Dict[str, Any] = {
+        "refresh_last_attempt_at": None,
+        "refresh_last_success_at": None,
+        "refresh_last_error": None,
+    }
+    try:
+        state = ofac_auto_refresh.refresh_state()
+    except Exception:
+        return fields
+    if isinstance(state, dict):
+        for key in fields:
+            if key in state:
+                fields[key] = state[key]
+    return fields
 
 
 def ofac_status(now: Optional[float] = None) -> Dict[str, Any]:
@@ -53,6 +81,7 @@ def ofac_status(now: Optional[float] = None) -> Dict[str, Any]:
             "snapshot_record_count": None,
             "snapshot_age_seconds": None,
             "freshness_window_seconds": LIST_FRESHNESS_FAIL_SECONDS,
+            **_refresh_provenance(),
             "detail": (
                 "OFAC snapshot unavailable; freshness unknown — never "
                 "reported fresh without a loadable snapshot"
@@ -67,6 +96,7 @@ def ofac_status(now: Optional[float] = None) -> Dict[str, Any]:
         **provenance,
         "snapshot_age_seconds": age,
         "freshness_window_seconds": LIST_FRESHNESS_FAIL_SECONDS,
+        **_refresh_provenance(),
         "fresh": fresh,
         "stale": not fresh,
         "status": "fresh" if fresh else "stale",
