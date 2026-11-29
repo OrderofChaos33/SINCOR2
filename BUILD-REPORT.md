@@ -1,138 +1,119 @@
-# BUILD REPORT — Break the SEAL challenge contracts
+# Storefront build report — 2026-11-28
 
-Built 2026-11-28 on branch `xioix/seal-challenge-vault` (worktree
-`~/workspace/sincor2-seal-vault`, base `ee0d3834`). Local commits only.
-Nothing pushed, nothing broadcast, no keys touched.
+Branch: `xioix/storefront` (worktree `~/workspace/sincor2-storefront`, base 65c2199b).
+Founder approval (2026-11-28 22:10 CST): "Just do it I trust you."
+Status: built, tested, committed locally. NOT pushed, no PR, no merge — that is the main agent's step.
 
 ## What was built
 
-| File | What it is |
-|---|---|
-| `contracts/modules/SealChallengeVault.sol` | The challenge contract named in rules.md. Designates the hub, challenge signer, guardian (audit committee), founder, deadline; relays attempts to `SincorSettlementHub.verifyAndSettleSeal`; latches the first accepted forgery; runs the adjudication state machine. |
-| `contracts/modules/SealPrizeVesting.sol` | The prize lock for the 25,000 AXM. 90-day cliff, then linear unlock over 360 days (12 × 30-day months), following `CreatorToken.vestedAmount()`'s linear pattern. |
-| `tests/pytest/test_seal_challenge_vault.py` | eth-tester suite, 20 tests (see below). |
-| `script/DeploySealChallenge.s.sol` | Foundry deploy script in the exact conventions of `DeploySettlementHub.s.sol` (keyless simulation, env-driven, broadcast-gated manifest). Two modes: `pair` (Sepolia: vesting + vault, automatic wiring) and `vesting-only` (prize chain: vesting operated by the committee). NOT executed — this environment has no forge binary and no `lib/forge-std`, the same constraint the pre-existing Hub script sits under. The two contracts themselves are compile-verified by the test suite (solc 0.8.24, viaIR, optimizer 200). |
-| `docs/deployment/SEAL_CHALLENGE_DEPLOY_CEREMONY.md` | Numbered ceremony runbook in the `AUCTION_DEPLOY_CEREMONY.md` conventions: prepare → dry run → deploy Hub → deploy pair → deploy prize vesting → signer setup txs → allocate prize → test matrix → fill `[PENDING]` fields → publish. |
+A store section on getsincor.com itself (production app: `sincor2.mvp_app`), in the
+site's navy/gold `sincor-pro.css` design language, with a futuristic store layer
+(glow-gradient hero, grid backdrop, gold-hairline cards, sticky buy panel).
 
-## Design decisions (where the Hub interface forced a choice)
+Products (copy reused from the packaged deliverables — no new claims invented):
 
-1. **Two win paths, one latch.** The trustless path is `vault.attempt()`:
-   the Hub call and the latch happen in one transaction, emitting
-   `ChallengeBroken(winner, taskId, envelopeHash)` where `envelopeHash`
-   is the envelope's true EIP-712 digest, computed from the Hub's own
-   `DOMAIN_SEPARATOR` / `SEAL_TYPEHASH`. But an ERC-20 approval cannot
-   restrict callers, so a breaker can also call the Hub directly — and
-   rules.md counts a direct `SealSettled` as the same win. Contracts
-   cannot read event logs, so that path is latched by
-   `guardian`-only `adjudicateWin()`, emitting the same event. This is
-   the one committee-gated latch; the committee's published receipt is
-   its accountability layer, exactly as rules.md frames adjudication.
-2. **Vesting wiring: one contract, two deployments.** The challenge is
-   testnet; the prize token is the real (mainnet) AXM, and no contract
-   can call across chains. `SealPrizeVesting` therefore takes a single
-   `operator` (set once by the founder): on Sepolia the operator is the
-   vault and `confirmWin()` starts the lock automatically (this wiring
-   is what the tests exercise end-to-end); on the prize chain the
-   operator is the audit committee, which calls `beginVesting` under
-   its published receipt after the Sepolia confirmation. The vault
-   accepts `vesting == address(0)` for this split.
-3. **Revocation honesty.** The founder can recover the allocation only
-   before a valid claim stands. In the automatic wiring this is
-   enforced in code end-to-end (vault `reclaimPrize()` reverts while
-   ClaimPending/Broken; vesting `reclaimTo()` reverts forever once
-   begun). In the cross-chain wiring the pre-latch half rests on
-   committee custody of the operator key plus the public
-   `ChallengeBroken` event and published receipts — stated in the
-   vesting contract's header, not hidden.
-4. **Monthly math.** Rules promise "equal monthly installments" via the
-   CreatorTokenFactory linear pattern. Implemented as that pattern:
-   `vested = total * elapsed / 360 days`, gated by the 90-day cliff.
-   Each 30-day month adds exactly total/12; at the cliff exactly
-   total/4 is vested; fully unlocked at day 360. Constants use 30-day
-   months so the boundary math is exact (verified to the wei in tests).
-5. **Cancel cannot dodge a claim.** `cancel()` reverts while a claim is
-   pending — a latched claim must be publicly adjudicated (confirm or
-   void) first. Pause remains available at any time and blocks attempts
-   and adjudications, but never blocks confirm/void of a latched claim.
+| Product | Price | Page | Deliverable file (server-side only) |
+|---|---|---|---|
+| AI Governance Template Suite | $79 | `/store/ai-governance-template-suite` | `AI-Governance-Template-Suite.zip` |
+| Compliance Roadmap | $49 | `/store/compliance-roadmap` | `Small-Company-Compliance-Roadmap.pdf` |
+| Growth Forecast Template | $27 | `/store/growth-forecast-template` | `90-Day-Growth-Forecast-Template.pdf` |
 
-## Adversarial self-review
+Copy decisions: product pages carry the packages' own "what's inside" content and
+their honest-limits notes. Two source-copy elements were deliberately NOT carried
+onto the site: the Growth Forecast upsell tiers ($497 / $2,500 — not products in
+this store) and its money-back-guarantee line (a commercial commitment the founder
+should consciously re-approve before it appears on the live site).
 
-- **Reentrancy on claim:** `attempt()` calls the Hub, which calls
-  `transferFrom` on an external token before the latch is written. A
-  hand-rolled `nonReentrant` mutex guards `attempt`, `release`, and
-  `reclaimTo`. Proven by test: a hostile token whose `transferFrom`
-  re-enters `attempt()` mid-settlement with a second valid envelope
-  fails to latch; exactly one `ChallengeBroken` fires, for the outer
-  envelope.
-- **Anyone-can-latch:** the automatic latch requires the Hub itself to
-  accept the envelope (wrong-key signatures revert in the Hub — tested)
-  and the buyer to be the challenge signer (other buyers revert in the
-  vault — tested). The only other latch is guardian-only.
-- **Admin backdoors vs the published rules:** founder powers are pause,
-  unpause, cancel (blocked during a pending claim), and prize reclaim
-  (blocked from the moment a claim latches). The founder has NO
-  function on the vesting contract once the operator is set, no way to
-  change the beneficiary, no way to accelerate or revoke a begun
-  schedule, and no upgrade path anywhere. Guardian powers are confirm
-  (only after the full 14-day window), void (with a receipt hash bound
-  into the event), adjudicate, pause, cancel (same pending-claim
-  block). Every power emits a public event.
-- **Queue-jumping:** a second accepted envelope while a claim is
-  pending still settles on the Hub but cannot latch or displace the
-  first winner (tested, including the second provider being paid).
-- **Known limits, stated plainly:** `confirmWin()` reverts if the
-  wired vesting contract is unfunded (`EmptyPrize`) — fund the prize
-  before launch (ceremony step 7) so a confirmation can never stall on
-  it. `setOperator` is one-shot: a wrong operator address is permanent
-  for that deployment (redeploy is the fix; the ceremony verifies the
-  operator from the deploy output). Tokens sent to the vesting contract
-  after `beginVesting` are outside the prize snapshot and not
-  releasable — allocate exactly once, exactly 25,000 AXM.
+## Routes added
+
+- `GET /store` — store index: all 3 products with prices, links to product pages.
+- `GET /store/<slug>` — product page; unknown slug → 404.
+- `GET /store/download/<slug>?token=…` — token-gated delivery (see below).
+- `POST /store/admin/token` — mints a download token; gated by the shared
+  `X-Admin-Key` check (`sincor2.admin_api_key`, same as waitlist/admin-intakes),
+  with the failed-key rate-limit brake. Body: `{"product": "<slug>", "ttl_seconds": <optional>}`.
+- Nav: one "Store" link added to `templates/_pro_nav.html`.
+
+## Buy buttons — config-gated, honest while unset
+
+One env var per product holds its PayPal payment link:
+
+- `SINCOR_STORE_PAYPAL_AI_GOVERNANCE_SUITE`
+- `SINCOR_STORE_PAYPAL_COMPLIANCE_ROADMAP`
+- `SINCOR_STORE_PAYPAL_GROWTH_FORECAST`
+
+While a product's var is unset/empty, its page (and the index card) renders a
+disabled **"Opening soon"** button — no link, no fake checkout. Once set, the
+button becomes a "Buy now →" link to that URL. Links are read per-request, so
+setting the env vars + a restart activates sales; no code change needed.
+
+## Delivery — token-gated, deliverables never in the repo
+
+- Files are served only from the directory named by **`SINCOR_STORE_DELIVERY_DIR`**
+  (private, outside the repo). The deliverable filename per product is fixed in
+  the catalog (`src/sincor2/storefront.py`) — the request never controls the path,
+  and the resolved path is verified to sit directly inside the delivery dir.
+- Tokens: `v1.<b64url payload>.<b64url HMAC-SHA256>`; payload binds one product
+  slug + expiry + random nonce. Unguessable (HMAC over a server secret:
+  `SINCOR_STORE_TOKEN_SECRET` if set, else the app `SECRET_KEY`), single-product
+  (slug mismatch → 403), expiring (default TTL 72h), tamper-evident (any edit → 403).
+- Refusals: missing/garbage/tampered/expired/wrong-product token → 403;
+  unknown product → 404; delivery dir unset or file absent → 404.
+- No deliverable files (PDF/zip/md product content) were committed — verified in
+  the commit file list below.
+
+## Files changed
+
+- `src/sincor2/storefront.py` (new) — product catalog + token mint/verify.
+- `src/sincor2/blueprints/store.py` (new) — the four routes above.
+- `src/sincor2/mvp_app.py` — blueprint registration (pattern follows defi_catalog).
+- `templates/store_index.html`, `templates/store_product.html` (new).
+- `templates/_pro_nav.html` — "Store" nav link.
+- `tests/pytest/test_storefront.py` (new) — 17 tests, written failing-first
+  (16 red before implementation; the 1 early pass was the trivial 404).
 
 ## Tests
 
-`tests/pytest/test_seal_challenge_vault.py` — **20 passed** (solc
-0.8.24, eth-tester/PyEVM, run solo with `--confcutdir=tests/pytest`):
+Env: `~/.venvs/sincor2/bin/python`, `PYTHONPATH=src:.`, `FLASK_ENV=test` + CI-mirror secrets.
 
-latch fires once + second claim cannot jump the queue · wrong-key
-forgery rejected, no latch, nonce untouched · other-buyer envelope
-rejected by the vault · zero-sigil and expired envelopes bubble the
-Hub's reverts · `envelopeHash` equals the EIP-712 digest · confirm
-blocked at day 13 of the verification window, succeeds at day 14 and
-starts vesting (clock starts at confirmation) · only the guardian
-adjudicates · void claim reopens the challenge and a different breaker
-can latch · adjudicated win path for direct-Hub breaks · cliff unlocks
-nothing at day 89 (release reverts) · unlock math exact to the wei at
-days 90 / 180 / 200 / 360 with cumulative releases equal to the prize ·
-release pays only the beneficiary even when a stranger triggers it ·
-pause blocks attempts and emits the public event, unpause restores ·
-cancel ends the challenge and frees the prize · cancel blocked while a
-claim is pending · deadline closes attempts, anyone can end, prize
-reclaimable · reclaim works before a latch, locked during pending and
-after Broken · strangers cannot reclaim/pause/cancel · hostile-token
-reentrancy cannot double-latch.
+- New: `tests/pytest/test_storefront.py` — **17 passed**.
+  Covers: index renders all 3 products + prices; each product page renders;
+  unknown slug 404; disabled "Opening soon" state with no PayPal link configured
+  (and no paypal.com anywhere); live buy link when configured (other products
+  stay gated); download refused for missing/garbage/tampered/expired/
+  wrong-product tokens; valid token serves the exact right file from a temp
+  delivery dir; download 404 when delivery dir unset; admin mint requires the
+  admin key, issues a working token, rejects unknown products.
+- Existing site suites (solo run): test_b44_site_surface, test_site_500_assets_fix,
+  test_site_check, test_site_check_ssrf_rebind, test_site_consistency_fixes,
+  test_site_polish_tier2, test_site_professional_polish, test_sitemap_truth —
+  **106 passed, 1 failed**. The one failure is
+  `test_b44_site_surface.py::test_every_manifest_referenced_internal_url_resolves`
+  (`/v1/a2a/stake/deposit` GET 404) — pre-existing: reproduced identically on the
+  stashed unmodified tree during this build, and previously confirmed failing on
+  unmodified main. Unrelated to the store; not fixed here.
 
-Note on method: a true forgery cannot be produced in a test (that is
-the challenge's bet), so latch tests sign with the challenge signer's
-key as a stand-in for "an envelope the Hub accepted naming the signer."
-Acceptance is the win condition; the vault neither knows nor cares how
-an accepted envelope came to be accepted. This is documented in the
-test file header.
+## Activation steps remaining (founder)
 
-## Exact remaining founder steps
-
-1. **Merge gate:** review this branch; on your word it pushes and PRs
-   like the rest of the train. (Not pushed.)
-2. **Run the ceremony** (`docs/deployment/SEAL_CHALLENGE_DEPLOY_CEREMONY.md`)
-   with your keys: deploy Hub (Sepolia) → deploy the pair (Sepolia) →
-   deploy prize vesting (Base mainnet, `SEAL_DEPLOY_MODE=vesting-only`).
-   The broadcasts are yours — deployer key in your shell only.
-3. **Signer setup:** fund the challenge signer with test USDC and have
-   it `approve` the Hub (setup only — that key never signs an envelope),
-   then take the key offline.
-4. **Allocate the prize:** one founder transfer of exactly
-   **25,000 AXM** to the mainnet vesting address; verify
-   `balanceOf(vesting) == 25000e18`, `begun() == false`.
-5. **Fill the `[PENDING]` fields** in the launch package from the two
-   manifests (vault address, signer address, vesting address, end
-   date), confirm the allocation once more, and only then publish.
+1. Merge this branch (main agent stages the PR; founder merge tap as usual).
+2. Create the 3 PayPal payment links (PayPal dashboard → Payment Links), one per
+   product: $79 AI Governance Template Suite, $49 Compliance Roadmap,
+   $27 Growth Forecast Template.
+3. Set in the Railway environment:
+   - `SINCOR_STORE_PAYPAL_AI_GOVERNANCE_SUITE=<link>`
+   - `SINCOR_STORE_PAYPAL_COMPLIANCE_ROADMAP=<link>`
+   - `SINCOR_STORE_PAYPAL_GROWTH_FORECAST=<link>`
+   - `SINCOR_STORE_DELIVERY_DIR=<private dir on the server>` (and optionally
+     `SINCOR_STORE_TOKEN_SECRET=<long random string>` to separate the token
+     secret from the Flask secret).
+4. Populate `SINCOR_STORE_DELIVERY_DIR` on the server with exactly these files
+   (from `~/workspace/goals/make-money/files/gumroad-drafts/`):
+   - `AI-Governance-Template-Suite.zip` (from `ai-governance-suite/`)
+   - `Small-Company-Compliance-Roadmap.pdf` (from `compliance-roadmap/`)
+   - `90-Day-Growth-Forecast-Template.pdf` (from `growth-forecast/`)
+5. After a buyer's PayPal payment confirms, issue their download link:
+   `POST /store/admin/token` with header `X-Admin-Key: <ADMIN_API_KEY or ADMIN_PASSWORD>`
+   and body `{"product": "<slug>"}` → returns `download_path`
+   (`/store/download/<slug>?token=…`, valid 72h by default). Wiring this mint
+   call to a PayPal webhook is the natural follow-up automation; it is not
+   built here.
