@@ -1,19 +1,33 @@
-"""SINCOR storefront: packaged digital products sold on getsincor.com.
+"""SINCOR storefront: the full sellable catalog on getsincor.com.
 
-Three products, sold direct — no third-party storefront taking a cut:
+Two product families, sold direct — no third-party storefront taking
+a cut:
 
-  * AI Governance Template Suite  ($79) -> AI-Governance-Template-Suite.zip
-  * Compliance Roadmap            ($49) -> Small-Company-Compliance-Roadmap.pdf
-  * Growth Forecast Template      ($27) -> 90-Day-Growth-Forecast-Template.pdf
+  * The three packaged digital products below (PR #764), delivered as
+    token-gated downloads:
+      AI Governance Template Suite  ($79) -> AI-Governance-Template-Suite.zip
+      Compliance Roadmap            ($49) -> Small-Company-Compliance-Roadmap.pdf
+      Growth Forecast Template      ($27) -> 90-Day-Growth-Forecast-Template.pdf
+  * The SKU catalog in sincor2.store_catalog (founder directive
+    2026-11-29: every sellable SKU gets its own fully spec'd page with
+    a working checkout) — security reviews, protocol services, the
+    DeFi suite engagements, intelligence and fleet subscriptions.
 
 Product copy is reused from the packaged deliverables themselves
-(their README / guide / template documents); nothing here invents
-claims the packages do not make.
+(their README / guide / template documents) and, for SKUs, from the
+priced SKU catalog and the SKU -> PayPal path map; nothing here
+invents claims those materials do not make.
 
 Money path posture:
-  * Buy buttons are config-gated on per-product PayPal payment links
-    held in env vars (SINCOR_STORE_PAYPAL_*). While a link is unset the
-    product renders an honest disabled "Opening soon" state.
+  * Checkout options are config-gated per option on env vars
+    (SINCOR_STORE_PAYPAL_*). A PayPal option resolves to its recorded
+    payment link / plan URL by default; setting its env var overrides
+    it. The three template products carry no recorded link yet, so
+    while their env var is unset they render an honest disabled
+    "Opening soon" state — never a dead link.
+  * The six over-$100K engagements never route through PayPal: their
+    checkout option is "Request invoice" (contract-first, milestone
+    invoicing, ACH/wire).
   * Deliverables are NEVER in the repo. They are served only by the
     download route from the private directory named by
     SINCOR_STORE_DELIVERY_DIR, which the founder populates on the
@@ -36,6 +50,23 @@ import json
 import os
 import secrets
 import time
+from urllib.parse import quote
+
+from sincor2.store_catalog import BADGES, INVOICE_EMAIL, SKU_PRODUCTS
+
+__all__ = [
+    "BADGES",
+    "PRODUCTS",
+    "SKU_PRODUCTS",
+    "ALL_PRODUCTS",
+    "get_product",
+    "payment_link",
+    "checkout_options",
+    "delivery_dir",
+    "mint_download_token",
+    "verify_download_token",
+    "TOKEN_TTL_DEFAULT_SECONDS",
+]
 
 TOKEN_TTL_DEFAULT_SECONDS = 72 * 3600  # 3 days to download after purchase
 
@@ -72,6 +103,15 @@ PRODUCTS: tuple[dict, ...] = (
             "certified or compliant; that takes implementation, evidence, and, "
             "where required, an accredited audit."
         ),
+        "category": "Playbooks & templates",
+        "who": "Companies putting AI tools to work that need governance documents in place before the tools spread.",
+        "badges": ("direct", "bbb", "paypal"),
+        "assure": (
+            "Secure checkout via PayPal",
+            "Delivered as a private download link, valid 72 hours",
+            "Sold direct by SINCOR Business Solutions — no middleman",
+        ),
+        "next_steps": ("audit-express",),
     },
     {
         "slug": "compliance-roadmap",
@@ -101,6 +141,15 @@ PRODUCTS: tuple[dict, ...] = (
             "vendors reprice and auditors vary. A planning document from a company "
             "executing this exact sequence itself — not legal, tax, or audit advice."
         ),
+        "category": "Playbooks & templates",
+        "who": "Small companies whose enterprise buyers have started asking for SOC 2, ISO, or CSA artifacts in deals.",
+        "badges": ("direct", "bbb", "paypal"),
+        "assure": (
+            "Secure checkout via PayPal",
+            "Delivered as a private download link, valid 72 hours",
+            "Sold direct by SINCOR Business Solutions — no middleman",
+        ),
+        "next_steps": ("ai-governance-template-suite",),
     },
     {
         "slug": "growth-forecast-template",
@@ -127,19 +176,72 @@ PRODUCTS: tuple[dict, ...] = (
             "Scenario Planning Model — best case (+30%), base case, worst case (−20%), and sensitivity analysis",
         ),
         "note": "Questions about the template: support@getsincor.com.",
+        "category": "Playbooks & templates",
+        "who": "Founders and operators who need a defensible 90-day forecast for a board, a buyer, or themselves.",
+        "badges": ("direct", "bbb", "paypal"),
+        "assure": (
+            "Secure checkout via PayPal",
+            "Delivered as a private download link, valid 72 hours",
+            "Sold direct by SINCOR Business Solutions — no middleman",
+        ),
+        "next_steps": ("ifd-intelligence",),
     },
 )
 
-_PRODUCTS_BY_SLUG = {p["slug"]: p for p in PRODUCTS}
+ALL_PRODUCTS: tuple[dict, ...] = PRODUCTS + SKU_PRODUCTS
+
+_PRODUCTS_BY_SLUG = {p["slug"]: p for p in ALL_PRODUCTS}
 
 
 def get_product(slug: str) -> dict | None:
     return _PRODUCTS_BY_SLUG.get(slug)
 
 
+def _raw_checkout_options(product: dict) -> tuple[dict, ...]:
+    """The product's checkout options in raw (unresolved) form.
+
+    SKU products carry an explicit "checkout" tuple. The three template
+    products predate it: their single option is the per-product env var
+    with no recorded link yet.
+    """
+    options = product.get("checkout")
+    if options:
+        return tuple(options)
+    env = product.get("paypal_env")
+    if env:
+        return ({"kind": "paypal", "env": env, "url": "", "label": "Buy now", "detail": ""},)
+    return ()
+
+
+def checkout_options(product: dict) -> list[dict]:
+    """Resolve a product's checkout options to renderable dicts.
+
+    PayPal option: the env var (SINCOR_STORE_PAYPAL_*) overrides the
+    recorded link; empty when neither exists (the "Opening soon" gate).
+    Invoice option: a mailto request to the seller contact — these SKUs
+    never route through a payment link.
+    """
+    resolved: list[dict] = []
+    for raw in _raw_checkout_options(product):
+        opt = dict(raw)
+        if opt["kind"] == "invoice":
+            subject = quote(f"Invoice request — {product.get('sku', '')} {product['name']}")
+            opt["url"] = f"mailto:{INVOICE_EMAIL}?subject={subject}"
+            opt["enabled"] = True
+        else:
+            override = (os.environ.get(opt.get("env") or "") or "").strip() if opt.get("env") else ""
+            opt["url"] = override or (opt.get("url") or "").strip()
+            opt["enabled"] = bool(opt["url"])
+        resolved.append(opt)
+    return resolved
+
+
 def payment_link(product: dict) -> str:
-    """The product's PayPal payment link from env config, '' when unset."""
-    return (os.environ.get(product["paypal_env"]) or "").strip()
+    """The product's primary PayPal payment link, '' when unconfigured."""
+    for opt in checkout_options(product):
+        if opt["kind"] == "paypal":
+            return opt["url"]
+    return ""
 
 
 def delivery_dir() -> str:

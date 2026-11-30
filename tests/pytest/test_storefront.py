@@ -9,6 +9,14 @@ link. Deliverables are served only through /store/download/<slug> with
 an unguessable, single-product, expiring token, from the private
 directory named by SINCOR_STORE_DELIVERY_DIR. Deliverable files are
 never in the repo; tests use a temp delivery dir.
+
+Expansion (2026-11-29): the full sellable SKU catalog is paged too —
+each SKU with its recorded PayPal link / plan URL as the default
+checkout (env-overridable per option), the six over-$100K engagements
+on a "Request invoice" route instead of any payment link, badges
+limited to truthful marks, and an upsell ("appropriate next step")
+block per page. Trap SKUs P13/P48/P52, the non-product P17, and the
+un-offered P41 must never appear.
 """
 from __future__ import annotations
 
@@ -204,3 +212,145 @@ def test_admin_mint_rejects_unknown_product(client):
         headers={"X-Admin-Key": os.environ["ADMIN_PASSWORD"]},
     )
     assert resp.status_code == 400
+
+
+# ---------------- expansion: full SKU catalog ----------------
+
+from sincor2 import storefront as _storefront
+
+EXCLUDED_SKUS = {"P13", "P48", "P52", "P17", "P41"}
+
+# Instruments belonging to excluded SKUs — must never render anywhere.
+TRAP_INSTRUMENTS = (
+    "NT6EHHDK4J7KW",  # P13 fixed-price link
+    "HGP4XKGC29S9L",  # P48 fixed-price link
+    "P-4AM53136VY6659338NL6UPKY",  # P48 plan
+    "P-1L051040C0363940VNL6UTII",  # P52 plan
+)
+
+INVOICE_SLUGS = (
+    "yield-aggregator-vault",
+    "intent-solver-dark-pool",
+    "lending-optimizer",
+    "options-protocol",
+    "credit-underwriting",
+    "self-improving-defi-os",
+)
+
+
+def test_catalog_has_no_excluded_skus():
+    skus = {p.get("sku") for p in _storefront.ALL_PRODUCTS}
+    assert not (skus & EXCLUDED_SKUS)
+    # 3 template products + 30 SKU products.
+    assert len(_storefront.ALL_PRODUCTS) == 33
+    assert len(_storefront.SKU_PRODUCTS) == 30
+
+
+def test_every_product_page_renders_with_its_price(client):
+    import html as _html
+
+    for product in _storefront.ALL_PRODUCTS:
+        resp = client.get(f"/store/{product['slug']}")
+        assert resp.status_code == 200, product["slug"]
+        body = resp.get_data(as_text=True)
+        assert _html.escape(product["name"]) in body
+        expected = product.get("price_display") or f"${product['price_usd']}"
+        assert expected in body, product["slug"]
+
+
+def test_no_trap_instruments_on_any_page(client):
+    slugs = [p["slug"] for p in _storefront.ALL_PRODUCTS] + [""]
+    for slug in slugs:
+        body = client.get(f"/store/{slug}" if slug else "/store").get_data(as_text=True)
+        for instrument in TRAP_INSTRUMENTS:
+            assert instrument not in body, (slug, instrument)
+
+
+def test_index_groups_cover_the_whole_catalog(client):
+    body = client.get("/store").get_data(as_text=True)
+    for category in (
+        "Playbooks &amp; templates",
+        "Security reviews",
+        "Marketplace &amp; protocol",
+        "DeFi suite engagements",
+        "Intelligence &amp; fleets",
+    ):
+        assert category in body
+    for product in _storefront.ALL_PRODUCTS:
+        assert f"/store/{product['slug']}" in body
+
+
+def test_link_product_checkout_uses_recorded_paypal_link(client):
+    body = client.get("/store/bridge-optimizer").get_data(as_text=True)
+    assert "https://www.paypal.com/ncp/payment/U9C85URYHHR4L" in body
+    assert "Opening soon" not in body
+
+
+def test_checkout_link_env_override_wins_over_recorded_link(client, monkeypatch):
+    override = "https://www.paypal.com/ncp/payment/OVERRIDE27"
+    monkeypatch.setenv("SINCOR_STORE_PAYPAL_P27", override)
+    body = client.get("/store/bridge-optimizer").get_data(as_text=True)
+    assert override in body
+    assert "U9C85URYHHR4L" not in body
+
+
+def test_invoice_products_have_no_paypal_route(client):
+    for slug in INVOICE_SLUGS:
+        body = client.get(f"/store/{slug}").get_data(as_text=True)
+        assert "Request invoice" in body, slug
+        assert "mailto:court@getsincor.com" in body, slug
+        assert "paypal.com" not in body.lower(), slug
+
+
+def test_plan_product_renders_all_tier_subscribe_urls(client):
+    body = client.get("/store/agent-fleet-subscriptions").get_data(as_text=True)
+    for plan in (
+        "P-9NK58143K8388673GNL6UP5Y",
+        "P-78E73556V7551753YNL6UQTI",
+        "P-57H68938CJ153673PNL6URII",
+    ):
+        assert plan in body
+
+
+def test_venom_page_carries_full_ladder_and_roving_plans(client):
+    body = client.get("/store/venom-security-review").get_data(as_text=True)
+    assert "MABLHBCRCRWWS" in body  # Flagship BITE link
+    assert "R9PDKK8FJJ65W" in body  # Indie BITE link
+    for plan in (
+        "P-03U19506VV3585142NMAW3HA",
+        "P-9HC01350EL644452DNMAW36A",
+        "P-4EG74993N9052081ENMAW4RQ",
+    ):
+        assert plan in body
+    # The upsell on this page is the BITE -> ANTIVENOM step.
+    assert "ANTIVENOM Roving" in body
+    assert "#checkout" in body
+
+
+def test_every_page_has_an_upsell_block_linking_onward(client):
+    for product in _storefront.ALL_PRODUCTS:
+        body = client.get(f"/store/{product['slug']}").get_data(as_text=True)
+        assert "The appropriate next step" in body, product["slug"]
+
+
+def test_upsell_targets_are_real_product_pages(client):
+    body = client.get("/store/compliance-roadmap").get_data(as_text=True)
+    assert 'href="/store/ai-governance-template-suite"' in body
+    body = client.get("/store/bridge-optimizer").get_data(as_text=True)
+    assert 'href="/store/venom-security-review"' in body
+
+
+def test_badges_are_truthful_only(client):
+    assert set(_storefront.BADGES) == {"direct", "bbb", "paypal", "base", "invoice"}
+    body = client.get("/store/bridge-optimizer").get_data(as_text=True)
+    assert "BBB profile" in body
+    assert "not an accreditation" in body
+    # No certification badge may be claimed — none has been earned.
+    for bogus in ("SOC 2 certified", "ISO certified", "BBB Accredited"):
+        assert bogus not in body
+
+
+def test_sku_download_route_is_404(client, delivery_dir):
+    token = _mint("compliance-roadmap")
+    resp = client.get(f"/store/download/bridge-optimizer?token={token}")
+    assert resp.status_code == 404

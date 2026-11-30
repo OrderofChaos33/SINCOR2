@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{{ product.name }} — SINCOR Store</title>
-<meta name="description" content="{{ product.tagline }} ${{ product.price_usd }} from the SINCOR store.">
+<meta name="description" content="{{ product.tagline }} {{ product.price_display }} from the SINCOR store.">
 <link rel="shortcut icon" href="/static/sincor_favicon.png">
 <meta property="og:title" content="{{ product.name }} — SINCOR Store">
 <meta property="og:description" content="{{ product.tagline }}">
@@ -32,6 +32,12 @@
   border: 1px solid var(--gold-hairline); border-radius: 999px; padding: 7px 14px; background: rgba(212,169,78,0.06); }
 .pd-h1 { font-family: var(--font-display); font-size: clamp(34px, 4.8vw, 54px); line-height: 1.08; font-weight: 800; margin: 18px 0 12px; max-width: 820px; }
 .pd-tag { font-size: var(--fs-lede); color: var(--text-dim); max-width: 760px; margin: 0; }
+.pd-badges { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 26px; }
+.pd-badge { display: inline-flex; flex-direction: column; gap: 1px; border: 1px solid var(--line-strong);
+  border-radius: 10px; padding: 8px 13px; background: linear-gradient(180deg, var(--bg-card-2), var(--bg-card)); }
+.pd-badge b { font-family: "JetBrains Mono", monospace; font-size: 11.5px; letter-spacing: 0.1em;
+  text-transform: uppercase; color: var(--gold-bright); font-weight: 600; }
+.pd-badge span { font-size: 11.5px; color: var(--text-faint); }
 .pd-layout { display: grid; grid-template-columns: 1fr 340px; gap: 34px; padding: 40px 0 84px; align-items: start; }
 @media (max-width: 900px) { .pd-layout { grid-template-columns: 1fr; } }
 .pd-body p { color: var(--text-dim); font-size: 17px; max-width: 68ch; }
@@ -41,13 +47,24 @@
   border-radius: 10px; padding: 14px 16px; color: var(--text-dim); font-size: 15px; }
 .pd-includes li strong { color: var(--text); }
 .pd-note { color: var(--text-faint); font-size: 13.5px; border-top: 1px solid var(--line); padding-top: 18px; margin-top: 34px; max-width: 68ch; }
+.pd-next { margin-top: 40px; border: 1px solid var(--gold-hairline); border-radius: var(--radius);
+  background: linear-gradient(180deg, rgba(212,169,78,0.07), rgba(212,169,78,0.02)); padding: 24px 24px 8px; max-width: 68ch; }
+.pd-next h2 { margin-top: 0; }
+.pd-next-card { display: block; text-decoration: none; border-top: 1px solid var(--line); padding: 16px 0; }
+.pd-next-card:first-of-type { border-top: none; }
+.pd-next-card h3 { font-family: var(--font-display); font-size: 19px; margin: 0 0 6px; color: var(--text); }
+.pd-next-card h3 span { color: var(--gold-bright); }
+.pd-next-card p { font-size: 14.5px; margin: 0 0 8px; }
+.pd-next-price { font-family: "JetBrains Mono", monospace; font-size: 12px; letter-spacing: 0.1em;
+  text-transform: uppercase; color: var(--gold-bright); }
 .pd-buy { position: sticky; top: 96px; background: linear-gradient(180deg, var(--bg-card-2), var(--bg-card));
   border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 26px 24px; box-shadow: var(--shadow); }
 .pd-buy::before { content: ""; display: block; height: 2px; margin: -26px -24px 22px;
   background: linear-gradient(90deg, transparent, var(--gold), transparent); }
 .pd-price { font-family: var(--font-display); font-size: 46px; font-weight: 800; color: var(--gold-bright); line-height: 1; }
 .pd-price small { display: block; font-size: 12.5px; color: var(--text-faint); font-family: var(--font); font-weight: 500; margin-top: 8px; letter-spacing: .03em; }
-.pd-buy .sp-btn { width: 100%; text-align: center; margin-top: 22px; }
+.pd-buy .sp-btn { width: 100%; text-align: center; margin-top: 16px; }
+.pd-opt-detail { font-size: 12.5px; color: var(--text-faint); text-align: center; margin-top: 7px; }
 .pd-soon-btn { width: 100%; margin-top: 22px; padding: 14px 18px; border-radius: 10px; cursor: not-allowed;
   border: 1px dashed var(--gold-hairline); background: rgba(212,169,78,0.05); color: var(--gold-bright);
   font-family: "JetBrains Mono", monospace; font-size: 13px; letter-spacing: 0.14em; text-transform: uppercase; }
@@ -64,12 +81,23 @@
     <div><span class="pd-fmt">{{ product.format }}</span></div>
     <h1 class="pd-h1">{{ product.name }}</h1>
     <p class="pd-tag">{{ product.tagline }}</p>
+    {% if product.badges_resolved %}
+    <div class="pd-badges" aria-label="Trust marks">
+      {% for badge in product.badges_resolved %}
+      <span class="pd-badge"><b>{{ badge.label }}</b><span>{{ badge.sub }}</span></span>
+      {% endfor %}
+    </div>
+    {% endif %}
   </div>
 </header>
 <main class="sp-wrap">
   <div class="pd-layout">
     <div class="pd-body">
       <p>{{ product.blurb }}</p>
+      {% if product.who %}
+      <h2>Who it's for</h2>
+      <p>{{ product.who }}</p>
+      {% endif %}
       <h2>What's inside</h2>
       <ul class="pd-includes">
         {% for item in product.includes %}
@@ -77,19 +105,43 @@
         {% endfor %}
       </ul>
       <p class="pd-note">{{ product.note }}</p>
-    </div>
-    <aside class="pd-buy" aria-label="Purchase">
-      <div class="pd-price">${{ product.price_usd }}<small>USD · one-time · digital download</small></div>
-      {% if product.buy_enabled %}
-      <a class="sp-btn sp-btn-gold" href="{{ product.buy_link }}" rel="noopener">Buy now →</a>
-      {% else %}
-      <button class="pd-soon-btn" type="button" disabled>Opening soon</button>
+      {% if product.next_products or product.next_step_custom %}
+      <section class="pd-next" aria-label="Recommended next step">
+        <h2>The appropriate next step</h2>
+        {% for nxt in product.next_products %}
+        <a class="pd-next-card" href="/store/{{ nxt.slug }}">
+          <h3>{{ nxt.name }} <span>→</span></h3>
+          <p>{{ nxt.tagline }}</p>
+          <span class="pd-next-price">From {{ nxt.price_display }}</span>
+        </a>
+        {% endfor %}
+        {% if product.next_step_custom %}
+        <a class="pd-next-card" href="{{ product.next_step_custom.href }}">
+          <h3>{{ product.next_step_custom.name }} <span>→</span></h3>
+          <p>{{ product.next_step_custom.tagline }}</p>
+          <span class="pd-next-price">From {{ product.next_step_custom.price_display }}</span>
+        </a>
+        {% endif %}
+      </section>
       {% endif %}
+    </div>
+    <aside class="pd-buy" id="checkout" aria-label="Purchase">
+      <div class="pd-price">{{ product.price_display }}<small>{{ product.price_qualifier }}</small></div>
+      {% for opt in product.options %}
+        {% if opt.enabled %}
+        <a class="sp-btn sp-btn-gold" href="{{ opt.url }}" rel="noopener">{{ opt.label }} →</a>
+        {% if opt.detail %}<div class="pd-opt-detail">{{ opt.detail }}</div>{% endif %}
+        {% else %}
+        <button class="pd-soon-btn" type="button" disabled>Opening soon</button>
+        {% endif %}
+      {% endfor %}
+      {% if product.assure %}
       <ul class="pd-assure">
-        <li>Secure checkout via PayPal</li>
-        <li>Delivered as a private download link, valid 72 hours</li>
-        <li>Sold direct by SINCOR Business Solutions — no middleman</li>
+        {% for line in product.assure %}
+        <li>{{ line }}</li>
+        {% endfor %}
       </ul>
+      {% endif %}
     </aside>
   </div>
 </main>

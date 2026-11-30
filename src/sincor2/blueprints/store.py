@@ -1,16 +1,21 @@
 """Storefront blueprint: /store, /store/<slug>, token-gated downloads.
 
-  GET  /store                    -> store index (all products + prices)
-  GET  /store/<slug>             -> product page (buy button config-gated)
+  GET  /store                    -> store index (full catalog, grouped)
+  GET  /store/<slug>             -> product page (fully spec'd, checkout)
   GET  /store/download/<slug>    -> deliverable file, valid token required
   POST /store/admin/token        -> mint a download token (X-Admin-Key)
 
 Presentation + delivery only: no payment processing happens here. Buy
-buttons link out to the per-product PayPal payment link when one is
-configured (SINCOR_STORE_PAYPAL_* env) and otherwise render a disabled
-"Opening soon" state. Deliverables live outside the repo in
-SINCOR_STORE_DELIVERY_DIR and are served only against an untampered,
-unexpired, single-product token (see sincor2.storefront).
+buttons link out to the product's configured checkout options — a
+PayPal payment link / plan subscribe URL (env-overridable per option,
+SINCOR_STORE_PAYPAL_*), or a "Request invoice" mailto for the six
+over-$100K engagements that never route through PayPal. An option with
+no configured link renders an honest disabled "Opening soon" state.
+Deliverables live outside the repo in SINCOR_STORE_DELIVERY_DIR and
+are served only against an untampered, unexpired, single-product
+token (see sincor2.storefront). Only the three template products have
+deliverables; SKU products are services/engagements and their download
+route is a 404.
 """
 from __future__ import annotations
 
@@ -27,15 +32,54 @@ from sincor2.admin_api_key import (
 
 store_bp = Blueprint("store", __name__)
 
+# Index section order; categories not listed sort after, alphabetically.
+CATEGORY_ORDER = (
+    "Playbooks & templates",
+    "Security reviews",
+    "Marketplace & protocol",
+    "DeFi suite engagements",
+    "Intelligence & fleets",
+)
+
 
 def _view(product: dict) -> dict:
-    link = storefront.payment_link(product)
-    return {**product, "buy_link": link, "buy_enabled": bool(link)}
+    options = storefront.checkout_options(product)
+    paypal_urls = [o["url"] for o in options if o["kind"] == "paypal" and o["enabled"]]
+    view = dict(product)
+    view["options"] = options
+    view["buy_link"] = paypal_urls[0] if paypal_urls else ""
+    view["buy_enabled"] = any(o["enabled"] for o in options)
+    if "price_display" not in view:
+        view["price_display"] = f"${view['price_usd']}"
+        view["price_qualifier"] = "USD · one-time"
+    view["badges_resolved"] = [
+        {"key": key, **storefront.BADGES[key]}
+        for key in view.get("badges", ())
+        if key in storefront.BADGES
+    ]
+    view["next_products"] = [
+        {
+            "slug": nxt["slug"],
+            "name": nxt["name"],
+            "tagline": nxt["tagline"],
+            "price_display": nxt.get("price_display") or f"${nxt['price_usd']}",
+        }
+        for nxt in (storefront.get_product(s) for s in view.get("next_steps", ()))
+        if nxt is not None
+    ]
+    return view
 
 
 @store_bp.get("/store")
 def store_index():
-    return render_template("store_index.html", products=[_view(p) for p in storefront.PRODUCTS])
+    views = [_view(p) for p in storefront.ALL_PRODUCTS]
+    by_category: dict[str, list[dict]] = {}
+    for view in views:
+        by_category.setdefault(view.get("category", "More"), []).append(view)
+    ordered = [c for c in CATEGORY_ORDER if c in by_category]
+    ordered += sorted(c for c in by_category if c not in CATEGORY_ORDER)
+    groups = [{"category": c, "products": by_category[c]} for c in ordered]
+    return render_template("store_index.html", groups=groups, products=views)
 
 
 @store_bp.get("/store/<slug>")
@@ -49,7 +93,7 @@ def store_product(slug: str):
 @store_bp.get("/store/download/<slug>")
 def store_download(slug: str):
     product = storefront.get_product(slug)
-    if product is None:
+    if product is None or not product.get("deliverable"):
         abort(404)
     token = request.args.get("token", "")
     secret = current_app.config.get("SECRET_KEY", "")
