@@ -383,6 +383,89 @@ class TestKyaTrustScore:
 
 
 # ---------------------------------------------------------------------------
+# Hedge 547 — concurrent replay: the payment reference must be
+# RESERVED before the handler (answer computation) executes, so one
+# authorization buys at most one handler execution and one settlement,
+# not merely one response.
+# ---------------------------------------------------------------------------
+
+class TestConcurrentReplay:
+    def test_same_header_20x_concurrently_settles_once(
+            self, facilitator, fresh_snapshot, monkeypatch):
+        import threading
+
+        from sincor2 import sanctions_screen as _ss
+
+        executions = []
+        real_serve = _ss.serve_sanctions_screen
+
+        def counting_serve(args):
+            executions.append(1)
+            return real_serve(args)
+
+        monkeypatch.setattr(_ss, "serve_sanctions_screen", counting_serve)
+
+        app = Flask(__name__)
+        attach_x402_trust_api(app, facilitator=facilitator, pay_to=PAY_TO)
+        header = _payment_header(amount=10000, nonce=99)
+        url = f"/api/x402/sanctions-screen?address={CLEAN}"
+        statuses = []
+
+        def run():
+            resp = app.test_client().get(
+                url, headers={"X-PAYMENT": header})
+            statuses.append(resp.status_code)
+
+        threads = [threading.Thread(target=run) for _ in range(20)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=30)
+        assert statuses.count(200) == 1
+        assert statuses.count(409) == 19
+        # The handler body ran at most once and exactly one settlement
+        # was attempted — response-gating alone would let the handler
+        # execute 20 times behind a single settled response.
+        assert len(executions) == 1
+        assert facilitator.verify_calls == 1
+        assert facilitator.settle_calls == 1
+
+    def test_unanswered_payment_is_not_consumed(self, client, facilitator,
+                                                kya_stores):
+        # A payment offered for a call with no answer (404) is RELEASED,
+        # not consumed: the same authorization can still buy an answer
+        # afterwards. (Guards the reserve-before-handler restructure:
+        # reserving must never become charging for a non-answer.)
+        header = _payment_header(amount=20000, nonce=42)
+        missing = client.get(
+            "/api/x402/kya-trust-score?agent_id=agent-nobody",
+            headers={"X-PAYMENT": header})
+        assert missing.status_code == 404
+        ok = client.get(
+            f"/api/x402/kya-trust-score?agent_id={AGENT}",
+            headers={"X-PAYMENT": header})
+        assert ok.status_code == 200
+        assert facilitator.settle_calls == 1
+
+    def test_failed_verification_releases_payment(self, client, facilitator,
+                                                  fresh_snapshot):
+        # A payment whose verification fails is released, not consumed:
+        # the same authorization can be presented again.
+        header = _payment_header(amount=10000, nonce=43)
+        facilitator.force_invalid = True
+        bad = client.get(
+            f"/api/x402/sanctions-screen?address={CLEAN}",
+            headers={"X-PAYMENT": header})
+        assert bad.status_code == 402
+        facilitator.force_invalid = False
+        ok = client.get(
+            f"/api/x402/sanctions-screen?address={CLEAN}",
+            headers={"X-PAYMENT": header})
+        assert ok.status_code == 200
+        assert facilitator.settle_calls == 1
+
+
+# ---------------------------------------------------------------------------
 # Contract security report — honest stub (no automated analyzer exists)
 # ---------------------------------------------------------------------------
 

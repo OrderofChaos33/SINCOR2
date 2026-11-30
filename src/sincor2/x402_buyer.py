@@ -1040,12 +1040,17 @@ class X402Buyer:
         """True when two challenges describe the same logical payment.
 
         Same recipient, amount, asset, and network.  A changed price or
-        recipient is a NEW payment and must be signed fresh.
+        recipient is a NEW payment and must be signed fresh.  Address
+        fields (recipient, asset) compare case-insensitively: the same
+        address spelled checksummed vs lowercase is the same payment —
+        an exact-string compare would miss the journal on a case
+        variant and mint a second spendable authorization (hunt 77 /
+        dev-watch hedge 540).
         """
         return (
-            req.pay_to == journaled.pay_to
+            req.pay_to.lower() == journaled.pay_to.lower()
             and req.amount_atomic == journaled.amount_atomic
-            and req.asset == journaled.asset
+            and req.asset.lower() == journaled.asset.lower()
             and req.network == journaled.network
         )
 
