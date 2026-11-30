@@ -233,6 +233,74 @@ class TestCrashAfterClaimRecovery:
         assert event["fulfillment_status"] == "delivered"
 
 
+class TestOverlappingSweepsW232:
+    """W-232 regression (red-team hunt 79): two sweeps overlapping on
+    the same pending event both fulfilled it — the deployment job was
+    deduped by _finalize_once, but the delivery email was sent TWICE
+    (no atomic claim before _fulfill_rail_pack, and the email's sent
+    flag was only written after the send). The fix claims the event
+    atomically (pending -> sweeping, one winner) and persists the
+    email-sent flag before sending."""
+
+    def test_concurrent_sweeps_send_exactly_one_email(
+            self, rail_app, rail_env, mock_comms):
+        import threading
+
+        client = rail_app.test_client()
+        cid = _checkout(client, buyer_email=BUYER_EMAIL)
+        _verify_challenge(cid)
+        event_id = _claim_paid_event(cid)
+
+        barrier = threading.Barrier(2)
+        summaries, errors = [], []
+
+        def run_sweep():
+            try:
+                barrier.wait(timeout=10)
+                summaries.append(rr.sweep_unfulfilled_rail_events())
+            except Exception as exc:  # collected, asserted below
+                errors.append(exc)
+
+        threads = [threading.Thread(target=run_sweep) for _ in range(2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=60)
+
+        assert errors == []
+        assert len(summaries) == 2
+        # The event was fulfilled exactly once across BOTH sweeps.
+        assert sum(s["fulfilled"] for s in summaries) == 1, summaries
+        # Exactly one delivery email, exactly one deployment job.
+        assert [m["to"] for m in mock_comms["sent"]] == [BUYER_EMAIL]
+        assert len(mock_comms["queued"]) == 1
+        event = rr._get_rail_event(event_id)
+        assert event["fulfillment_status"] == "delivered"
+        assert event["finalized"] == 1
+
+    def test_failed_attempt_releases_the_claim(
+            self, rail_app, rail_env, mock_comms):
+        """A sweep that cannot fulfil (payment not yet verified on
+        file) must hand the claim back: the event returns to 'pending'
+        and a later sweep — once the verification record exists —
+        fulfils it, still exactly once."""
+        client = rail_app.test_client()
+        cid = _checkout(client, buyer_email=BUYER_EMAIL)
+        event_id = _claim_paid_event(cid, verified=0)
+
+        first = rr.sweep_unfulfilled_rail_events()
+        assert first["fulfilled"] == 0
+        assert rr._get_rail_event(event_id)["fulfillment_status"] == "pending"
+        assert mock_comms["sent"] == [] and mock_comms["queued"] == []
+
+        _verify_challenge(cid)
+        second = rr.sweep_unfulfilled_rail_events()
+        assert second["fulfilled"] == 1, second
+        assert [m["to"] for m in mock_comms["sent"]] == [BUYER_EMAIL]
+        assert len(mock_comms["queued"]) == 1
+        assert rr._get_rail_event(event_id)["fulfillment_status"] == "delivered"
+
+
 class TestOrphanedChallengeRecovery:
     def test_orphaned_fulfilled_challenge_is_claimed_and_fulfilled(
             self, rail_app, rail_env, mock_comms):

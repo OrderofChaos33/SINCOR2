@@ -1787,6 +1787,20 @@ def _fulfill_rail_pack(order: Dict[str, Any]) -> Dict[str, Any]:
         #    email.
         if customer_email:
             if not _rail_event_details(event_id).get("thank_you_email_sent"):
+                # W-232: persist the sent flag BEFORE the send, not
+                # after it. The old order (check flag -> send -> set
+                # flag) let two overlapping fulfilments both pass the
+                # check and both send — the buyer got two delivery
+                # emails. Writing the flag first makes the persisted
+                # record the claim: any later fulfilment, including one
+                # after a process restart, sees the flag and skips the
+                # send. A send that raises clears the flag again in the
+                # handler below, so genuine failures stay retryable
+                # (pack_email_failed) exactly as before.
+                _rail_event_merge_details(event_id, {
+                    "thank_you_email_sent": True,
+                    "pack_email_status": "sending",
+                })
                 try:
                     _send_pack_email(
                         to_email=customer_email,
@@ -1802,15 +1816,16 @@ def _fulfill_rail_pack(order: Dict[str, Any]) -> Dict[str, Any]:
                     # failure must NOT fail the settle — the buyer paid
                     # and the entitlement below still provisions. Log
                     # the failure and persist a retryable failed state
-                    # on the rail event; thank_you_email_sent stays
-                    # unset, so a re-settle after a later REAL failure
-                    # (or an operator sweep of pack_email_failed events)
-                    # re-attempts the send.
+                    # on the rail event; the pre-send thank_you_email_sent
+                    # flag (W-232) is cleared again, so a re-settle after
+                    # a later REAL failure (or an operator sweep of
+                    # pack_email_failed events) re-attempts the send.
                     logger.exception(
                         "[FULFILLMENT] Pack email failed for %s "
                         "(intake %s) — settle continues; email state "
                         "persisted as retryable", event_id, intake.intake_id)
                     _rail_event_merge_details(event_id, {
+                        "thank_you_email_sent": False,
                         "pack_email_status": "failed",
                         "pack_email_failed": True,
                         "pack_email_retryable": True,
@@ -2615,6 +2630,31 @@ def _list_orphaned_rail_challenges(limit: int = 50) -> List[Dict[str, Any]]:
     return orphans
 
 
+def _claim_rail_event_for_sweep(event_id: str, from_status: str) -> bool:
+    """Atomically claim one rail event for a single sweep (W-232).
+
+    One conditional UPDATE: the row moves from the candidate status the
+    caller listed it under to 'sweeping' only if it is still in exactly
+    that status. SQLite serializes the write, so when two sweeps race
+    over the same event exactly one UPDATE changes the row (rowcount 1)
+    and proceeds; the loser's UPDATE matches nothing and it skips the
+    event. Without this claim, overlapping sweeps both ran
+    _fulfill_rail_pack and the buyer got the delivery email twice (the
+    deployment job was deduped by _finalize_once; the email was not).
+    """
+    conn = _connect_rail()
+    try:
+        cur = conn.execute(
+            "UPDATE rail_events SET fulfillment_status='sweeping' "
+            "WHERE event_id=? AND fulfillment_status=?",
+            (event_id, from_status),
+        )
+        conn.commit()
+        return cur.rowcount == 1
+    finally:
+        conn.close()
+
+
 def _sweep_one_rail_event(event: Dict[str, Any]) -> Dict[str, Any]:
     """Complete fulfilment for one paid-but-unfulfilled rail event.
 
@@ -2622,14 +2662,48 @@ def _sweep_one_rail_event(event: Dict[str, Any]) -> Dict[str, Any]:
     consumed-tx claim (idempotent) -> finalize once -> money gate ->
     _fulfill_rail_pack. Never fulfils an event whose payment is not
     verified on file.
+
+    W-232: the event is claimed atomically (see
+    _claim_rail_event_for_sweep) before any fulfilment step runs, so
+    overlapping sweeps cannot fulfil it twice. If the attempt ends
+    without a terminal status write of its own (delivered / failed /
+    gate_denied are written by the fulfilment steps themselves), the
+    claim is handed back — the event returns to the status it was
+    claimed from and a later sweep can retry it.
     """
+    event_id = str(event.get("event_id") or "")
+    pack_sku = str(event.get("pack_sku") or "")
+    if pack_sku not in PACK_SKUS:
+        return {"event_id": event_id, "ok": False,
+                "error": "unknown_pack_sku"}
+    prior_status = str(event.get("fulfillment_status") or "pending")
+    if not _claim_rail_event_for_sweep(event_id, prior_status):
+        logger.info(
+            "[RAIL] sweeper: event %s already claimed by another sweep "
+            "— skipping", event_id)
+        return {"event_id": event_id, "ok": False,
+                "error": "already_claimed"}
+    try:
+        return _sweep_one_rail_event_claimed(event)
+    finally:
+        try:
+            current = _get_rail_event(event_id)
+            if current is not None and \
+                    current.get("fulfillment_status") == "sweeping":
+                _update_rail_event(event_id,
+                                   fulfillment_status=prior_status)
+        except Exception:
+            logger.warning(
+                "[RAIL] sweeper: could not release claim on %s",
+                event_id, exc_info=True)
+
+
+def _sweep_one_rail_event_claimed(event: Dict[str, Any]) -> Dict[str, Any]:
+    """_sweep_one_rail_event body, run under the W-232 sweep claim."""
     event_id = str(event.get("event_id") or "")
     challenge_id = str(event.get("challenge_id") or "")
     pack_sku = str(event.get("pack_sku") or "")
     pack = PACK_SKUS.get(pack_sku)
-    if not pack:
-        return {"event_id": event_id, "ok": False,
-                "error": "unknown_pack_sku"}
     tx_hash = str(event.get("tx_hash") or "")
 
     if not event.get("verified"):
