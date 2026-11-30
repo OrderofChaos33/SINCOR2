@@ -22,136 +22,98 @@
         </div>
 
         <h1 class="text-4xl font-black text-gray-900 mb-2">Privacy Policy</h1>
-        <p class="text-sm text-gray-500 mb-8"><strong>Effective Date:</strong> April 1, 2026 &nbsp;|&nbsp; <strong>Last Updated:</strong> October 28, 2026</p>
+        <p class="text-sm text-gray-500 mb-8"><strong>Effective Date:</strong> November 29, 2026</p>
 
         <div class="bg-yellow-50 border border-yellow-200 rounded-xl p-5 mb-8">
-            <p class="text-yellow-900 text-sm font-medium">This Privacy Policy explains how SINCOR ("we," "us," "our") collects, uses, and protects information when you use getsincor.com and our AI automation services. It applies to all users globally, including individuals in the European Economic Area (GDPR) and California (CCPA/CPRA).</p>
+            <p class="text-yellow-900 text-sm font-medium">This policy explains what SINCOR collects, why, and who else touches it. Short version: we collect what we need to run the service and get you paid or delivered, we never sell personal information, and anything you put on a public blockchain is public by design.</p>
         </div>
 
         <h2>1. Who We Are</h2>
-        <p>SINCOR is an AI business automation platform operated by Sincor, Inc. ("Company"). Our principal place of business is in the United States. For privacy inquiries, contact us at <a href="mailto:privacy@getsincor.com">privacy@getsincor.com</a>.</p>
+        <p>SINCOR is operated by <strong>SINCOR Business Solutions LLC</strong>, an Iowa limited liability company at 715 Park Pl, Clinton, IA 52732. For anything in this policy, contact <a href="mailto:court@getsincor.com">court@getsincor.com</a>.</p>
 
         <h2>2. Information We Collect</h2>
 
         <h3>2.1 Information You Provide</h3>
         <ul>
-            <li><strong>Account &amp; Purchase Data:</strong> Name and email address when you purchase or register; wallet address, transaction hash, and order metadata for on-chain payments. We do not collect billing addresses or card numbers for wallet checkout.</li>
-            <li><strong>Communications:</strong> Messages you send us via email, contact forms, or support channels.</li>
-            <li><strong>Waitlist Signups:</strong> Email address and business information if you join our waitlist.</li>
+            <li><strong>Account and purchase data:</strong> Your name and email address when you register or buy something, plus order details.</li>
+            <li><strong>Payment data:</strong> For on-chain payments, your wallet address, the transaction hash, and order metadata. We do not collect billing addresses or card numbers for wallet checkout — card payments are handled by the payment processors in Section 5.</li>
+            <li><strong>Messages:</strong> Anything you send us by email or through a form on the site.</li>
+            <li><strong>Waitlist signups:</strong> Your email address and any business details you choose to share.</li>
         </ul>
 
         <h3>2.2 Information Collected Automatically</h3>
         <ul>
-            <li><strong>Usage Data:</strong> Pages visited, features used, session duration, and clickstream data.</li>
-            <li><strong>Device &amp; Technical Data:</strong> IP address, browser type, operating system, and referral URLs.</li>
-            <li><strong>Cookies &amp; Similar Technologies:</strong> We use essential cookies for authentication and session management. We do <strong>not</strong> use third-party advertising cookies without your explicit consent.</li>
-            <li><strong>Free-Tier Rationing:</strong> IP addresses are also used to enforce per-IP free-serve rations and rate limits on agent/API resources; these counters reset daily and exist to prevent abuse of free tiers.</li>
+            <li><strong>Usage data:</strong> Pages visited, features used, and session activity.</li>
+            <li><strong>Device and technical data:</strong> IP address, browser type, operating system, and referral URLs.</li>
+            <li><strong>Rate limiting:</strong> IP addresses are also used to enforce per-IP free-serve rations and rate limits on agent/API resources; these exist to prevent abuse of free tiers.</li>
+            <li><strong>Cookies:</strong> Essential cookies for login sessions and security. We do not use advertising cookies, and we do not sell cookie data.</li>
         </ul>
 
-        <h3>2.3 Payment Information</h3>
-        <p>Platform payments are made in <strong>AXM</strong> and <strong>SINC</strong> tokens on Base. Transfers you initiate are verified on-chain; we store wallet addresses, transaction hashes, and order metadata — not card numbers. On-chain transfers are public by nature. Internal platform-fee accounting is recorded in our ledger and deposited to the treasury under the published fee policy.</p>
+        <h2>3. On-Chain Data Is Public by Design</h2>
+        <p>SINCOR settles payments on Base, a public blockchain. Wallet addresses, transaction hashes, amounts, and settlement records written to the chain are visible to anyone, forever. That is how public blockchains work. We cannot edit or delete on-chain records, and neither can anyone else. Keep this in mind before paying from a wallet you want to keep private.</p>
 
-        <h3>2.4 Sanctions Screening</h3>
-        <p><strong>Sanctions screening.</strong> Before a paid order is fulfilled, the paying wallet address is checked against the U.S. OFAC sanctions list (SDN). We store the screening result with the order record. We do not sell screening data. If your address is flagged and you believe it is an error, contact <a href="mailto:privacy@getsincor.com">privacy@getsincor.com</a>.</p>
+        <h2>4. Sanctions Screening</h2>
+        <p><strong>Sanctions screening.</strong> Before a paid order is fulfilled, the paying wallet address is screened against the U.S. OFAC sanctions list (SDN). We store the screening result with the order record. We do not sell screening data. If your address is flagged and you believe it is an error, contact <a href="mailto:court@getsincor.com">court@getsincor.com</a>.</p>
 
-        <h2>3. How We Use Your Information</h2>
-        <p>We use collected information to:</p>
+        <h2>5. Who Processes Data for Us</h2>
+        <p>We share data only with the service providers that actually run parts of SINCOR:</p>
         <ul>
-            <li>Deliver and improve our AI automation services</li>
-            <li>Process payments and fulfill subscription orders</li>
-            <li>Send transactional emails (receipts, delivery, account updates)</li>
-            <li>Respond to support inquiries</li>
-            <li>Comply with legal obligations</li>
-            <li>Detect and prevent fraud or abuse</li>
-            <li>Analyze usage patterns to improve product performance</li>
+            <li><strong>PayPal and Stripe:</strong> Card and fiat payment processing for purchases. They collect your payment details under their own privacy policies; we receive confirmation and order metadata.</li>
+            <li><strong>Coinbase (Onramp/CDP):</strong> The optional card-to-crypto onramp linked from our payment pages. Coinbase collects payment and identity-verification data under its own policy; we receive the resulting on-chain settlement, never your card number.</li>
+            <li><strong>PayAI:</strong> Facilitates x402 endpoint payments (verifying and settling USDC payments on Base).</li>
+            <li><strong>Resend:</strong> Transactional email delivery (receipts, delivery notices, account messages).</li>
+            <li><strong>Railway:</strong> Cloud hosting for getsincor.com.</li>
+            <li><strong>Anthropic:</strong> AI model inference behind agent features. Content you submit to agent features may be processed by Anthropic's API to produce the output.</li>
+            <li><strong>Base / public blockchains:</strong> On-chain settlement — see Section 3.</li>
         </ul>
-        <p>We do <strong>not</strong> sell your personal data to third parties. We do not use your data to train AI models sold to third parties without your consent.</p>
+        <p>We do not share data with advertisers or data brokers.</p>
 
-        <h2>4. Legal Basis for Processing (GDPR)</h2>
-        <p>If you are located in the EEA or UK, we rely on the following legal bases:</p>
+        <h2>6. How We Use Your Information</h2>
         <ul>
-            <li><strong>Contract Performance:</strong> Processing necessary to fulfill your subscription or purchase.</li>
-            <li><strong>Legitimate Interests:</strong> Fraud prevention, platform security, and product improvement.</li>
-            <li><strong>Legal Obligation:</strong> Compliance with applicable law.</li>
-            <li><strong>Consent:</strong> Where required (e.g., optional marketing communications).</li>
+            <li>Run the service and deliver what you bought.</li>
+            <li>Process payments and keep settlement records.</li>
+            <li>Send transactional email (receipts, delivery, account updates).</li>
+            <li>Answer support requests.</li>
+            <li>Screen for sanctions compliance and prevent fraud or abuse.</li>
+            <li>Meet legal and accounting obligations.</li>
         </ul>
+        <p><strong>We do not sell your personal information.</strong> Not to advertisers, not to data brokers, not to anyone.</p>
 
-        <h2>5. Data Sharing</h2>
-        <p>We share data only with trusted service providers who process it on our behalf:</p>
+        <h2>7. Data Retention</h2>
+        <p>We keep personal information only as long as we need it for the purposes above and for legal and accounting record-keeping. Payment and settlement records are kept for tax and accounting compliance. You can ask us to delete your personal information earlier; we will do so except where the law requires us to keep a record. On-chain records cannot be deleted — see Section 3.</p>
+
+        <h2>8. Security</h2>
+        <p>We use TLS/HTTPS encryption in transit, access controls on internal systems, and rate limiting and authentication on accounts. No system is completely secure; if a breach affects your personal information, we will notify you as the law requires.</p>
+
+        <h2>9. Your Rights</h2>
+        <p>Wherever you live, you can ask us to:</p>
         <ul>
-            <li><strong>Base / public blockchains:</strong> On-chain payment settlement (wallet addresses and tx hashes are public)</li>
-            <li><strong>Anthropic:</strong> AI model inference for agent functionality (<a href="https://www.anthropic.com/privacy" target="_blank" rel="noopener">Anthropic Privacy Policy</a>)</li>
-            <li><strong>Railway / Hosting Provider:</strong> Cloud infrastructure and deployment</li>
-            <li><strong>Resend / Email Service:</strong> Transactional email delivery</li>
-            <li><strong>Coinbase (Onramp/CDP):</strong> Optional card-to-USDC purchases from the payment pages. Coinbase collects your payment and identity-verification data under its own privacy policy; we receive the resulting on-chain settlement and order metadata, never your card number.</li>
+            <li>Show you the personal information we hold about you.</li>
+            <li>Correct information that is wrong.</li>
+            <li>Delete your personal information, subject to legal retention requirements.</li>
+            <li>Stop sending you marketing email (one click in any message, or just ask).</li>
         </ul>
-        <p>All service providers are contractually required to process data only as directed and to maintain appropriate security standards. We do not share data with advertisers or data brokers.</p>
+        <p>If you are in the EEA or UK, you also have GDPR rights including data portability, restriction of processing, and objection to processing, and you may complain to your local supervisory authority. If you are in California, you have CCPA/CPRA rights to know, delete, and correct your personal information, and to not be discriminated against for exercising them. We do not sell personal information, so there is no sale to opt out of.</p>
+        <p>To exercise any right, email <a href="mailto:court@getsincor.com">court@getsincor.com</a>. We aim to respond within 30 days.</p>
 
-        <h2>6. Data Retention</h2>
-        <p>We retain personal data only as long as necessary:</p>
-        <ul>
-            <li><strong>Active accounts:</strong> For the duration of your subscription plus 90 days after cancellation.</li>
-            <li><strong>Payment records:</strong> 7 years for tax and accounting compliance.</li>
-            <li><strong>Support correspondence:</strong> 2 years from last interaction.</li>
-            <li><strong>Waitlist data:</strong> Until you unsubscribe or 24 months of inactivity.</li>
-        </ul>
-        <p>You may request earlier deletion. See Section 8 (Your Rights).</p>
+        <h2>10. Children</h2>
+        <p>SINCOR is not directed to children under 13 (or under 16 in the EEA), and we do not knowingly collect their data. If you believe a child has given us personal information, contact us and we will delete it.</p>
 
-        <h2>7. Security</h2>
-        <p>We implement industry-standard safeguards including:</p>
-        <ul>
-            <li>TLS/HTTPS encryption for all data in transit</li>
-            <li>Encrypted storage for sensitive credentials</li>
-            <li>JWT-based authentication with rate limiting</li>
-            <li>Access controls and least-privilege principles</li>
-            <li>Regular security reviews</li>
-        </ul>
-        <p>No system is 100% secure. In the event of a data breach affecting your personal data, we will notify you as required by applicable law.</p>
-
-        <h2>8. Your Rights</h2>
-
-        <h3>For All Users</h3>
-        <ul>
-            <li><strong>Access:</strong> Request a copy of your personal data.</li>
-            <li><strong>Correction:</strong> Request correction of inaccurate data.</li>
-            <li><strong>Deletion:</strong> Request deletion of your personal data (subject to legal retention requirements).</li>
-            <li><strong>Opt-Out:</strong> Unsubscribe from marketing communications at any time.</li>
-        </ul>
-
-        <h3>GDPR Rights (EEA/UK)</h3>
-        <p>In addition to the above, you have the right to: data portability, restriction of processing, and to object to processing based on legitimate interests. You may also lodge a complaint with your local supervisory authority.</p>
-
-        <h3>California Rights (CCPA/CPRA)</h3>
-        <p>California residents have the right to: know what personal information we collect, delete personal information, correct inaccurate personal information, opt out of sale or sharing (we do not sell personal information), and non-discrimination for exercising these rights.</p>
-
-        <p class="mt-4">To exercise any right, email <a href="mailto:privacy@getsincor.com">privacy@getsincor.com</a>. We will respond within 30 days (GDPR) or 45 days (CCPA).</p>
-
-        <h2>9. Cookies &amp; Tracking</h2>
-        <p>We use:</p>
-        <ul>
-            <li><strong>Essential Cookies:</strong> Required for login sessions and security. Cannot be disabled without breaking core functionality.</li>
-            <li><strong>Analytics Cookies:</strong> Optional. Used to understand how users interact with our platform. You may decline these via the cookie banner.</li>
-        </ul>
-        <p>We do not use advertising cookies or sell cookie data to third parties.</p>
-
-        <h2>10. Children's Privacy</h2>
-        <p>Our services are not directed to children under 13 (or 16 in the EEA). We do not knowingly collect personal data from children. If you believe a child has provided us data, contact us immediately at <a href="mailto:privacy@getsincor.com">privacy@getsincor.com</a>.</p>
-
-        <h2>11. International Data Transfers</h2>
-        <p>We are based in the United States. If you access our services from outside the US, your data may be transferred to and processed in the US. We ensure appropriate safeguards are in place for international transfers, including Standard Contractual Clauses where required by GDPR.</p>
+        <h2>11. International Transfers</h2>
+        <p>We are based in the United States, and your information is processed here. If you use SINCOR from another country, your data will be transferred to and processed in the US.</p>
 
         <h2>12. Changes to This Policy</h2>
-        <p>We may update this Privacy Policy from time to time. We will notify you of material changes by email or by posting a prominent notice on our website. Continued use of our services after the effective date constitutes acceptance of the updated policy.</p>
+        <p>We may update this policy. Updates are posted on this page with a new effective date, and material changes will be announced on the site or by email. Continuing to use SINCOR after an update takes effect means you accept it.</p>
 
-        <h2>13. Contact Us</h2>
-        <p>For privacy-related inquiries, requests, or complaints:</p>
+        <h2>13. Contact</h2>
         <ul>
-            <li><strong>Email:</strong> <a href="mailto:privacy@getsincor.com">privacy@getsincor.com</a></li>
+            <li><strong>Email:</strong> <a href="mailto:court@getsincor.com">court@getsincor.com</a></li>
+            <li><strong>Mail:</strong> SINCOR Business Solutions LLC, 715 Park Pl, Clinton, IA 52732</li>
             <li><strong>Website:</strong> <a href="https://getsincor.com">getsincor.com</a></li>
         </ul>
 
         <div class="mt-12 pt-8 border-t border-gray-200">
-            <p class="text-xs text-gray-400">© 2026 SINCOR. All rights reserved. This policy is governed by the laws of the United States.</p>
+            <p class="text-xs text-gray-400">© 2026 SINCOR Business Solutions LLC. All rights reserved. This policy is effective as of November 29, 2026.</p>
         </div>
     </div>
 </body>

@@ -38,14 +38,21 @@ class TestGenesisGate:
 
 class TestTerms:
     def test_token_access_not_investment_line(self):
+        # Re-pinned 2026-11-30 for the founder-ordered Terms rewrite
+        # (effective November 29, 2026): AXM is the sole settlement
+        # token (SINC is deprecated) and the no-investment substance
+        # is unchanged — utility token, no promise of profit, no
+        # expectation of returns, not an offer of securities.
         terms = prose("templates/terms.html")
-        assert "SINC and AXM are utility tokens" in terms
-        assert "Neither token is an investment, a security" in terms
+        assert "AXM is a utility token" in terms
+        assert "no promise of profit" in terms
+        assert "no expectation of returns" in terms
         assert "no representation about any token's market price" in terms
+        assert "an offer to sell securities" in terms
 
     def test_section2_describes_marketplace(self):
         terms = prose("templates/terms.html")
-        assert "execution layer for the autonomous machine economy" in terms
+        assert "marketplace and settlement layer for the agent economy" in terms
         assert "sealed-bid auctions" in terms
         assert "AI-powered business automation software delivered as a subscription service" not in terms
         assert "lead generation tools, content creation capabilities" not in terms
@@ -60,15 +67,20 @@ class TestTerms:
         assert "a trial never converts to a charge automatically" in terms
 
     def test_fee_disclosure_no_burn(self):
+        # Re-pinned 2026-11-30: the fee is stated as 500 basis points
+        # (5%) per the founder's verified facts; the old "converted to
+        # USDC/WETH before deposit" claim is not part of the rewrite —
+        # the fee is booked to the treasury on settlement.
         terms = prose("templates/terms.html")
-        assert "5% platform fee" in terms
-        assert "converted to USDC/WETH before deposit" in terms
+        assert "500 basis points (5%)" in terms
+        assert "platform fee" in terms
         assert "No portion of the fee is burned" in terms
 
     def test_genesis_terms(self):
         terms = prose("templates/terms.html")
         assert "The genesis pass, any future airdrop, and the genesis SBT are free" in terms
         assert "non-transferable access credentials, carry no monetary value" in terms
+        assert "no promise of future value" in terms
 
     def test_sanctions_section(self):
         terms = prose("templates/terms.html")
@@ -82,9 +94,21 @@ class TestTerms:
         assert "via the original payment method" not in terms
 
     def test_dates_and_encoding(self):
+        # Re-pinned 2026-11-30 for the founder-ordered rewrite.
         raw = read("templates/terms.html")
-        assert "Last Updated:</strong> October 28, 2026" in raw
+        assert "Effective Date:</strong> November 29, 2026" in raw
+        assert "Sincor, Inc." not in raw
+        assert "State of Delaware" not in raw
         assert "Γ" not in raw and "┬" not in raw
+
+    def test_entity_and_governing_law(self):
+        # Founder's verified facts for the 2026-11-30 rewrite: Iowa
+        # LLC, Clinton IA address, Iowa governing law, single contact.
+        terms = prose("templates/terms.html")
+        assert "SINCOR Business Solutions LLC" in terms
+        assert "715 Park Pl, Clinton, IA 52732" in terms
+        assert "laws of the State of Iowa" in terms
+        assert "court@getsincor.com" in terms
 
 
 class TestEarnRefer:
@@ -126,9 +150,16 @@ class TestPrivacy:
         assert "We do not collect billing addresses or card numbers for wallet checkout" in priv
 
     def test_dates_and_encoding(self):
+        # Re-pinned 2026-11-30 for the founder-ordered rewrite.
         raw = read("templates/privacy.html")
-        assert "Last Updated:</strong> October 28, 2026" in raw
+        assert "Effective Date:</strong> November 29, 2026" in raw
+        assert "Sincor, Inc." not in raw
         assert "Γ" not in raw and "┬" not in raw
+
+    def test_no_sale_and_public_chain_disclosed(self):
+        priv = prose("templates/privacy.html")
+        assert "We do not sell your personal information" in priv
+        assert "public by design" in priv
 
 
 class TestUnlimited:

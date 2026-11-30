@@ -1,11 +1,18 @@
-"""Terms §6 regression tests (compliance HIGH-2, founder decision 2026-11-07).
+"""Terms refund regression tests (compliance HIGH-2, founder decision 2026-11-07).
 
-The 30-day money-back guarantee in §6.1 was STRUCK per the founder's
-2026-11-07 decision (site-liabilities directive 2026-11-03: money-back
-guarantees are removed outright). These tests pin that removal and the
-renumbering of the remaining Refund Policy subsections, while keeping
-the legitimate refund mechanics (failed-delivery refund, how-to-request,
-on-chain refund mechanics) intact.
+The 30-day money-back guarantee was STRUCK per the founder's 2026-11-07
+decision (site-liabilities directive 2026-11-03: money-back guarantees
+are removed outright). These tests pin that removal permanently.
+
+The refund section itself was rewritten on 2026-11-30 under the
+founder's Terms & Privacy rewrite brief (effective November 29, 2026):
+the old §6 structure (Renewals / One-Time Reports / How to Request a
+Refund, "Subscription payments are non-refundable.") is superseded by
+the brief's storefront policy — undelivered products refundable on a
+request within 14 days, delivered digital products refundable at
+SINCOR's reasonable discretion. The legitimate refund mechanics
+(how-to-request, processing window, on-chain refund mechanics) are
+kept and pinned below.
 """
 from __future__ import annotations
 
@@ -20,12 +27,11 @@ def read(rel):
         return fh.read()
 
 
-def section6_subsections(terms):
-    """Return the ordered list of (number, title) for <h3> headings in §6."""
-    start = terms.index("<h2>6. Refund Policy</h2>")
-    end = terms.index("<h2>7.", start)
-    section = terms[start:end]
-    return re.findall(r"<h3>6\.(\d+)\s+(.*?)</h3>", section)
+def refund_section(terms):
+    """Return the §8 Refunds section of the rewritten Terms."""
+    start = terms.index("<h2>8. Refunds</h2>")
+    end = terms.index("<h2>9.", start)
+    return terms[start:end]
 
 
 class TestNoMoneyBackGuarantee:
@@ -44,26 +50,28 @@ class TestNoMoneyBackGuarantee:
         assert "After the initial 30-day period" not in terms
 
 
-class TestSection6Renumbering:
-    def test_subsections_present_and_sequential(self):
-        terms = read("templates/terms.html")
-        subs = section6_subsections(terms)
-        assert [num for num, _title in subs] == ["1", "2", "3"]
-        assert [title for _num, title in subs] == [
-            "Renewals",
-            "One-Time Reports",
-            "How to Request a Refund",
-        ]
+class TestStorefrontRefundPolicy:
+    """The 2026-11-30 rewrite's refund policy (founder's brief)."""
 
-    def test_renewals_states_non_refundable_plainly(self):
-        terms = read("templates/terms.html")
-        assert "Subscription payments are non-refundable." in terms
-        assert "work in good faith to resolve any service issues" in terms
+    def test_undelivered_products_refundable_within_14_days(self):
+        section = refund_section(read("templates/terms.html"))
+        assert "Undelivered products" in section
+        assert "within 14 days of purchase" in section
+        assert "court@getsincor.com" in section
+
+    def test_delivered_products_discretionary(self):
+        section = refund_section(read("templates/terms.html"))
+        assert "Delivered digital products are refundable at SINCOR's reasonable discretion." in section
+
+    def test_no_blanket_guarantee_language(self):
+        # The discretionary policy must not harden into a guarantee:
+        # no unconditional refund promise for delivered products.
+        section = refund_section(read("templates/terms.html"))
+        assert "entitled to a full refund" not in section
 
     def test_legitimate_refund_mechanics_kept(self):
         terms = read("templates/terms.html")
-        # Failed-delivery refund for one-time reports stays.
-        assert "If we fail to deliver within the stated timeframe, you are entitled to a full refund upon request." in terms
-        # How-to-request + on-chain refund mechanics stay.
+        # How-to-request + processing window stay.
         assert "We process eligible refunds within 5" in terms
+        # On-chain refund mechanics stay.
         assert "On-chain payments are refunded on-chain to the wallet that paid" in terms
