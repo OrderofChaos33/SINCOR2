@@ -1,11 +1,14 @@
 """Genesis-cohort attribution on the x402/USDC rail (rail rework of z2r2-w7).
 
 Acceptance:
-* a rail settle carrying a buyer_email matching a claimed genesis member is
+* a rail settle from a wallet registered to a claimed genesis member is
   tagged at log time (rail_events.genesis_member=1, genesis_allocation set);
 * a non-member settle is untagged;
-* a wallet-registered member who pays with no email is tagged via the wallet
-  (wallet is the secondary key; email is primary);
+* Base44 fix #9: attribution keys on the payer wallet ONLY — a
+  buyer-supplied email matching a member never tags a settle from an
+  unregistered wallet, and never overrides the wallet's own attribution
+  (the settle body is buyer-controlled; the wallet is what the settler
+  proves control of via the EIP-191 challenge bind);
 * the attribution columns are added migration-safely to a legacy rail_events
   table that lacks them (existing rows preserved, untagged by default);
 * attribution never alters the recorded amount;
@@ -234,7 +237,9 @@ def _settle(client, cid, **kw):
 
 def test_member_email_settle_is_tagged_at_log_time(rail_app, rail_env,
                                                    mock_comms):
-    allocation = _claim_member()["allocation"]
+    # Base44 fix #9: the member is tagged via their registered payer
+    # wallet; the buyer_email in the body is delivery data, not the key.
+    allocation = _claim_member(wallet=PAYER)["allocation"]
     client = rail_app.test_client()
     cid = _checkout(client, buyer_email=GENESIS_EMAIL,
                     buyer_name="Genesis Buyer")
@@ -270,7 +275,7 @@ def test_non_member_settle_is_untagged(rail_app, rail_env, mock_comms):
 
 
 # ---------------------------------------------------------------------------
-# 2. wallet is the secondary key: no email, registered wallet -> tagged
+# 2. wallet is the only key: no email, registered wallet -> tagged
 # ---------------------------------------------------------------------------
 
 def test_wallet_registered_member_with_no_email_tagged_via_wallet(
@@ -293,10 +298,16 @@ def test_wallet_registered_member_with_no_email_tagged_via_wallet(
     assert event["amount_usdc"] == 297.0
 
 
-def test_email_takes_precedence_over_wallet_lookup(rail_app, rail_env,
-                                                   mock_comms):
-    """Email is the primary key: when the buyer_email matches a member, the
-    wallet is not consulted (no cross-attribution from a shared wallet)."""
+def test_wallet_takes_precedence_over_buyer_email(rail_app, rail_env,
+                                                  mock_comms):
+    """Base44 fix #9: the payer wallet is the ONLY attribution key.
+
+    A settle from PAYER (registered to wallet.member) that names
+    email.member's email in the body is attributed to wallet.member —
+    the body email cannot steer attribution. And a settle from an
+    unregistered wallet naming a member's email is untagged (the
+    pre-fix behavior let any settler claim any member's attribution).
+    """
     # W-136 STALE update: confirmed claims (was: instant-bind claim()).
     email_member = _confirmed_claim(
         "email.member@getsincor.com", "supersecret-pass-1",
@@ -313,7 +324,18 @@ def test_email_takes_precedence_over_wallet_lookup(rail_app, rail_env,
 
     event = rr._get_rail_event(f"rail-{cid}")
     assert event["genesis_member"] == 1
-    assert event["genesis_allocation"] == email_member
+    assert event["genesis_allocation"] == wallet_member
+
+    # Attack case: stranger wallet + a member's email in the body.
+    cid2 = _checkout(client, payer_wallet=STRANGER,
+                     buyer_email="email.member@getsincor.com")
+    res2 = _settle(client, cid2, tx_hash=WRONG_TX_HASH,
+                   payer_wallet=STRANGER,
+                   buyer_email="email.member@getsincor.com")
+    assert res2.get_json()["ok"] is True
+    event2 = rr._get_rail_event(f"rail-{cid2}")
+    assert event2["genesis_member"] == 0
+    assert event2["genesis_allocation"] in ("", None)
 
 
 def test_wallet_lookup_is_case_insensitive_and_miss_is_untagged():
@@ -423,7 +445,7 @@ def test_attribution_never_alters_recorded_amount(rail_app, rail_env,
 
 def test_ops_rail_revenue_endpoint_exposes_genesis_attribution(
         rail_app, rail_env, mock_comms):
-    allocation = _claim_member()["allocation"]
+    allocation = _claim_member(wallet=PAYER)["allocation"]
     client = rail_app.test_client()
     cid = _checkout(client, buyer_email=GENESIS_EMAIL)
     assert _settle(client, cid,

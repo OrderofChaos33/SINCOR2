@@ -5,10 +5,15 @@ mocked facilitator, no network anywhere.
 Plain helper functions/constants live in x402pkg_helpers.py and are
 imported by the test modules directly; only fixtures live here.
 """
+import os
 import sys
 from pathlib import Path
 
 import pytest
+
+# Base44 fix #10: the package test harness explicitly opts into the
+# structural reference facilitator (production code must not).
+os.environ.setdefault("SINCOR_X402_LOCAL_FACILITATOR_DEV", "1")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 

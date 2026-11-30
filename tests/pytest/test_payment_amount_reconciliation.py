@@ -87,6 +87,8 @@ def test_bound_verifier_dev_bypass_returns_none(monkeypatch):
 
 def test_bound_verifier_bad_hash_and_simulated_in_prod(monkeypatch):
     monkeypatch.setenv("FLASK_ENV", "production")
+    # Base44 fix #1 migration: production path = no simulated opt-in.
+    monkeypatch.delenv("PAYMENT_VERIFY_SIMULATED", raising=False)
     assert BoundVerifier.verified_amount_wei("not-a-hash") is None
     assert BoundVerifier.verified_amount_wei("0xSIMULATED-123") is None
     assert ai.PaymentVerifier.verified_amount_wei("not-a-hash") is None
@@ -98,6 +100,8 @@ def _receipt(logs, status="0x1"):
 
 def test_bound_verifier_reads_amount_from_receipt(monkeypatch):
     monkeypatch.setenv("FLASK_ENV", "production")
+    # Base44 fix #1 migration: production path = no simulated opt-in.
+    monkeypatch.delenv("PAYMENT_VERIFY_SIMULATED", raising=False)
     logs = [_transfer_log(TREASURY, 4 * 10**17), _transfer_log(TREASURY, 10**17)]
     monkeypatch.setattr(
         BoundVerifier, "_fetch_receipt",
@@ -109,6 +113,8 @@ def test_bound_verifier_reads_amount_from_receipt(monkeypatch):
 
 def test_bound_verifier_failed_receipt_returns_none(monkeypatch):
     monkeypatch.setenv("FLASK_ENV", "production")
+    # Base44 fix #1 migration: production path = no simulated opt-in.
+    monkeypatch.delenv("PAYMENT_VERIFY_SIMULATED", raising=False)
     monkeypatch.setattr(
         BoundVerifier, "_fetch_receipt",
         classmethod(lambda cls, url, tx: _receipt([], status="0x0")),
@@ -118,6 +124,8 @@ def test_bound_verifier_failed_receipt_returns_none(monkeypatch):
 
 def test_bound_verifier_rpc_outage_raises(monkeypatch):
     monkeypatch.setenv("FLASK_ENV", "production")
+    # Base44 fix #1 migration: production path = no simulated opt-in.
+    monkeypatch.delenv("PAYMENT_VERIFY_SIMULATED", raising=False)
     monkeypatch.setenv("BASE_RPC_URL", "https://127.0.0.1:1/")
     monkeypatch.setattr(BoundVerifier, "_PUBLIC_FALLBACKS", ())
     def _boom(cls, url, tx):
@@ -130,6 +138,9 @@ def test_bound_verifier_rpc_outage_raises(monkeypatch):
 
 def test_lightweight_verifier_dev_bypass_returns_none(monkeypatch):
     monkeypatch.setenv("FLASK_ENV", "test")
+    # Base44 fix #1 (A2A extension): the lightweight verifier's bypass is
+    # the explicit simulated-verification opt-in, not FLASK_ENV alone.
+    monkeypatch.setenv("PAYMENT_VERIFY_SIMULATED", "1")
     assert ai.PaymentVerifier.verified_amount_wei("0x" + "aa" * 32) is None
 
 
@@ -221,6 +232,8 @@ def _send(client, monkeypatch, claimed_wei, chain_wei, tx_hash="0x" + "a1" * 32,
     """
     from types import SimpleNamespace
     monkeypatch.setenv("FLASK_ENV", "production")
+    # Base44 fix #1 migration: production path = no simulated opt-in.
+    monkeypatch.delenv("PAYMENT_VERIFY_SIMULATED", raising=False)
     monkeypatch.setattr(
         ai, "record_platform_fee_inflow",
         lambda **kwargs: SimpleNamespace(),

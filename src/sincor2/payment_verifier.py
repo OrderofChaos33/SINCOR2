@@ -25,6 +25,58 @@ TREASURY_WALLET = resolve_address("TREASURY_ADDRESS", TREASURY)
 BASE_RPC_TIMEOUT = int(os.getenv("BASE_RPC_TIMEOUT", "10"))
 _DEV_ENVS = {"development", "dev", "test", "testing", "local"}
 
+
+def _flask_env() -> str:
+    return os.getenv("FLASK_ENV", "production").lower()
+
+
+def _is_production_env() -> bool:
+    return _flask_env() not in _DEV_ENVS
+
+
+def simulated_verification_enabled() -> bool:
+    """Positive opt-in for simulated payment verification (Base44 fix #1).
+
+    Simulated verification is available ONLY when ``PAYMENT_VERIFY_SIMULATED=1``
+    is explicitly set in the environment. A dev/test ``FLASK_ENV`` alone no
+    longer bypasses on-chain verification — previously any leftover
+    ``FLASK_ENV=development`` silently accepted every tx_hash as paid.
+    """
+    return os.getenv("PAYMENT_VERIFY_SIMULATED", "").strip() == "1"
+
+
+def assert_payment_verifier_config() -> None:
+    """Boot-time assertion: simulated verification must never be armed in
+    production. Raises RuntimeError so the process refuses to start."""
+    if simulated_verification_enabled() and _is_production_env():
+        raise RuntimeError(
+            "PAYMENT_VERIFY_SIMULATED=1 is set while FLASK_ENV resolves to "
+            "production — simulated payment verification in production would "
+            "accept unverified payments. Refusing to start."
+        )
+
+
+def _simulated_mode() -> bool:
+    """True when simulated verification may be used for this call.
+
+    Raises RuntimeError if the simulated opt-in is set in production
+    (defense in depth behind the boot-time assertion, in case the
+    environment changed after import).
+    """
+    if not simulated_verification_enabled():
+        return False
+    if _is_production_env():
+        raise RuntimeError(
+            "PAYMENT_VERIFY_SIMULATED=1 is set while FLASK_ENV resolves to "
+            "production — refusing to simulate payment verification."
+        )
+    return True
+
+
+# Boot-time check: importing this module with simulated verification armed
+# in production is a fatal misconfiguration.
+assert_payment_verifier_config()
+
 # Payment verification — multi-RPC, retry, SQLite cache, web3 pooling
 # ---------------------------------------------------------------------------
 
@@ -248,8 +300,12 @@ class PaymentVerifier:
         Returns True if the tx has >=1 confirmation and transferred at least
         `expected_amount_wei` AXM to `expected_to`.
 
-        Falls back to True in non-production environments so development/testing
-        does not require live RPC calls.
+        Simulated verification (skip the on-chain check, return True) happens
+        ONLY when the operator explicitly opts in with the environment
+        variable ``PAYMENT_VERIFY_SIMULATED=1`` (Base44 fix #1). A dev/test
+        FLASK_ENV by itself no longer bypasses verification, and the opt-in
+        is refused outright in production (see
+        :func:`assert_payment_verifier_config`).
 
         Simulated tx hashes ("0xSIMULATED...") are rejected fail-closed
         unless the caller explicitly passes ``allow_simulated=True``. There
@@ -260,9 +316,10 @@ class PaymentVerifier:
         Raises PaymentRpcError if every provider fails with a transient error
         (so the caller can retry verification instead of burning the payment).
         """
-        env = os.getenv("FLASK_ENV", "production").lower()
-        if env in _DEV_ENVS:
-            logger.warning("PaymentVerifier: skipping on-chain check (non-prod env)")
+        if _simulated_mode():
+            logger.warning(
+                "PaymentVerifier: SIMULATED verification "
+                "(PAYMENT_VERIFY_SIMULATED=1) — skipping on-chain check")
             return True
 
         if not tx_hash or not str(tx_hash).startswith("0x"):
@@ -398,7 +455,8 @@ class PaymentVerifier:
         Returns ``{"tx_hash", "block_number", "status", "verified_transfer",
         "verification": "onchain"}`` when the receipt is successful and
         carries a qualifying AXM Transfer log; a ``"dev_bypass"``-labeled
-        record in non-production envs (honestly marked, never mistaken for
+        record when simulated verification was explicitly opted into via
+        ``PAYMENT_VERIFY_SIMULATED=1`` (honestly marked, never mistaken for
         on-chain verification); a ``"simulated_test"``-labeled record
         (``verified_transfer`` False, never ``"onchain"``) when the caller
         explicitly passes ``allow_simulated=True`` for a simulated hash
@@ -406,9 +464,10 @@ class PaymentVerifier:
         Raises :class:`PaymentRpcError` when every provider fails
         transiently (caller should treat that as "unavailable", fail closed).
         """
-        env = os.getenv("FLASK_ENV", "production").lower()
-        if env in _DEV_ENVS:
-            logger.warning("PaymentVerifier: skipping on-chain check (non-prod env)")
+        if _simulated_mode():
+            logger.warning(
+                "PaymentVerifier: SIMULATED verification "
+                "(PAYMENT_VERIFY_SIMULATED=1) — skipping on-chain check")
             return {"tx_hash": tx_hash, "block_number": None, "status": 1,
                     "verified_transfer": False, "verification": "dev_bypass"}
 
@@ -547,12 +606,13 @@ class PaymentVerifier:
         read from the confirmed receipt's Transfer logs.
 
         Returns None when the amount cannot be determined without chain
-        access: non-production env (dev/test bypass), simulated tx, malformed
-        hash, or a failed receipt. Raises PaymentRpcError when every provider
-        fails transiently (caller must fail closed, not fall back to a claim).
+        access: simulated verification opted in via
+        ``PAYMENT_VERIFY_SIMULATED=1`` (no receipt exists to read), simulated
+        tx, malformed hash, or a failed receipt. Raises PaymentRpcError when
+        every provider fails transiently (caller must fail closed, not fall
+        back to a claim).
         """
-        env = os.getenv("FLASK_ENV", "production").lower()
-        if env in _DEV_ENVS:
+        if _simulated_mode():
             return None
 
         if not tx_hash or not str(tx_hash).startswith("0x"):

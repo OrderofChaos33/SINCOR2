@@ -3,6 +3,12 @@ import os
 # Set test env before any sincor2 modules import (app.py calls create_app at import time).
 os.environ.setdefault("FLASK_ENV", "test")
 os.environ.setdefault("ENVIRONMENT", "test")
+# Base44 fix #1: payment verification no longer bypasses on FLASK_ENV alone;
+# the test harness opts into simulated verification explicitly.
+os.environ.setdefault("PAYMENT_VERIFY_SIMULATED", "1")
+# Base44 fix #10: the sincor-x402 LocalFacilitator is reference-only and
+# refuses construction without an explicit dev opt-in; the harness opts in.
+os.environ.setdefault("SINCOR_X402_LOCAL_FACILITATOR_DEV", "1")
 os.environ.setdefault("SINCOR_TASK_QUEUE", "eager")
 os.environ.setdefault("SECRET_KEY", "test-secret-key-with-32-char-minimum-ok")
 os.environ.setdefault("JWT_SECRET_KEY", "test-jwt-secret-key-32-char-minimum-ok")
@@ -42,6 +48,10 @@ def env_defaults(monkeypatch):
     monkeypatch.setenv("ADMIN_PASSWORD", "admin-password-32-char-minimum-ok")
     monkeypatch.setenv("STRIPE_SECRET_KEY", _STRIPE_TEST_KEY)
     monkeypatch.setenv("AGENT_HEARTBEAT_TOKEN", "test-heartbeat-token")
+    # Base44 fix #1: explicit simulated-verification opt-in for the harness.
+    monkeypatch.setenv("PAYMENT_VERIFY_SIMULATED", "1")
+    # Base44 fix #10: explicit reference-facilitator opt-in for the harness.
+    monkeypatch.setenv("SINCOR_X402_LOCAL_FACILITATOR_DEV", "1")
 
 
 def hb_headers() -> dict:
