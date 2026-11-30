@@ -254,6 +254,10 @@ def _send(client, monkeypatch, claimed_wei, chain_wei, tx_hash=None,
     monkeypatch.setenv("FLASK_ENV", "production")
     # Base44 fix #1 migration: production path = no simulated opt-in.
     monkeypatch.delenv("PAYMENT_VERIFY_SIMULATED", raising=False)
+    monkeypatch.setattr(
+        ai, "record_platform_fee_inflow",
+        lambda **kwargs: SimpleNamespace(),
+    )
     # Payment binding (audit fix 1a): each send gets an isolated binding
     # store and a unique tx hash — consumption is single-use now, so a
     # hash shared across tests would (correctly) 409 the later sends.
@@ -264,10 +268,6 @@ def _send(client, monkeypatch, claimed_wei, chain_wei, tx_hash=None,
     if tx_hash is None:
         tx_hash = "0x" + uuid.uuid4().hex + uuid.uuid4().hex
     auth_params, sender = _auth_account(caller_id, skill_id)
-    monkeypatch.setattr(
-        ai, "record_platform_fee_inflow",
-        lambda **kwargs: SimpleNamespace(),
-    )
     monkeypatch.setattr(
         ai.PaymentVerifier, "is_verified",
         classmethod(lambda cls, tx, amt, expected_to=ai.TREASURY_WALLET: True),

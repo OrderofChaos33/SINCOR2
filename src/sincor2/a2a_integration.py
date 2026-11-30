@@ -5561,6 +5561,9 @@ def _handle_send_inner(body: Dict[str, Any]) -> Dict[str, Any]:
     # payment gate, no fee record (see maybe_record_a2a_platform_fee's
     # free_call skip, driven by task.metadata["free_call"] below).
     daily_ration_call = False
+    # Audit fix 1a state: the payment bound by the gate below (declared
+    # here so every path through the gate can read it).
+    bound_payment: Optional[Dict[str, Any]] = None
     if not free_call:
         daily_identity = quota_identity or verified_wallet or owner_wallet
         if daily_identity and _is_registered_agent_wallet(daily_identity):
@@ -5584,7 +5587,6 @@ def _handle_send_inner(body: Dict[str, Any]) -> Dict[str, Any]:
     # --- Payment gate (skip for free calls, axiom-payment skill, and when
     # simulated verification is explicitly opted in — Base44 fix #1) -----
     skip_payment = _simulated_verification_mode() or free_call
-    bound_payment: Optional[Dict[str, Any]] = None
 
     if not skip_payment and skill_id != "axiom-payment":
         skill_price = _price_engine.get_price(skill_id)
@@ -6099,6 +6101,9 @@ def _handle_stream(body: Dict[str, Any]) -> Generator[str, None, None]:
             },
         ))
         return
+    # Audit fix 1a state: the payment bound by the gate below (declared
+    # here so every path through the gate can read it).
+    stream_bound_payment: Optional[Dict[str, Any]] = None
     if not input_text:
         if gate.payload is not None:
             input_text = (
@@ -6112,7 +6117,6 @@ def _handle_stream(body: Dict[str, Any]) -> Generator[str, None, None]:
     # opted in via PAYMENT_VERIFY_SIMULATED=1 (Base44 fix #1) — a dev/test
     # FLASK_ENV alone no longer skips payment.
     skip_payment = _simulated_verification_mode()
-    stream_bound_payment: Optional[Dict[str, Any]] = None
     if not skip_payment and skill_id != "axiom-payment":
         if not tx_hash:
             yield _sse_event(_err(
