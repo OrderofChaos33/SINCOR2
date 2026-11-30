@@ -44,7 +44,10 @@ def test_epoch_manifest_and_attestation_pipeline():
     assert proof.epoch_id.startswith("E_")
     assert validator.validate(proof)
 
-    pipeline = EpochStateCommitmentPipeline(engine)
+    # W-225 fixed semantics: no shipped default key — an explicit
+    # non-default secret is required (the pipeline fails closed without one).
+    pipeline = EpochStateCommitmentPipeline(
+        engine, signing_key="unit-test-epoch-secret")
     env = pipeline.build_envelope({"task": "settle", "amount": 1})
     assert env.epoch_id == proof.epoch_id
     assert env.node_signature.startswith("0x")

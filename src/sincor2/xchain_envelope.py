@@ -655,31 +655,54 @@ class EnvelopeValidator:
     def mark_consumed(self, envelope: XChainEnvelope) -> None:
         key = (envelope.signer.lower(), envelope.nonce)
         with self._lock:
-            self._refresh_ledger()
+            if self._ledger is not None:
+                self._mark_consumed_durable(envelope, key)
+                return
+            # In-memory only: the in-process lock makes check+record atomic.
             if key in self._consumed_nonces or envelope.envelope_id in self._consumed_envelope_ids:
                 raise NonceReuseError(
                     f"nonce {envelope.nonce} already consumed for {envelope.signer}"
                 )
             self._consumed_nonces.add(key)
             self._consumed_envelope_ids.add(envelope.envelope_id)
-            if self._ledger is not None:
-                try:
-                    with self._ledger.locked():
-                        # Merge anything another process recorded while we
-                        # held no file lock, then persist the union.
-                        nonces, ids = self._ledger.load()
-                        self._consumed_nonces |= nonces
-                        self._consumed_envelope_ids |= ids
-                        self._ledger.record(
-                            self._consumed_nonces, self._consumed_envelope_ids
-                        )
-                except Exception:
-                    # The nonce is NOT durable: roll back the in-memory
-                    # mark so this call fails closed and the envelope is
-                    # never treated as consumed/validated.
-                    self._consumed_nonces.discard(key)
-                    self._consumed_envelope_ids.discard(envelope.envelope_id)
-                    raise
+
+    def _mark_consumed_durable(
+        self, envelope: XChainEnvelope, key: Tuple[str, int]
+    ) -> None:
+        """Consume a nonce against the durable ledger (W-226).
+
+        The flock is held across load -> RE-CHECK -> record as one atomic
+        section.  The pre-fix code checked freshness against a snapshot
+        loaded under a flock that was released before the record, and
+        never re-checked the state merged inside the record lock — so two
+        processes validating the same envelope concurrently could both
+        observe the nonce as free and both succeed (cross-process replay).
+        Now the authoritative freshness check happens against state loaded
+        inside the same flock hold that persists the record, so exactly
+        one process can win a given (signer, nonce).
+        """
+        assert self._ledger is not None
+        with self._ledger.locked():
+            nonces, ids = self._ledger.load()
+            self._consumed_nonces |= nonces
+            self._consumed_envelope_ids |= ids
+            if key in self._consumed_nonces or envelope.envelope_id in self._consumed_envelope_ids:
+                raise NonceReuseError(
+                    f"nonce {envelope.nonce} already consumed for {envelope.signer}"
+                )
+            self._consumed_nonces.add(key)
+            self._consumed_envelope_ids.add(envelope.envelope_id)
+            try:
+                self._ledger.record(
+                    self._consumed_nonces, self._consumed_envelope_ids
+                )
+            except Exception:
+                # The nonce is NOT durable: roll back the in-memory
+                # mark so this call fails closed and the envelope is
+                # never treated as consumed/validated.
+                self._consumed_nonces.discard(key)
+                self._consumed_envelope_ids.discard(envelope.envelope_id)
+                raise
 
     # -- validation -----------------------------------------------------
     def validate(
