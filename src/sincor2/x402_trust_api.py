@@ -33,6 +33,16 @@ Charge-only-when-ready contract (the InovTrust rule, enforced here):
   so one authorization can never buy two answers in this process.
   (On-chain, the EIP-3009 nonce itself is single-use, so a cross-
   process replay fails at the facilitator's settle regardless.)
+- The reference is RESERVED before the answer is computed (dev-watch
+  hedge 547): response-gating alone would still let 20 concurrent
+  copies of one authorization execute the handler 20 times — one
+  settlement, twenty handler runs, and any metered upstream behind
+  the handler would be drained 20-for-1. The atomic reservation
+  (check-and-claim in one lock) makes copies 2..N fail with 409
+  BEFORE the handler runs. A reservation is released — never
+  consumed — whenever the call is not charged (400/404/503 answer,
+  failed verification, failed settlement), so an authorization is
+  only ever burned by an answer actually served.
 
 Relationship to the existing x402 surfaces: this module is ADDITIVE.
 The billing blueprint's bound-challenge/token flow (``/api/x402/*``
@@ -425,17 +435,53 @@ class _ConsumedPayments:
     exactly one answer; across processes the EIP-3009 nonce is the
     on-chain backstop (a second settle of the same authorization
     reverts at the token contract).
+
+    Two sets: ``_refs`` (consumed — settled and served) and
+    ``_reserved`` (claimed by an in-flight request, hedge 547). The
+    reservation is taken atomically BEFORE the handler computes the
+    answer, so concurrent copies of one authorization cannot all
+    execute the handler behind a single settlement. ``lock`` is an
+    RLock so the serve path can hold it across verify -> settle ->
+    consume while the registry methods re-acquire it.
     """
 
     def __init__(self) -> None:
         self._refs: set = set()
-        self.lock = threading.Lock()
+        self._reserved: set = set()
+        self.lock = threading.RLock()
 
     def __contains__(self, ref: str) -> bool:
         return ref in self._refs
 
     def add(self, ref: str) -> None:
         self._refs.add(ref)
+
+    def try_reserve(self, ref: str) -> bool:
+        """Atomically claim ``ref`` for an in-flight request.
+
+        False when the reference is already consumed or reserved —
+        the caller must refuse (409) without running the handler.
+        """
+        with self.lock:
+            if ref in self._refs or ref in self._reserved:
+                return False
+            self._reserved.add(ref)
+            return True
+
+    def consume(self, ref: str) -> None:
+        """Move a reservation to consumed (settlement succeeded)."""
+        with self.lock:
+            self._reserved.discard(ref)
+            self._refs.add(ref)
+
+    def release(self, ref: str) -> None:
+        """Drop a reservation without consuming (call not charged).
+
+        No-op for a consumed reference, so it is safe to call from a
+        finally block on every non-success exit.
+        """
+        with self.lock:
+            self._reserved.discard(ref)
 
 
 # --- Serve path ---------------------------------------------------------------
@@ -478,72 +524,89 @@ def attach_x402_trust_api(app: Any, *,
         answer): a non-None answer means the answer is READY and the
         call may be charged for; otherwise (status, body) is the
         uncharged outcome (400/404/503) and the facilitator is never
-        touched — even when a payment header is present."""
-        requirement = requirements[resource_id]
-        status, body, answer = prepare()
-        if answer is None:
-            return jsonify(body), status
+        touched — even when a payment header is present.
 
+        Hedge 547 ordering: when a payment header is present, its
+        reference is RESERVED (atomic check-and-claim) before
+        ``prepare`` runs, so concurrent copies of one authorization
+        are refused 409 before the handler executes — not merely
+        denied the response afterwards. The reservation is released
+        on every uncharged exit; only a served answer consumes it.
+        """
+        requirement = requirements[resource_id]
         raw = (request.headers.get("X-PAYMENT")
                or request.headers.get("PAYMENT-SIGNATURE") or "")
-        if not raw:
-            return _challenge(requirement)
-        try:
-            payload = _decode_payment_header(raw)
-        except Exception:
-            return jsonify({
-                "ok": False, "error": "malformed_payment_header"}), 400
-        if not _claimed_matches(payload, requirement):
-            return jsonify({
-                "ok": False,
-                "error": "accepts_mismatch",
-                "accepts": [requirement],
-            }), 402
-        inner = payload.get("payload") or {}
-        try:
-            ref = payment_ref_fn(
-                inner.get("authorization") or {},
-                inner.get("signature") or "")
-        except Exception:
-            return jsonify({
-                "ok": False, "error": "malformed_authorization"}), 400
-
-        with consumed.lock:
-            if ref in consumed:
+        payload: Optional[Dict[str, Any]] = None
+        ref: Optional[str] = None
+        if raw:
+            try:
+                payload = _decode_payment_header(raw)
+            except Exception:
+                return jsonify({
+                    "ok": False, "error": "malformed_payment_header"}), 400
+            if not _claimed_matches(payload, requirement):
+                return jsonify({
+                    "ok": False,
+                    "error": "accepts_mismatch",
+                    "accepts": [requirement],
+                }), 402
+            inner = payload.get("payload") or {}
+            try:
+                ref = payment_ref_fn(
+                    inner.get("authorization") or {},
+                    inner.get("signature") or "")
+            except Exception:
+                return jsonify({
+                    "ok": False, "error": "malformed_authorization"}), 400
+            if not consumed.try_reserve(ref):
                 return jsonify({
                     "ok": False,
                     "error": "payment_already_consumed",
                     "detail": "this authorization already bought an "
                               "answer; sign a fresh authorization",
                 }), 409
-            verify = facilitator.verify(payload, requirement)
-            if not verify.is_valid:
-                return jsonify({
-                    "ok": False,
-                    "error": "payment_verification_failed",
-                    "detail": verify.invalid_reason,
-                    "accepts": [requirement],
-                }), 402
-            settle = facilitator.settle(payload, requirement)
-            if not settle.success:
-                return jsonify({
-                    "ok": False,
-                    "error": "settlement_failed",
-                    "detail": settle.error_reason,
-                }), 502
-            consumed.add(ref)
+        try:
+            status, body, answer = prepare()
+            if answer is None:
+                return jsonify(body), status
+            if ref is None or payload is None:
+                return _challenge(requirement)
 
-        payer = settle.payer or verify.payer
-        receipt = {
-            "success": True,
-            "transaction": settle.transaction,
-            "network": NETWORK,
-            "payer": payer,
-        }
-        response = jsonify({**answer, "settlement": receipt})
-        response.headers["X-PAYMENT-RESPONSE"] = base64.b64encode(
-            json.dumps(receipt).encode("utf-8")).decode("ascii")
-        return response
+            with consumed.lock:
+                verify = facilitator.verify(payload, requirement)
+                if not verify.is_valid:
+                    return jsonify({
+                        "ok": False,
+                        "error": "payment_verification_failed",
+                        "detail": verify.invalid_reason,
+                        "accepts": [requirement],
+                    }), 402
+                settle = facilitator.settle(payload, requirement)
+                if not settle.success:
+                    return jsonify({
+                        "ok": False,
+                        "error": "settlement_failed",
+                        "detail": settle.error_reason,
+                    }), 502
+                consumed.consume(ref)
+
+            payer = settle.payer or verify.payer
+            receipt = {
+                "success": True,
+                "transaction": settle.transaction,
+                "network": NETWORK,
+                "payer": payer,
+            }
+            response = jsonify({**answer, "settlement": receipt})
+            response.headers["X-PAYMENT-RESPONSE"] = base64.b64encode(
+                json.dumps(receipt).encode("utf-8")).decode("ascii")
+            return response
+        finally:
+            if ref is not None:
+                # No-op once the reference is consumed; frees the
+                # claim on every uncharged exit (no answer, failed
+                # verification, failed settlement, handler error).
+                consumed.release(ref)
 
     @app.get("/api/x402")
     def x402_discovery():  # type: ignore[no-redef]

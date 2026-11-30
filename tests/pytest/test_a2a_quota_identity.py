@@ -330,6 +330,8 @@ def test_signed_quote_reports_remaining(client):
 def test_quota_exhaustion_returns_payment_required(client, monkeypatch):
     """Exhaustion follows the existing payment-required convention (-32000)."""
     monkeypatch.setenv("FLASK_ENV", "production")
+    # Base44 fix #1 (A2A extension): production path = no simulated opt-in.
+    monkeypatch.delenv("PAYMENT_VERIFY_SIMULATED", raising=False)
     acct = _wallet()
     skill = _skill()
     for i in range(skill.free_quota):
@@ -357,6 +359,8 @@ def test_unsigned_send_in_production_requires_payment(client, monkeypatch):
     unsigned caller cannot reach task creation.
     """
     monkeypatch.setenv("FLASK_ENV", "production")
+    # Base44 fix #1 (A2A extension): production path = no simulated opt-in.
+    monkeypatch.delenv("PAYMENT_VERIFY_SIMULATED", raising=False)
     resp = client.post("/api/a2a", json=_send_body("no sig", "anon-prod"))
     body = resp.get_json()
     if _STRICT_CREATE_AUTH:
@@ -369,6 +373,8 @@ def test_unsigned_send_in_production_requires_payment(client, monkeypatch):
 def test_legacy_tasks_send_enforces_quota(client, monkeypatch):
     """The legacy REST endpoint shares _handle_send, so it enforces too."""
     monkeypatch.setenv("FLASK_ENV", "production")
+    # Base44 fix #1 (A2A extension): production path = no simulated opt-in.
+    monkeypatch.delenv("PAYMENT_VERIFY_SIMULATED", raising=False)
     acct = _wallet()
     text = "legacy signed"
     ok = client.post("/api/a2a/tasks/send", json=_send_body(

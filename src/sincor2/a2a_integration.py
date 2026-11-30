@@ -93,6 +93,11 @@ from sincor2.free_ration import (
     hook_payload,
     truncate_sample,
 )
+# Base44 fix #1 (extended to the A2A surface): the canonical positive
+# opt-in for simulated payment verification. Importing payment_verifier
+# also runs its boot-time assert_payment_verifier_config(), so importing
+# this module refuses to start when the opt-in is armed in production.
+from sincor2.payment_verifier import simulated_verification_enabled
 
 logger = logging.getLogger("sincor.a2a")
 
@@ -159,7 +164,11 @@ FREE_QUOTA_SKILLS = frozenset({
 # High-reputation threshold: callers with >= this many settled calls get priority
 REPUTATION_HIGH_THRESHOLD = int(os.getenv("A2A_REPUTATION_HIGH_THRESHOLD", "10"))
 
-# Non-production environments where on-chain / payment checks are skipped
+# Non-production environments. NOTE (Base44 fix #1): payment verification
+# is NOT skipped on this basis anymore — simulated verification requires
+# the explicit PAYMENT_VERIFY_SIMULATED=1 opt-in (see
+# _simulated_verification_mode below). _DEV_ENVS now only classifies the
+# environment for the production check and the task-store warning.
 _DEV_ENVS: frozenset = frozenset({"development", "dev", "test", "testing", "local"})
 
 # Strict tx-hash shape: 0x + 64 hex chars. Simulated tx ids ("0xSIMULATED…")
@@ -3375,6 +3384,30 @@ def _update_task(task: A2ATask, **kwargs: Any) -> A2ATask:
 # Payment verification (lightweight; replace with web3.py in production)
 # ---------------------------------------------------------------------------
 
+def _simulated_verification_mode() -> bool:
+    """True when simulated payment verification may be used on the A2A surface.
+
+    Mirrors ``sincor2.payment_verifier._simulated_mode`` (Base44 fix #1,
+    extended to this module's duplicate ``PaymentVerifier`` and payment
+    gates): simulated verification is available ONLY when the operator
+    explicitly opts in with ``PAYMENT_VERIFY_SIMULATED=1`` — see
+    :func:`sincor2.payment_verifier.simulated_verification_enabled`, the
+    canonical definition. A dev/test ``FLASK_ENV`` alone no longer
+    bypasses verification. Raises RuntimeError when the opt-in is armed
+    in production (defense in depth behind payment_verifier's import-time
+    boot assertion, in case the environment changed after import).
+    """
+    if not simulated_verification_enabled():
+        return False
+    env = os.getenv("FLASK_ENV", "production").lower()
+    if env not in _DEV_ENVS:
+        raise RuntimeError(
+            "PAYMENT_VERIFY_SIMULATED=1 is set while FLASK_ENV resolves to "
+            "production — refusing to simulate payment verification."
+        )
+    return True
+
+
 class PaymentVerifier:
     """
     Verifies that an AXM payment tx has been confirmed on Base.
@@ -3406,12 +3439,16 @@ class PaymentVerifier:
         Returns True if the tx has ≥1 confirmation and transferred at least
         `expected_amount_wei` AXM to `expected_to`.
 
-        Falls back to True in non-production environments so development/testing
-        doesn't require live RPC calls.
+        Simulated verification (skip the on-chain check, return True)
+        happens ONLY when the operator explicitly opts in with the
+        environment variable ``PAYMENT_VERIFY_SIMULATED=1`` (Base44 fix
+        #1). A dev/test FLASK_ENV by itself no longer bypasses
+        verification, and the opt-in is refused outright in production.
         """
-        env = os.getenv("FLASK_ENV", "production").lower()
-        if env in _DEV_ENVS:
-            logger.warning("PaymentVerifier: skipping on-chain check (non-prod env)")
+        if _simulated_verification_mode():
+            logger.warning(
+                "PaymentVerifier: SIMULATED verification "
+                "(PAYMENT_VERIFY_SIMULATED=1) — skipping on-chain check")
             return True
 
         # Cache key binds the FULL expectation (hash + amount + recipient):
@@ -3493,12 +3530,13 @@ class PaymentVerifier:
         read from the confirmed receipt's Transfer logs.
 
         Returns None when the amount cannot be determined without chain
-        access (non-production env, simulated tx, malformed hash, or a failed
-        receipt). Raises PaymentRpcError on transient RPC failure — callers
-        must fail closed, not fall back to a caller-supplied claim.
+        access (simulated verification opted in via
+        ``PAYMENT_VERIFY_SIMULATED=1`` — no receipt exists to read —
+        simulated tx, malformed hash, or a failed receipt). Raises
+        PaymentRpcError on transient RPC failure — callers must fail
+        closed, not fall back to a caller-supplied claim.
         """
-        env = os.getenv("FLASK_ENV", "production").lower()
-        if env in _DEV_ENVS:
+        if _simulated_verification_mode():
             return None
 
         if (not tx_hash or not str(tx_hash).startswith("0x")
@@ -3546,14 +3584,16 @@ class PaymentVerifier:
         Fetches the receipt via RPC (``BASE_RPC_URL``) and returns
         ``{"tx_hash", "block_number", "status", "verified_transfer"}`` when
         the receipt is successful and carries a qualifying AXM Transfer log.
-        In dev/test envs the on-chain check is bypassed and a
-        ``dev_bypass``-labeled record is returned so proofs built on it are
-        honestly marked — never mistaken for on-chain verification.
+        When simulated verification is explicitly opted into via
+        ``PAYMENT_VERIFY_SIMULATED=1`` (Base44 fix #1) the on-chain check
+        is bypassed and a ``dev_bypass``-labeled record is returned so
+        proofs built on it are honestly marked — never mistaken for
+        on-chain verification.
         """
-        env = os.getenv("FLASK_ENV", "production").lower()
-        if env in _DEV_ENVS:
-            logger.warning("PaymentVerifier: skipping on-chain check "
-                           "(non-prod env)")
+        if _simulated_verification_mode():
+            logger.warning(
+                "PaymentVerifier: SIMULATED verification "
+                "(PAYMENT_VERIFY_SIMULATED=1) — skipping on-chain check")
             return {"tx_hash": tx_hash, "block_number": None, "status": 1,
                     "verified_transfer": False, "verification": "dev_bypass"}
         rpc_url = os.getenv("BASE_RPC_URL")
@@ -3682,11 +3722,13 @@ class PaymentVerifier:
         "total_wei", "sender_totals", "verified_transfer",
         "verification"}`` for a successful receipt; ``None`` when the tx
         is malformed, simulated, unmined, or failed on-chain; a
-        ``dev_bypass``-labeled record in non-production envs. Raises
-        PaymentRpcError on transient RPC failure.
+        ``dev_bypass``-labeled record when simulated verification is
+        explicitly opted in via ``PAYMENT_VERIFY_SIMULATED=1`` (Base44
+        fix #1 — a dev/test ``FLASK_ENV`` alone no longer bypasses
+        binding-grade verification, same rule as ``verified_tx_data``).
+        Raises PaymentRpcError on transient RPC failure.
         """
-        env = os.getenv("FLASK_ENV", "production").lower()
-        if env in _DEV_ENVS:
+        if _simulated_verification_mode():
             return {"tx_hash": tx_hash, "block_number": None,
                     "confirmations": None, "total_wei": 0,
                     "sender_totals": {}, "verified_transfer": False,
@@ -4239,7 +4281,8 @@ class A2ARouter:
                 (integrity checksum over the statement fields);
               - ``payment_verification``: ``"onchain"`` with receipt status
                 and block number, fetched server-side via ``BASE_RPC_URL``
-                (never from caller claims); in non-production envs the
+                (never from caller claims); when simulated verification is
+                explicitly opted into (``PAYMENT_VERIFY_SIMULATED=1``) the
                 on-chain check is bypassed and the proof is honestly labeled
                 ``"dev_bypass"``;
               - ``adjudicator_ruling``: when the task was adjudicated
@@ -5538,9 +5581,9 @@ def _handle_send_inner(body: Dict[str, Any]) -> Dict[str, Any]:
             if daily_ration_call:
                 free_call = True
 
-    # --- Payment gate (skip for free calls, axiom-payment skill, and dev) --
-    env = os.getenv("FLASK_ENV", "production").lower()
-    skip_payment = env in _DEV_ENVS or free_call
+    # --- Payment gate (skip for free calls, axiom-payment skill, and when
+    # simulated verification is explicitly opted in — Base44 fix #1) -----
+    skip_payment = _simulated_verification_mode() or free_call
     bound_payment: Optional[Dict[str, Any]] = None
 
     if not skip_payment and skill_id != "axiom-payment":
@@ -6065,8 +6108,10 @@ def _handle_stream(body: Dict[str, Any]) -> Generator[str, None, None]:
             yield _sse_event(_err("No input text in message.parts", -32602, rpc_id))
             return
 
-    env = os.getenv("FLASK_ENV", "production").lower()
-    skip_payment = env in _DEV_ENVS
+    # Payment gate: skipped only when simulated verification is explicitly
+    # opted in via PAYMENT_VERIFY_SIMULATED=1 (Base44 fix #1) — a dev/test
+    # FLASK_ENV alone no longer skips payment.
+    skip_payment = _simulated_verification_mode()
     stream_bound_payment: Optional[Dict[str, Any]] = None
     if not skip_payment and skill_id != "axiom-payment":
         if not tx_hash:

@@ -255,6 +255,9 @@ def test_bound_verifier_details_confirmation_depth(monkeypatch):
     from sincor2.payment_verifier import PaymentVerifier as Bound
 
     monkeypatch.setenv("FLASK_ENV", "production")
+    # Base44 fix #1 migration: production path = no simulated opt-in
+    # (conftest arms PAYMENT_VERIFY_SIMULATED=1 for the harness).
+    monkeypatch.delenv("PAYMENT_VERIFY_SIMULATED", raising=False)
     topic = Bound._TRANSFER_TOPIC
 
     def pad(a):
@@ -287,6 +290,9 @@ def test_bound_verifier_details_confirmation_depth(monkeypatch):
 def test_paid_send_with_quote_consumes_once(client, monkeypatch,
                                             binding_db):
     monkeypatch.setenv("FLASK_ENV", "production")
+    # Base44 fix #1 migration: production path = no simulated opt-in
+    # (conftest arms PAYMENT_VERIFY_SIMULATED=1 for the harness).
+    monkeypatch.delenv("PAYMENT_VERIFY_SIMULATED", raising=False)
     acct = Account.create()
     skill_id = "compliance-sbom"
     price = ai._price_engine.get_price(skill_id)
@@ -315,6 +321,9 @@ def test_paid_send_with_quote_consumes_once(client, monkeypatch,
 def test_replay_same_skill_returns_existing_task(client, monkeypatch,
                                                  binding_db):
     monkeypatch.setenv("FLASK_ENV", "production")
+    # Base44 fix #1 migration: production path = no simulated opt-in
+    # (conftest arms PAYMENT_VERIFY_SIMULATED=1 for the harness).
+    monkeypatch.delenv("PAYMENT_VERIFY_SIMULATED", raising=False)
     acct = Account.create()
     skill_id = "compliance-sbom"
     price = ai._price_engine.get_price(skill_id)
@@ -332,6 +341,9 @@ def test_replay_same_skill_returns_existing_task(client, monkeypatch,
 
 def test_replay_different_caller_409(client, monkeypatch, binding_db):
     monkeypatch.setenv("FLASK_ENV", "production")
+    # Base44 fix #1 migration: production path = no simulated opt-in
+    # (conftest arms PAYMENT_VERIFY_SIMULATED=1 for the harness).
+    monkeypatch.delenv("PAYMENT_VERIFY_SIMULATED", raising=False)
     acct_a, acct_b = Account.create(), Account.create()
     skill_id = "compliance-sbom"
     price = ai._price_engine.get_price(skill_id)
@@ -349,6 +361,9 @@ def test_replay_different_caller_409(client, monkeypatch, binding_db):
 
 def test_replay_higher_priced_skill_409(client, monkeypatch, binding_db):
     monkeypatch.setenv("FLASK_ENV", "production")
+    # Base44 fix #1 migration: production path = no simulated opt-in
+    # (conftest arms PAYMENT_VERIFY_SIMULATED=1 for the harness).
+    monkeypatch.delenv("PAYMENT_VERIFY_SIMULATED", raising=False)
     acct = Account.create()
     cheap_skill, dear_skill = "content-blog", "compliance-sbom"
     cheap_price = ai._price_engine.get_price(cheap_skill)
@@ -370,6 +385,9 @@ def test_replay_higher_priced_skill_409(client, monkeypatch, binding_db):
 
 def test_sender_mismatch_rejected(client, monkeypatch, binding_db):
     monkeypatch.setenv("FLASK_ENV", "production")
+    # Base44 fix #1 migration: production path = no simulated opt-in
+    # (conftest arms PAYMENT_VERIFY_SIMULATED=1 for the harness).
+    monkeypatch.delenv("PAYMENT_VERIFY_SIMULATED", raising=False)
     acct, stranger = Account.create(), Account.create()
     skill_id = "compliance-sbom"
     price = ai._price_engine.get_price(skill_id)
@@ -383,6 +401,9 @@ def test_sender_mismatch_rejected(client, monkeypatch, binding_db):
 
 def test_confirmation_depth_rejected(client, monkeypatch, binding_db):
     monkeypatch.setenv("FLASK_ENV", "production")
+    # Base44 fix #1 migration: production path = no simulated opt-in
+    # (conftest arms PAYMENT_VERIFY_SIMULATED=1 for the harness).
+    monkeypatch.delenv("PAYMENT_VERIFY_SIMULATED", raising=False)
     acct = Account.create()
     skill_id = "compliance-sbom"
     price = ai._price_engine.get_price(skill_id)
@@ -397,6 +418,9 @@ def test_confirmation_depth_rejected(client, monkeypatch, binding_db):
 
 def test_unverified_tx_rejected(client, monkeypatch, binding_db):
     monkeypatch.setenv("FLASK_ENV", "production")
+    # Base44 fix #1 migration: production path = no simulated opt-in
+    # (conftest arms PAYMENT_VERIFY_SIMULATED=1 for the harness).
+    monkeypatch.delenv("PAYMENT_VERIFY_SIMULATED", raising=False)
     acct = Account.create()
     skill_id = "compliance-sbom"
     tx = _tx()
@@ -442,6 +466,9 @@ def _send_keyed(client, acct, skill_id, tx_hash, key, **kw):
 def test_idempotency_key_replay_returns_cached_result(
         client, monkeypatch, binding_db, idem_store):
     monkeypatch.setenv("FLASK_ENV", "production")
+    # Base44 fix #1 migration: production path = no simulated opt-in
+    # (conftest arms PAYMENT_VERIFY_SIMULATED=1 for the harness).
+    monkeypatch.delenv("PAYMENT_VERIFY_SIMULATED", raising=False)
     acct = Account.create()
     skill_id = "compliance-sbom"
     price = ai._price_engine.get_price(skill_id)
@@ -467,6 +494,9 @@ def test_idempotency_key_inflight_and_conflict(
     from sincor2.a2a_idempotency import request_fingerprint
 
     monkeypatch.setenv("FLASK_ENV", "production")
+    # Base44 fix #1 migration: production path = no simulated opt-in
+    # (conftest arms PAYMENT_VERIFY_SIMULATED=1 for the harness).
+    monkeypatch.delenv("PAYMENT_VERIFY_SIMULATED", raising=False)
     acct = Account.create()
     skill_id = "compliance-sbom"
     tx = _tx()
@@ -499,6 +529,9 @@ def test_enqueue_failure_moves_payment_to_credit_due(
         raise task_queue.QueueEnqueueError("broker down", retry_after=5)
 
     monkeypatch.setenv("FLASK_ENV", "production")
+    # Base44 fix #1 migration: production path = no simulated opt-in
+    # (conftest arms PAYMENT_VERIFY_SIMULATED=1 for the harness).
+    monkeypatch.delenv("PAYMENT_VERIFY_SIMULATED", raising=False)
     monkeypatch.setattr(task_queue, "enqueue", _boom)
     acct = Account.create()
     skill_id = "compliance-sbom"
@@ -524,6 +557,9 @@ def test_enqueue_failure_moves_payment_to_credit_due(
 def test_finalize_failure_moves_payment_to_credit_due(
         binding_db, monkeypatch):
     monkeypatch.setenv("FLASK_ENV", "production")
+    # Base44 fix #1 migration: production path = no simulated opt-in
+    # (conftest arms PAYMENT_VERIFY_SIMULATED=1 for the harness).
+    monkeypatch.delenv("PAYMENT_VERIFY_SIMULATED", raising=False)
     acct = Account.create()
     skill_id = "compliance-sbom"
     price = ai._price_engine.get_price(skill_id)

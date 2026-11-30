@@ -207,3 +207,48 @@ class TestW75RetryJournal:
         assert signer.calls == 1
         header = json.loads(buyer.paid_header(3))
         assert header["payload"]["authorization"]["nonce"] == "0x" + "cc" * 32
+
+    def test_journal_match_ignores_address_case(self):
+        # Hunt 77 / hedge 540: _same_logical_payment compared pay_to by
+        # exact string, so a retry whose challenge spells the SAME
+        # recipient in a different case (checksummed vs lowercase)
+        # missed the journal and minted a fresh nonce — a second
+        # spendable authorization for one logical payment. Address
+        # fields must compare case-insensitively.
+        signer = _CountingSigner()
+        buyer = _make(signer, script=[
+            _resp(402, _challenge_402(with_nonce=False,
+                                      payTo="0x" + "aA" * 20)),
+            RuntimeError("dropped"),
+        ])
+        with pytest.raises(AmbiguousPayment):
+            buyer.fetch(URL)
+        buyer._script.extend([
+            _resp(402, _challenge_402(with_nonce=False,
+                                      payTo="0x" + "aa" * 20)),
+            _resp(200, {"data": "ok"}),
+        ])
+        buyer.fetch(URL)
+        # Same logical payment despite the case variant: bytes reused.
+        assert signer.calls == 1
+        assert buyer.paid_header(3) == buyer.paid_header(1)
+
+    def test_journal_match_still_rejects_different_recipient(self):
+        # The case-insensitive comparison must not over-match: a
+        # genuinely different recipient is a NEW payment, signed fresh.
+        signer = _CountingSigner()
+        buyer = _make(signer, script=[
+            _resp(402, _challenge_402(with_nonce=False,
+                                      payTo="0x" + "aA" * 20)),
+            RuntimeError("dropped"),
+        ])
+        with pytest.raises(AmbiguousPayment):
+            buyer.fetch(URL)
+        buyer._script.extend([
+            _resp(402, _challenge_402(with_nonce=False,
+                                      payTo="0x" + "bB" * 20)),
+            _resp(200, {"data": "ok"}),
+        ])
+        buyer.fetch(URL)
+        assert signer.calls == 2
+        assert buyer.paid_header(3) != buyer.paid_header(1)

@@ -49,8 +49,8 @@ aiohttp==3.14.3
 # CLOB V2 cutover (2026-04-28): the V1 py-clob-client cannot sign valid
 # production orders; py-clob-client-v2 is the official successor SDK.
 py-clob-client-v2==1.2.1
-web3>=6.0.0
-eth-account>=0.10.0
+web3==8.0.0
+eth-account==0.14.0
 # Keccak backend for eth-hash (money path: marketplace/contract_net/keccak.py).
 # eth-account does NOT pull in a backend; without this the money path
 # ImportErrors on fresh installs.

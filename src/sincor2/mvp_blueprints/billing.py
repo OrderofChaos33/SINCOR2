@@ -2499,129 +2499,218 @@ def cancel_subscription():
 @limiter.limit("500 per minute")
 def paypal_webhook():
     """
-    PayPal IPN / Webhook handler.
-    Handles: payment completed, subscription cancelled, refund, dispute opened.
-    PayPal sends form-encoded IPN or JSON webhook events depending on integration type.
+    PayPal IPN handler (form-encoded only).
+    Handles: payment completed, subscription events, refunds.
+    JSON webhook posts are rejected: that dispatch was deleted (Base44
+    fix #2) because it performed no signature verification.
     Verification: IPN verification via PayPal IPN verification endpoint.
     """
     if not fiat_payments_enabled():
         return jsonify({'error': 'Legacy PayPal disabled. Use SINC/AXM at /buy.'}), 410
     content_type = request.content_type or ''
 
-    # Determine if this is a JSON webhook (newer API) or IPN (form-encoded)
+    # Base44 fix #2: the JSON webhook dispatch was DELETED. It switched
+    # on event_type and invoked the payment/refund handlers with NO
+    # signature verification, so a forged PAYMENT.SALE.COMPLETED post
+    # could mint orders and a forged refund could alter them. Only the
+    # form-encoded IPN path remains; it verifies every message with
+    # PayPal (cmd=_notify-validate) before any handling.
     if 'application/json' in content_type:
-        event_data = request.get_json(silent=True) or {}
-        event_type = event_data.get('event_type', '')
-        resource = event_data.get('resource', {})
-        logger.info(f"[PAYPAL-WH] JSON event received: {event_type}")
+        logger.warning("[PAYPAL-WH] Rejected unverified JSON webhook post")
+        return jsonify({'error': 'JSON webhook events are not accepted. Use verified IPN.'}), 400
 
-        if event_type == 'PAYMENT.SALE.COMPLETED':
-            _handle_paypal_payment_completed(resource)
-        elif event_type in ('BILLING.SUBSCRIPTION.CANCELLED', 'BILLING.SUBSCRIPTION.EXPIRED'):
-            _handle_paypal_subscription_cancelled(resource)
-        elif event_type == 'PAYMENT.SALE.REFUNDED':
-            _handle_paypal_refund(resource)
-        elif event_type == 'CUSTOMER.DISPUTE.CREATED':
-            _handle_paypal_dispute(resource)
-        elif event_type == 'CUSTOMER.DISPUTE.RESOLVED':
-            logger.info(f"[PAYPAL-WH] Dispute resolved: {resource.get('dispute_id', 'unknown')}")
-        else:
-            logger.info(f"[PAYPAL-WH] Unhandled event type: {event_type}")
+    # Legacy IPN handling (form-encoded)
+    ipn_data = request.form.to_dict()
+    txn_type = ipn_data.get('txn_type', '')
+    payment_status = ipn_data.get('payment_status', '')
+    logger.info(f"[PAYPAL-IPN] txn_type={txn_type} | payment_status={payment_status}")
 
-        return jsonify({'success': True}), 200
-
-    else:
-        # Legacy IPN handling (form-encoded)
-        ipn_data = request.form.to_dict()
-        txn_type = ipn_data.get('txn_type', '')
-        payment_status = ipn_data.get('payment_status', '')
-        logger.info(f"[PAYPAL-IPN] txn_type={txn_type} | payment_status={payment_status}")
-
-        # Verify IPN with PayPal
-        try:
-            import urllib.request as _ur
-            import urllib.parse as _up
-            verify_payload = b'cmd=_notify-validate&' + _up.urlencode(ipn_data).encode('utf-8')
-            paypal_sandbox = os.environ.get('PAYPAL_SANDBOX', 'false').lower() == 'true'
-            paypal_env = os.environ.get('PAYPAL_ENV', 'live')
-            if paypal_sandbox or paypal_env == 'sandbox':
-                ipn_url = 'https://ipnpb.sandbox.paypal.com/cgi-bin/webscr'
-            else:
-                ipn_url = 'https://ipnpb.paypal.com/cgi-bin/webscr'
-
-            req = _ur.Request(ipn_url, data=verify_payload,
-                              headers={'Content-Type': 'application/x-www-form-urlencoded',
-                                       'User-Agent': 'sincor-ipn/1.0'})
-            with _ur.urlopen(req, timeout=10) as resp:  # nosec B310 — hardcoded PayPal IPN URL
-                ipn_response = resp.read().decode('utf-8')
-
-            if ipn_response.strip() != 'VERIFIED':
-                logger.warning(f"[PAYPAL-IPN] Verification FAILED. Response: {ipn_response[:50]}")
-                return make_response('INVALID', 200)
-
-        except Exception as verify_err:
-            logger.error(f"[PAYPAL-IPN] Could not verify IPN: {verify_err}")
-            return make_response('ERROR', 200)
-
-        # Process verified IPN
-        if payment_status == 'Completed':
-            _handle_paypal_ipn_payment(ipn_data)
-        elif txn_type in ('subscr_cancel', 'subscr_eot', 'subscr_failed'):
-            _handle_paypal_ipn_subscription_event(ipn_data)
-        elif payment_status == 'Refunded':
-            logger.info(f"[PAYPAL-IPN] Refund for payer {ipn_data.get('payer_email', 'unknown')}")
-
-        return make_response('OK', 200)
-
-
-def _handle_paypal_payment_completed(resource: dict):
-    """Handle PayPal PAYMENT.SALE.COMPLETED webhook event."""
-    sale_id = resource.get('id', '')
-    amount = float(resource.get('amount', {}).get('total', 0))
-    currency = resource.get('amount', {}).get('currency', 'USD')
-    payer_email = resource.get('payer', {}).get('payer_info', {}).get('email', '')
-    logger.info(f"[PAYPAL-WH] Payment completed: ${amount} {currency} | payer={payer_email} | id={sale_id}")
-
-    if payer_email and amount > 0:
-        order_id = f"PP-{datetime.utcnow().strftime('%Y%m%d%H%M%S')}-{sale_id[:8]}"
-        db = get_db()
-        try:
-            db.execute(
-                '''INSERT OR IGNORE INTO orders
-                   (order_id, paypal_order_id, customer_email, product_name, amount,
-                    currency, payment_status, delivery_status, delivery_url, order_type,
-                    created_at, updated_at, metadata)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
-                (order_id, sale_id, payer_email, 'PayPal Purchase', amount, currency,
-                 'completed', 'processing', f'/my-orders?email={payer_email}', 'paypal',
-                 datetime.utcnow().isoformat(), datetime.utcnow().isoformat(),
-                 json.dumps({'sale_id': sale_id, 'source': 'paypal_webhook'}))
-            )
-            db.commit()
-            logger.info(f"[PAYPAL-WH] Order stored: {order_id}")
-        except Exception as e:
-            logger.error(f"[PAYPAL-WH] DB error: {e}")
-
-
-def _handle_paypal_subscription_cancelled(resource: dict):
-    """Handle PayPal subscription cancellation / expiration."""
-    sub_id = resource.get('id', '')
-    payer_email = resource.get('subscriber', {}).get('email_address', '')
-    logger.info(f"[PAYPAL-WH] Subscription cancelled: {sub_id} | payer={payer_email}")
-
-    db = get_db()
+    # Verify IPN with PayPal
     try:
-        db.execute(
-            "UPDATE orders SET payment_status='cancelled', updated_at=? WHERE paypal_order_id=?",
-            (datetime.utcnow().isoformat(), sub_id)
-        )
+        import urllib.request as _ur
+        import urllib.parse as _up
+        verify_payload = b'cmd=_notify-validate&' + _up.urlencode(ipn_data).encode('utf-8')
+        paypal_sandbox = os.environ.get('PAYPAL_SANDBOX', 'false').lower() == 'true'
+        paypal_env = os.environ.get('PAYPAL_ENV', 'live')
+        if paypal_sandbox or paypal_env == 'sandbox':
+            ipn_url = 'https://ipnpb.sandbox.paypal.com/cgi-bin/webscr'
+        else:
+            ipn_url = 'https://ipnpb.paypal.com/cgi-bin/webscr'
+
+        req = _ur.Request(ipn_url, data=verify_payload,
+                          headers={'Content-Type': 'application/x-www-form-urlencoded',
+                                   'User-Agent': 'sincor-ipn/1.0'})
+        with _ur.urlopen(req, timeout=10) as resp:  # nosec B310 — hardcoded PayPal IPN URL
+            ipn_response = resp.read().decode('utf-8')
+
+        if ipn_response.strip() != 'VERIFIED':
+            logger.warning(f"[PAYPAL-IPN] Verification FAILED. Response: {ipn_response[:50]}")
+            return make_response('INVALID', 200)
+
+    except Exception as verify_err:
+        logger.error(f"[PAYPAL-IPN] Could not verify IPN: {verify_err}")
+        return make_response('ERROR', 200)
+
+    # Process verified IPN
+    if payment_status == 'Completed':
+        _handle_paypal_ipn_payment(ipn_data)
+    elif txn_type in ('subscr_cancel', 'subscr_eot', 'subscr_failed'):
+        _handle_paypal_ipn_subscription_event(ipn_data)
+    elif payment_status == 'Refunded':
+        # Base44 fix #3: a verified IPN refund revokes the entitlement,
+        # same as any other refund path (was previously a bare log line).
+        _handle_paypal_refund({
+            'sale_id': ipn_data.get('txn_id', ''),
+            'amount': {'total': ipn_data.get('mc_gross', '')},
+            'payer_email': ipn_data.get('payer_email', ''),
+        })
+
+    return make_response('OK', 200)
+
+
+# ============================================================================
+# REFUND ENTITLEMENT REVOCATION (Base44 fix #3)
+#
+# The orders table is the entitlement store for billing purchases:
+# delivery_status='delivered' is what grants the buyer access. Before this
+# fix a refund only flipped payment_status — the buyer kept the money AND
+# the delivered product. A refund now revokes delivery in the orders store
+# and runs the sincor2.payment_finality revoker registry.
+# ============================================================================
+
+def _set_orders_delivery_revoked(*, paypal_order_id: str = '',
+                                 order_id: str = '') -> int:
+    """Revoke delivered access for billing orders. Returns rows revoked."""
+    if not paypal_order_id and not order_id:
+        return 0
+    try:
+        db = get_db()
+        close_after = False
+    except RuntimeError:
+        # No Flask app context (e.g. the finality poller): hit the store
+        # directly at the same DB_PATH the app uses.
+        import sqlite3 as _sqlite3
+        db = _sqlite3.connect(DB_PATH)
+        close_after = True
+    try:
+        if paypal_order_id:
+            cur = db.execute(
+                "UPDATE orders SET delivery_status='revoked', updated_at=? "
+                "WHERE paypal_order_id=? AND delivery_status != 'revoked'",
+                (datetime.utcnow().isoformat(), paypal_order_id))
+        else:
+            cur = db.execute(
+                "UPDATE orders SET delivery_status='revoked', updated_at=? "
+                "WHERE order_id=? AND delivery_status != 'revoked'",
+                (datetime.utcnow().isoformat(), order_id))
         db.commit()
+        return cur.rowcount or 0
+    finally:
+        if close_after:
+            db.close()
+
+
+def _orders_entitlement_revoker(record):
+    """payment_finality revoker: revoke billing-order access for a payment.
+
+    Registered below so a disputed/reorged payment whose entitlements
+    reference a billing order revokes that order's delivered access.
+    """
+    entitlements = getattr(record, 'entitlements', None) or {}
+    evidence = getattr(record, 'provider_evidence', None) or {}
+    order_id = str(entitlements.get('order_id') or '')
+    paypal_order_id = str(entitlements.get('paypal_order_id')
+                          or evidence.get('paypal_order_id') or '')
+    revoked = _set_orders_delivery_revoked(
+        paypal_order_id=paypal_order_id, order_id=order_id)
+    return {'revoked_orders': revoked, 'order_id': order_id,
+            'paypal_order_id': paypal_order_id}
+
+
+def _register_orders_entitlement_revoker() -> None:
+    """Register the orders revoker with payment_finality (idempotent)."""
+    try:
+        import sincor2.payment_finality as _pf
+        if _orders_entitlement_revoker not in _pf._revokers:
+            _pf.register_entitlement_revoker(_orders_entitlement_revoker)
+    except Exception as exc:  # hook wiring must never break billing import
+        logger.error('[PAYPAL] entitlement revoker registration failed: %s', exc)
+
+
+_register_orders_entitlement_revoker()
+
+
+def _fetch_order_by_paypal_id(paypal_order_id: str):
+    """Return the orders row for a PayPal id as a dict, or None."""
+    try:
+        db = get_db()
+        row = db.execute(
+            "SELECT order_id, customer_email, currency FROM orders "
+            "WHERE paypal_order_id=? LIMIT 1", (paypal_order_id,)).fetchone()
+    except Exception:
+        return None
+    if row is None:
+        return None
+    try:
+        return dict(row)
+    except (TypeError, ValueError):
+        return {'order_id': row[0], 'customer_email': row[1], 'currency': row[2]}
+
+
+def _revoke_refunded_entitlements(paypal_order_id: str, resource: dict) -> dict:
+    """Revoke access for a refunded PayPal order (Base44 fix #3).
+
+    1) Revoke delivery in the orders store (the billing entitlement store).
+    2) Run the payment_finality revoker registry with a PaymentRecord for
+       the refunded payment, so cross-system entitlements tied to this
+       payment are revoked too. Failures are logged, never raised — the
+       refund itself has already been recorded.
+    """
+    summary = {'revoked_orders': 0, 'revokers': []}
+    if not paypal_order_id:
+        return summary
+    try:
+        summary['revoked_orders'] = _set_orders_delivery_revoked(
+            paypal_order_id=paypal_order_id)
     except Exception as e:
-        logger.warning(f"[PAYPAL-WH] Could not update subscription record: {e}")
+        logger.warning(f"[PAYPAL-WH] Entitlement revocation failed: {e}")
+    try:
+        from sincor2.payment_finality import _revoke_entitlements
+        from sincor2.payment_ledger import PaymentRecord, PaymentState
+        order = _fetch_order_by_paypal_id(paypal_order_id) or {}
+        try:
+            amount_display = float(
+                resource.get('amount', {}).get('total', 0) or 0)
+        except (TypeError, ValueError):
+            amount_display = 0.0
+        record = PaymentRecord(
+            payment_id=f"paypal:{paypal_order_id}",
+            owner=order.get('customer_email', ''),
+            amount_atomic=int(amount_display * 100),
+            amount_display=amount_display,
+            currency=order.get('currency', 'USD'),
+            provider='legacy',
+            provider_evidence={'paypal_order_id': paypal_order_id,
+                               'source': 'paypal_refund'},
+            entitlements={'paypal_order_id': paypal_order_id,
+                          'order_id': order.get('order_id', '')},
+            state=PaymentState.REFUNDED,
+        )
+        summary['revokers'] = _revoke_entitlements(record)
+    except Exception as e:
+        logger.warning(f"[PAYPAL-WH] Revoker registry run failed: {e}")
+    if summary['revoked_orders']:
+        logger.info(
+            f"[PAYPAL-WH] Revoked entitlements for refunded order {paypal_order_id}")
+    return summary
 
 
 def _handle_paypal_refund(resource: dict):
-    """Handle PayPal refund event."""
+    """Handle a PayPal refund (verified IPN refund path).
+
+    Base44 fix #3: the refund also revokes the buyer's entitlement —
+    see _revoke_refunded_entitlements.
+    """
     sale_id = resource.get('sale_id', resource.get('id', ''))
     amount = resource.get('amount', {}).get('total', 'unknown')
     logger.info(f"[PAYPAL-WH] Refund processed: sale_id={sale_id} | amount=${amount}")
@@ -2636,43 +2725,7 @@ def _handle_paypal_refund(resource: dict):
     except Exception as e:
         logger.warning(f"[PAYPAL-WH] Could not update refund record: {e}")
 
-
-def _handle_paypal_dispute(resource: dict):
-    """Handle PayPal CUSTOMER.DISPUTE.CREATED event."""
-    dispute_id = resource.get('dispute_id', 'unknown')
-    disputed_amount = resource.get('disputed_amount', {})
-    reason = resource.get('reason', 'unknown')
-    payer_email = ''
-    for item in resource.get('disputed_transactions', []):
-        buyer = item.get('buyer', {})
-        payer_email = buyer.get('email', '')
-        if payer_email:
-            break
-
-    logger.warning(f"[PAYPAL-DISPUTE] New dispute: {dispute_id} | reason={reason} | payer={payer_email} | amount={disputed_amount}")
-
-    # Notify support immediately
-    email_sender = get_email_sender()
-    if email_sender:
-        try:
-            support_email = os.environ.get('SUPPORT_EMAIL', 'support@getsincor.com')
-            email_sender.send_email(
-                to=support_email,
-                subject=f'[URGENT] PayPal Dispute Filed: {dispute_id}',
-                html_content=f'''
-                    <h2 style="color:red;">PayPal Dispute Filed</h2>
-                    <p><strong>Dispute ID:</strong> {dispute_id}</p>
-                    <p><strong>Reason:</strong> {reason}</p>
-                    <p><strong>Customer:</strong> {payer_email}</p>
-                    <p><strong>Amount:</strong> {disputed_amount}</p>
-                    <p><strong>Time:</strong> {datetime.utcnow().isoformat()} UTC</p>
-                    <p><strong>Action Required:</strong> Respond in PayPal Resolution Center within 10 days.
-                    <a href="https://www.paypal.com/disputes">PayPal Resolution Center</a></p>
-                '''
-            )
-            logger.info(f"[PAYPAL-DISPUTE] Support notified for dispute {dispute_id}")
-        except Exception as mail_err:
-            logger.error(f"[PAYPAL-DISPUTE] Could not notify support: {mail_err}")
+    _revoke_refunded_entitlements(sale_id, resource)
 
 
 def _handle_paypal_ipn_payment(ipn_data: dict):

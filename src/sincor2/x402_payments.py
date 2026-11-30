@@ -173,8 +173,13 @@ def init_x402_db() -> None:
 
 def _conn() -> sqlite3.Connection:
     init_x402_db()
-    c = sqlite3.connect(_db_path())
+    # Base44 fix #5: WAL + busy_timeout, mirroring payment_ledger._connect
+    # (see platform_payments._conn). Lock contention must not surface to a
+    # payer as a failed verification.
+    c = sqlite3.connect(_db_path(), timeout=30.0)
     c.row_factory = sqlite3.Row
+    c.execute("PRAGMA journal_mode=WAL")
+    c.execute("PRAGMA busy_timeout=30000")
     return c
 
 
@@ -186,6 +191,12 @@ logger = logging.getLogger("sincor.x402")
 #: migration have NULL ``token_expires_at`` and are treated as expired
 #: (fail closed).
 ENTITLEMENT_TTL_SECONDS = int(os.getenv("X402_ENTITLEMENT_TTL_SECONDS", "3600"))
+
+#: Base44 fix #5: bounded retries for the atomic fulfill claim when the
+#: store reports transient lock contention (store_busy).
+_FULFILL_MAX_ATTEMPTS = int(os.getenv("X402_FULFILL_MAX_ATTEMPTS", "4"))
+_FULFILL_RETRY_BACKOFF_SECONDS = float(
+    os.getenv("X402_FULFILL_RETRY_BACKOFF_SECONDS", "0.05"))
 
 
 def load_pricing() -> dict[str, Any]:
@@ -1466,99 +1477,12 @@ def _high_value_gate(vr: dict[str, Any], resource_id: str) -> dict[str, Any] | N
     return None
 
 
-def verify_challenge(
-    challenge_id: str,
-    tx_hash: str,
-    *,
-    payer_wallet: str = "",
-    require_bound_challenge: bool = False,
-    replay_signature: str = "",
-    replay_ts_ms: Any = None,
-) -> dict[str, Any]:
-    if not challenge_id or not tx_hash:
-        return {"ok": False, "error": "challenge_id_and_tx_hash_required"}
-
-    # P1-8: normalize before any comparison/storage so case variants of the
-    # same hash collide on the UNIQUE index instead of slipping through.
-    tx_hash = str(tx_hash).strip().lower()
-
-    with _conn() as conn:
-        row = conn.execute(
-            "SELECT * FROM x402_challenges WHERE challenge_id=?", (challenge_id,)
-        ).fetchone()
-        if not row:
-            # W-103: no existence oracle on the replay path. A caller that
-            # supplied replay credentials gets the same generic failure as
-            # any other replay-auth failure, whether or not the challenge
-            # exists.
-            if replay_signature or replay_ts_ms is not None:
-                return dict(REPLAY_AUTH_FAILED)
-            return {"ok": False, "error": "challenge_not_found"}
-        if row["status"] == "fulfilled":
-            # W-103: the victim's live token is re-issued ONLY with a valid
-            # EIP-191 replay signature from the recorded payer wallet.
-            if not _replay_auth_ok(
-                str(row["payer_wallet"] or ""),
-                str(row["challenge_id"]),
-                replay_signature,
-                replay_ts_ms,
-            ):
-                return dict(REPLAY_AUTH_FAILED)
-            return {
-                "ok": True,
-                "status": "already_fulfilled",
-                "access_token": row["access_token"],
-                "resource_id": row["resource_id"],
-            }
-
-        expires = row["expires_at"]
-        if expires and _parse_iso(expires) < datetime.now(timezone.utc):
-            return {"ok": False, "error": "challenge_expired"}
-
-        # W-102: bind the claim to the challenge's recorded payer. The
-        # challenge row records payer_wallet at bind_challenge_payer time
-        # (W-102 round 3: only after an EIP-191 ownership signature by that
-        # wallet — a bare address string is no longer a capability). A
-        # claim naming any other wallet is a front-run attempt: the on-chain
-        # payer check alone cannot stop it, because the attacker truthfully
-        # names the victim's wallet while claiming under their own
-        # challenge_id. A claim with no wallet on a bound challenge is
-        # likewise rejected (anonymous claim of someone else's challenge).
-        #
-        # W-102 round 2: a challenge with no recorded payer is a bearer
-        # instrument — anyone observing a confirmed treasury transfer could
-        # claim the victim's tx_hash under it (first-claim-wins), even while
-        # truthfully naming the victim's wallet. Public verify callers pass
-        # require_bound_challenge=True, so such claims are rejected here,
-        # before any on-chain call. Helper-level callers (existing tests)
-        # keep the previous behavior: blank-recorded challenges are bound
-        # only to the on-chain payer.
-        challenge_payer = (row["payer_wallet"] or "").strip().lower()
-        supplied_payer = (payer_wallet or "").strip().lower()
-        if require_bound_challenge and not challenge_payer:
-            return {"ok": False, "error": "challenge_unbound"}
-        if challenge_payer and supplied_payer != challenge_payer:
-            return {"ok": False, "error": "challenge_payer_mismatch"}
-
-    resource = get_resource(str(row["resource_id"]))
-    vr = verify_treasury_transfer(
-        tx_hash,
-        token=str((resource or {}).get("token", "SINC")),
-        expected_atomic=int(row["amount_atomic"]),
-        treasury=(resource or {}).get("treasury"),
-        payer_wallet=payer_wallet,
-    )
-    if not vr.get("ok"):
-        return vr
-
-    # D2 item 3: high-value rail settlements (rail-pack-* / rail-sub-*)
-    # must clear finality (12 confirmations) + OFAC screening before any
-    # fulfillment. Small per-call skill serves skip this gate entirely.
-    if is_high_value_rail_resource(str(row["resource_id"])):
-        gate_refusal = _high_value_gate(vr, str(row["resource_id"]))
-        if gate_refusal is not None:
-            return gate_refusal
-
+def _attempt_fulfill_claim(challenge_id: str, tx_hash: str,
+                           vr: dict[str, Any], row: Any, *,
+                           replay_signature: Any = None,
+                           replay_ts_ms: Any = None) -> dict[str, Any]:
+    """One attempt at the atomic fulfill claim (extracted for Base44 fix #5
+    so verify_challenge can retry transient store_busy)."""
     access_token = secrets.token_urlsafe(32)
     now = datetime.now(timezone.utc)
     now_iso = now.isoformat()
@@ -1684,6 +1608,114 @@ def verify_challenge(
         "tx_hash": tx_hash,
         "payer_wallet": vr["payer_wallet"],
     }
+
+
+def verify_challenge(
+    challenge_id: str,
+    tx_hash: str,
+    *,
+    payer_wallet: str = "",
+    require_bound_challenge: bool = False,
+    replay_signature: str = "",
+    replay_ts_ms: Any = None,
+) -> dict[str, Any]:
+    if not challenge_id or not tx_hash:
+        return {"ok": False, "error": "challenge_id_and_tx_hash_required"}
+
+    # P1-8: normalize before any comparison/storage so case variants of the
+    # same hash collide on the UNIQUE index instead of slipping through.
+    tx_hash = str(tx_hash).strip().lower()
+
+    with _conn() as conn:
+        row = conn.execute(
+            "SELECT * FROM x402_challenges WHERE challenge_id=?", (challenge_id,)
+        ).fetchone()
+        if not row:
+            # W-103: no existence oracle on the replay path. A caller that
+            # supplied replay credentials gets the same generic failure as
+            # any other replay-auth failure, whether or not the challenge
+            # exists.
+            if replay_signature or replay_ts_ms is not None:
+                return dict(REPLAY_AUTH_FAILED)
+            return {"ok": False, "error": "challenge_not_found"}
+        if row["status"] == "fulfilled":
+            # W-103: the victim's live token is re-issued ONLY with a valid
+            # EIP-191 replay signature from the recorded payer wallet.
+            if not _replay_auth_ok(
+                str(row["payer_wallet"] or ""),
+                str(row["challenge_id"]),
+                replay_signature,
+                replay_ts_ms,
+            ):
+                return dict(REPLAY_AUTH_FAILED)
+            return {
+                "ok": True,
+                "status": "already_fulfilled",
+                "access_token": row["access_token"],
+                "resource_id": row["resource_id"],
+            }
+
+        expires = row["expires_at"]
+        if expires and _parse_iso(expires) < datetime.now(timezone.utc):
+            return {"ok": False, "error": "challenge_expired"}
+
+        # W-102: bind the claim to the challenge's recorded payer. The
+        # challenge row records payer_wallet at bind_challenge_payer time
+        # (W-102 round 3: only after an EIP-191 ownership signature by that
+        # wallet — a bare address string is no longer a capability). A
+        # claim naming any other wallet is a front-run attempt: the on-chain
+        # payer check alone cannot stop it, because the attacker truthfully
+        # names the victim's wallet while claiming under their own
+        # challenge_id. A claim with no wallet on a bound challenge is
+        # likewise rejected (anonymous claim of someone else's challenge).
+        #
+        # W-102 round 2: a challenge with no recorded payer is a bearer
+        # instrument — anyone observing a confirmed treasury transfer could
+        # claim the victim's tx_hash under it (first-claim-wins), even while
+        # truthfully naming the victim's wallet. Public verify callers pass
+        # require_bound_challenge=True, so such claims are rejected here,
+        # before any on-chain call. Helper-level callers (existing tests)
+        # keep the previous behavior: blank-recorded challenges are bound
+        # only to the on-chain payer.
+        challenge_payer = (row["payer_wallet"] or "").strip().lower()
+        supplied_payer = (payer_wallet or "").strip().lower()
+        if require_bound_challenge and not challenge_payer:
+            return {"ok": False, "error": "challenge_unbound"}
+        if challenge_payer and supplied_payer != challenge_payer:
+            return {"ok": False, "error": "challenge_payer_mismatch"}
+
+    resource = get_resource(str(row["resource_id"]))
+    vr = verify_treasury_transfer(
+        tx_hash,
+        token=str((resource or {}).get("token", "SINC")),
+        expected_atomic=int(row["amount_atomic"]),
+        treasury=(resource or {}).get("treasury"),
+        payer_wallet=payer_wallet,
+    )
+    if not vr.get("ok"):
+        return vr
+
+    # D2 item 3: high-value rail settlements (rail-pack-* / rail-sub-*)
+    # must clear finality (12 confirmations) + OFAC screening before any
+    # fulfillment. Small per-call skill serves skip this gate entirely.
+    if is_high_value_rail_resource(str(row["resource_id"])):
+        gate_refusal = _high_value_gate(vr, str(row["resource_id"]))
+        if gate_refusal is not None:
+            return gate_refusal
+
+    # Base44 fix #5: a transient store_busy (SQLite lock contention) must
+    # not be surfaced to a customer who has already paid on-chain. Retry
+    # the atomic claim a bounded number of times before failing.
+    result: dict[str, Any] = {"ok": False, "error": "store_busy"}
+    for _attempt in range(_FULFILL_MAX_ATTEMPTS):
+        result = _attempt_fulfill_claim(
+            challenge_id, tx_hash, vr, row,
+            replay_signature=replay_signature, replay_ts_ms=replay_ts_ms)
+        if result.get("error") != "store_busy":
+            break
+        if _attempt < _FULFILL_MAX_ATTEMPTS - 1:
+            time.sleep(_FULFILL_RETRY_BACKOFF_SECONDS * (_attempt + 1))
+    return result
 
 
 def finalize_challenge_payment(result: dict[str, Any]) -> dict[str, Any]:
