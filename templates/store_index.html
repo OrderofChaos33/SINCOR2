@@ -3,11 +3,11 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SINCOR Store — Playbooks &amp; Templates</title>
-<meta name="description" content="The SINCOR store: the AI Governance Template Suite, the Small-Company Compliance Roadmap, and the 90-Day Growth Forecast Template. Packaged working documents from SINCOR Business Solutions, sold direct.">
+<title>SINCOR Store — The Full Catalog</title>
+<meta name="description" content="The SINCOR store: the full sellable catalog — VENOM security reviews, protocol services, DeFi suite engagements, intelligence and fleet subscriptions, and the packaged playbooks. Sold direct by SINCOR Business Solutions.">
 <link rel="shortcut icon" href="/static/sincor_favicon.png">
-<meta property="og:title" content="SINCOR Store — Playbooks &amp; Templates">
-<meta property="og:description" content="Working governance, compliance, and forecasting documents from SINCOR Business Solutions. Sold direct — no middleman.">
+<meta property="og:title" content="SINCOR Store — The Full Catalog">
+<meta property="og:description" content="Security reviews, protocol services, DeFi engagements, subscriptions, and working documents from SINCOR Business Solutions. Sold direct — no middleman.">
 <meta property="og:image" content="https://getsincor.com/static/sincor_og_1200x630.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -44,7 +44,9 @@
 .store-h1 .gold { background: linear-gradient(120deg, var(--gold-bright), var(--gold) 55%, var(--gold-deep));
   -webkit-background-clip: text; background-clip: text; color: transparent; }
 .store-lede { font-size: var(--fs-lede); color: var(--text-dim); max-width: 720px; margin: 0; }
-.store-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; padding: 44px 0 84px; }
+.store-cat { font-family: var(--font-display); font-size: 27px; font-weight: 700; margin: 54px 0 4px; }
+.store-cat:first-of-type { margin-top: 40px; }
+.store-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; padding: 26px 0 10px; }
 @media (max-width: 900px) { .store-grid { grid-template-columns: 1fr; } }
 .store-card { position: relative; display: flex; flex-direction: column; text-decoration: none;
   background: linear-gradient(180deg, var(--bg-card-2), var(--bg-card)); border: 1px solid var(--line);
@@ -55,16 +57,16 @@
 .store-card:hover { transform: translateY(-5px); border-color: rgba(212,169,78,0.5); box-shadow: var(--shadow); }
 .store-card .fmt { font-family: "JetBrains Mono", monospace; font-size: 11px; letter-spacing: 0.14em;
   text-transform: uppercase; color: var(--text-faint); }
-.store-card h2 { font-family: var(--font-display); font-size: 24px; line-height: 1.25; margin: 12px 0 10px; }
+.store-card h3 { font-family: var(--font-display); font-size: 24px; line-height: 1.25; margin: 12px 0 10px; }
 .store-card p { color: var(--text-dim); font-size: 15px; margin: 0 0 18px; flex: 1; }
-.store-price { font-family: var(--font-display); font-size: 40px; font-weight: 800; color: var(--gold-bright); line-height: 1; }
-.store-price small { font-size: 13px; color: var(--text-faint); font-family: var(--font); font-weight: 500; letter-spacing: .04em; }
+.store-price { font-family: var(--font-display); font-size: 34px; font-weight: 800; color: var(--gold-bright); line-height: 1; }
+.store-price small { display: block; font-size: 12px; color: var(--text-faint); font-family: var(--font); font-weight: 500; letter-spacing: .04em; margin-top: 7px; }
 .store-card .row { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; margin-top: 20px; }
 .store-soon { font-family: "JetBrains Mono", monospace; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase;
   color: var(--gold-bright); border: 1px dashed var(--gold-hairline); padding: 8px 12px; border-radius: 999px; white-space: nowrap; }
 .store-view { font-weight: 600; color: var(--text); white-space: nowrap; }
 .store-view span { color: var(--gold-bright); }
-.store-note { color: var(--text-faint); font-size: 13px; text-align: center; padding: 0 0 70px; margin: -30px 0 0; }
+.store-note { color: var(--text-faint); font-size: 13px; text-align: center; padding: 34px 0 70px; margin: 0; }
 </style>
 </head>
 <body>
@@ -73,25 +75,28 @@
   <div class="store-grid-bg" aria-hidden="true"></div>
   <div class="sp-wrap" style="position:relative">
     <span class="store-eyebrow"><span class="dot"></span>The SINCOR Store</span>
-    <h1 class="store-h1">Working documents,<br><span class="gold">not slide decks.</span></h1>
-    <p class="store-lede">The governance suite, compliance roadmap, and forecasting workbook SINCOR runs on — packaged for your company, sold direct from getsincor.com. No middleman, no cut, no fluff.</p>
+    <h1 class="store-h1">The full catalog.<br><span class="gold">Every product, its own page.</span></h1>
+    <p class="store-lede">Security reviews, protocol services, DeFi suite engagements, intelligence and fleet subscriptions, and the packaged playbooks — sold direct from getsincor.com. No middleman, no cut, no fluff.</p>
   </div>
 </header>
 <main class="sp-wrap">
+  {% for group in groups %}
+  <h2 class="store-cat">{{ group.category }}</h2>
   <div class="store-grid">
-    {% for p in products %}
+    {% for p in group.products %}
     <a class="store-card" href="/store/{{ p.slug }}">
       <span class="fmt">{{ p.format }}</span>
-      <h2>{{ p.name }}</h2>
+      <h3>{{ p.name }}</h3>
       <p>{{ p.tagline }}</p>
       <div class="row">
-        <span class="store-price">${{ p.price_usd }} <small>USD · one-time</small></span>
+        <span class="store-price">{{ p.price_display }}<small>{{ p.price_qualifier }}</small></span>
         {% if p.buy_enabled %}<span class="store-view">View <span>→</span></span>{% else %}<span class="store-soon">Opening soon</span>{% endif %}
       </div>
     </a>
     {% endfor %}
   </div>
-  <p class="store-note">Every product is a digital download, delivered against a secure single-product download link after checkout.</p>
+  {% endfor %}
+  <p class="store-note">Digital products are delivered against a secure single-product download link after checkout. Engagements are scoped in writing before work starts; the six engagements over $100,000 run contract-first on invoice / ACH, never through a payment link.</p>
 </main>
 {% include "_pro_footer.html" %}
 </body>
