@@ -74,6 +74,7 @@ from sincor2.dispute_evidence import (
     evidence_to_dict,
     validate_dispute_evidence,
     verify_content_binding_sig,
+    verify_deliverable_content,
 )
 # Grandfathered plaintext scoring for non-sealed tasks (pre-shim clients).
 # Canonical money path is marketplace.contract_net — see
@@ -381,6 +382,78 @@ def stake_deposit_message(agent_id: str, amount_wei: int,
         str(wallet).strip().lower(),
         str(int(expires_at_ms)),
     ])
+
+
+def _verify_stake_deposit_claim(tx_hash: str, *, wallet: str,
+                                  amount_wei: int, agent_id: str
+                                  ) -> Dict[str, Any]:
+    """Audit fix 3c: verify a stake deposit's claimed on-chain backing.
+
+    A deposit that presents a tx_hash CLAIMS the stake is backed by an
+    on-chain AXM transfer. Verify before credit: the transfer must run
+    from the agent's registered wallet to the stake destination (the
+    treasury), cover the claimed amount, sit at >= 1 confirmation, and
+    the hash is consumed in the shared registry under the stake
+    purpose (``a2a_stake``) so it can never back two credits.
+
+    Returns {"verified": bool, "error": None} on success, or
+    {"verified": False, "error": msg, "code": ..., "status": int}.
+    In dev/test environments the verifier's dev-bypass record is
+    honored (repo convention) but stamped honestly: the credit
+    proceeds with ``verified=False`` and the registry still consumes
+    the hash.
+    """
+    from sincor2 import platform_payments
+    from sincor2.onchain.constants import TREASURY
+    from sincor2.payment_verifier import PaymentVerifier as _PV
+
+    claim_ref = f"stake:{agent_id}:{amount_wei}"
+    try:
+        details = _PV.verified_transfer_details(
+            tx_hash, expected_to=TREASURY)
+    except Exception as err:  # noqa: BLE001 - RPC failure = unverifiable
+        return {"verified": False, "status": 400,
+                "code": "stake_deposit_unverifiable",
+                "error": f"stake deposit tx could not be verified: {err}"}
+    verified = False
+    if details is None:
+        return {"verified": False, "status": 400,
+                "code": "stake_deposit_unverifiable",
+                "error": "stake deposit tx not verified on-chain "
+                         "(not found, failed, or no AXM transfer to "
+                         "the stake destination)"}
+    if details.get("verification") == "dev_bypass":
+        verified = False  # bypassed, NOT verified — stamped as such
+    else:
+        sender_total = int(
+            (details.get("sender_totals") or {}).get(
+                str(wallet).lower()) or 0)
+        if sender_total < amount_wei:
+            return {"verified": False, "status": 400,
+                    "code": "stake_deposit_unverifiable",
+                    "error": "stake deposit tx does not show an AXM "
+                             "transfer from the agent's registered "
+                             "wallet covering the claimed amount"}
+        if (details.get("confirmations") or 0) < 1:
+            return {"verified": False, "status": 400,
+                    "code": "stake_deposit_unverifiable",
+                    "error": "stake deposit tx has no confirmations yet"}
+        verified = True
+    claim = platform_payments.claim_consumed_onchain_tx(
+        tx_hash, claim_system="a2a_stake", claim_ref=claim_ref,
+        payer_wallet=wallet)
+    if not claim.get("ok"):
+        existing = platform_payments.get_consumed_onchain_tx(tx_hash)
+        if existing and existing.get("claim_ref") == claim_ref \
+                and existing.get("claim_system") == "a2a_stake":
+            # Idempotent retry of THIS deposit claim; the ledger's own
+            # tx dedupe returns duplicate=true without re-crediting.
+            return {"verified": verified, "error": None}
+        return {"verified": False, "status": 400,
+                "code": "stake_deposit_tx_consumed",
+                "error": "stake deposit tx_hash already consumed by "
+                         "another claim"}
+    return {"verified": verified, "error": None}
 
 
 def _is_ethereum_address(value: Any) -> bool:
@@ -1780,10 +1853,18 @@ def submit_proof(task_id: str, agent_id: str, receipt_hash: str,
     the task so the adjudicator can retrieve the deliverable and
     recompute the hash when a quality dispute is filed.
 
-    ``receipt_hash`` alone is still accepted (legacy callers), but such
-    proofs are marked ``content_bound: False``: a bare receipt settles
-    the payout yet leaves the deliverable unattributable, and the
-    adjudicator will treat a later quality dispute accordingly.
+    Payout gate (audit fix 3d, 2026-11-29): a payout stages ONLY with
+    a verification record. Content-bound evidence is verified
+    deterministically inline (schema validation, receipt binding,
+    deliverable-hash recompute, content-binding signature) and the
+    record is written to :mod:`sincor2.proof_verification` BEFORE the
+    payout stages. ``receipt_hash`` alone — a format-valid dummy hash
+    proves nothing — no longer settles: the proof is accepted but the
+    payout is HELD (same hold/release machinery as a sybil hold, kind
+    ``proof_verification``) until an adjudicator/admin releases it,
+    which writes an ``adjudicator_signoff`` verification record. The
+    single-key dispute flow remains as escalation, no longer the only
+    gate.
     """
     receipt_hash = str(receipt_hash or "").strip()
     if not receipt_hash.startswith("0x") or len(receipt_hash) < 10:
@@ -1815,6 +1896,14 @@ def submit_proof(task_id: str, agent_id: str, receipt_hash: str,
         return _hold_payout_for_review(
             task_id=task_id, agent_id=agent_id, receipt_hash=receipt_hash,
             bound=bound, qcheck=qcheck)
+    if bound is None:
+        # Audit fix 3d: no deterministic validator can run on a bare
+        # receipt — a properly formatted dummy hash must never stage a
+        # payout. Accept the proof, hold the payout for adjudicator
+        # sign-off (the release writes the verification record).
+        return _hold_payout_for_verification(
+            task_id=task_id, agent_id=agent_id,
+            receipt_hash=receipt_hash, qcheck=qcheck)
     close_auction(task_id)
     ts = _now_ms()
     with fabric.lock:
@@ -1836,6 +1925,27 @@ def submit_proof(task_id: str, agent_id: str, receipt_hash: str,
         task["state"] = "proof_submitted"
         task["proof_id"] = proof_id
         tags = list(task.get("tags") or [])
+    # Audit fix 3d: deterministic verification, recorded BEFORE the
+    # payout stages. The evidence was validated fail-closed above
+    # (schema + receipt binding); when raw deliverable content was
+    # supplied, its hash is recomputed here against the bound evidence;
+    # a content-binding signature was verified under the lock above.
+    from sincor2.proof_verification import (
+        METHOD_DETERMINISTIC_EVIDENCE, record_verification)
+    _checks = ["evidence_schema_valid", "receipt_hash_bound"]
+    if deliverable is not _UNSET:
+        verify_deliverable_content(deliverable, bound.deliverable_hash)
+        _checks.append("deliverable_hash_recomputed")
+    if bound.content_binding_sig:
+        _checks.append("content_binding_sig_verified")
+    verification = record_verification(
+        task_id, agent_id, method=METHOD_DETERMINISTIC_EVIDENCE,
+        passed=True, checks=_checks,
+        details={
+            "deliverable_hash": bound.deliverable_hash,
+            "deliverable_uri": bound.deliverable_uri,
+            "receipt_hash": receipt_hash,
+        })
     receipt = stage_payout(agent_id=agent_id, wallet=wallet, amount_axm=amount, task_id=task_id, receipt_hash=receipt_hash)
     # Honest payout surface: only a real broadcast earns "paid"/payout_tx.
     payout = payout_broadcast_status(receipt)
@@ -1897,6 +2007,9 @@ def submit_proof(task_id: str, agent_id: str, receipt_hash: str,
             # deliverable to recompute against.
             "content_bound": bound is not None,
             "evidence": evidence_to_dict(bound) if bound else None,
+            # Audit fix 3d: the verification record that gated this
+            # payout (written before staging, see above).
+            "verification": verification,
         }
         fabric.proofs[proof_id] = proof
         if bound is not None:
@@ -2015,8 +2128,45 @@ def submit_proof(task_id: str, agent_id: str, receipt_hash: str,
     return snap
 
 
+def _hold_payout_for_verification(*, task_id: str, agent_id: str,
+                                    receipt_hash: str,
+                                    qcheck: Dict[str, Any]) -> Dict[str, Any]:
+    """Audit fix 3d: hold a bare-receipt payout for adjudicator sign-off.
+
+    The proof is accepted and preserved, but NO payout stages and no
+    settlement bookkeeping runs until an admin releases the hold via
+    the existing ``/v1/a2a/sybil/holds`` endpoints — the release writes
+    the ``adjudicator_signoff`` verification record (see
+    :func:`_release_sybil_hold`). Same fail-closed task/assignee checks
+    and TTL auto-reject as a sybil hold; the hold is distinguished by
+    ``kind == "proof_verification"``.
+    """
+    snap = _hold_payout_for_review(
+        task_id=task_id, agent_id=agent_id, receipt_hash=receipt_hash,
+        bound=None,
+        qcheck={"reason": "proof_verification_required", "ring": {},
+                **{k: v for k, v in (qcheck or {}).items()
+                   if k in ("flagged", "wallet", "cluster_size",
+                            "cluster")}},
+        kind="proof_verification")
+    pending = {"status": "pending", "method": None,
+               "reason": "proof_verification_required"}
+    snap["verification"] = pending
+    try:
+        fabric = get_fabric()
+        with fabric.lock:
+            proof = fabric.proofs.get(snap["proof_id"])
+            if proof is not None:
+                proof["verification"] = pending
+    except Exception as err:  # never brick the hold on the stamp
+        logger.warning("verification stamp failed for %s: %s",
+                       task_id, err)
+    return snap
+
+
 def _hold_payout_for_review(*, task_id: str, agent_id: str, receipt_hash: str,
-                            bound, qcheck: Dict[str, Any]) -> Dict[str, Any]:
+                            bound, qcheck: Dict[str, Any],
+                            kind: str = "sybil_review") -> Dict[str, Any]:
     """W-81: park a ring-shaped payout for manual review (hold, not block).
 
     Called from :func:`submit_proof` when the sybil verdict is ``held``:
@@ -2065,6 +2215,7 @@ def _hold_payout_for_review(*, task_id: str, agent_id: str, receipt_hash: str,
             "amount_axm": amount,
             "receipt_hash": receipt_hash,
             "proof_id": proof_id,
+            "kind": kind,
             "reason": qcheck.get("reason"),
             "ring": {
                 "cohort_size": ring.get("cohort_size"),
@@ -2101,7 +2252,8 @@ def _hold_payout_for_review(*, task_id: str, agent_id: str, receipt_hash: str,
             "payout": None,
             "content_bound": bound is not None,
             "evidence": evidence_dict,
-            "sybil_hold": {"reason": hold["reason"], "held_at": ts},
+            "sybil_hold": {"reason": hold["reason"], "held_at": ts,
+                           "kind": kind},
         }
         fabric.proofs[proof_id] = proof
         snap = dict(proof)
@@ -2252,6 +2404,21 @@ def _release_sybil_hold(task_id: str, decided_by: str = "admin") -> Dict[str, An
         })
         fabric.proofs[proof_id] = proof
         snap = dict(proof)
+    if receipt.get("ok") and hold.get("kind") == "proof_verification":
+        # Audit fix 3d: releasing a verification hold IS the
+        # adjudicator sign-off — record it as the verification that
+        # gated this payout.
+        try:
+            from sincor2.proof_verification import (
+                METHOD_ADJUDICATOR_SIGNOFF, record_verification)
+            record_verification(
+                task_id, agent_id, method=METHOD_ADJUDICATOR_SIGNOFF,
+                passed=True, checks=["adjudicator_review"],
+                details={"decided_by": decided_by,
+                         "hold_reason": hold.get("reason")})
+        except Exception as err:  # never brick the release on the record
+            logger.warning(
+                "verification record failed for %s: %s", task_id, err)
     if receipt.get("ok"):
         try:
             from sincor2.onchain.stake_ledger import stake_ledger
@@ -3280,9 +3447,14 @@ def attach_market_routes(bp: Blueprint) -> None:
         it).
 
         Currency note: this moves offchain AXM-denominated ledger
-        accounting only. It does not move funds on any chain. The optional
-        tx_hash is stored on the deposit event as a reconciliation
-        reference for a future on-chain deposit flow.
+        accounting only. It does not move funds on any chain. A
+        deposit that presents a tx_hash claims on-chain backing and is
+        verified on-chain before credit (audit fix 3c): AXM transfer
+        from the agent's registered wallet to the treasury covering
+        the amount, >= 1 confirmation, hash consumed in the shared
+        registry under the ``a2a_stake`` purpose. Unverifiable claims
+        are rejected without credit; the response's
+        ``onchain_verified`` says which path a deposit took.
 
         The agent must be registered (unknown agent -> 404). A fresh
         heartbeat is NOT required: an agent with an expired heartbeat may
@@ -3390,6 +3562,22 @@ def attach_market_routes(bp: Blueprint) -> None:
             # inside _recover_eip191 above, so this cannot raise here.
             sig_hash = hashlib.sha256(
                 require_low_s(signature)).hexdigest()
+            # Audit fix 3c (2026-11-29): a deposit presenting a tx_hash
+            # claims on-chain backing — verify it on-chain and consume
+            # the hash in the shared registry BEFORE crediting (see
+            # _verify_stake_deposit_claim). No tx_hash = no on-chain
+            # claim: the credit stays signature-authorized only and is
+            # stamped onchain_verified=False.
+            onchain_verified = False
+            if tx_hash:
+                claim_check = _verify_stake_deposit_claim(
+                    tx_hash, wallet=wallet, amount_wei=amount_wei,
+                    agent_id=agent_id)
+                if claim_check.get("error"):
+                    return _http_error(
+                        claim_check["error"], claim_check["status"],
+                        error=claim_check["code"])
+                onchain_verified = bool(claim_check.get("verified"))
             from sincor2.onchain.stake_ledger import stake_ledger
             ledger = stake_ledger()
             # W-41: the single-use check-and-record is atomic inside
@@ -3404,6 +3592,10 @@ def attach_market_routes(bp: Blueprint) -> None:
             result["deposit_wei"] = summary["credited_wei"]
             result["tx_hash"] = tx_hash
             result["ledger"] = "offchain-axm"
+            # Audit fix 3c: honest verification stamp — True only when
+            # the presented tx was verified on-chain in production
+            # mode; dev-bypass and no-tx deposits are False.
+            result["onchain_verified"] = onchain_verified
             # Honest retries of the same deposit get 200 + duplicate=true;
             # fresh deposits get 201.  Neither is an error.
             status = 200 if summary.get("duplicate") else 201

@@ -144,7 +144,9 @@ def test_sdk_full_settlement_releases_stake_and_earns_reputation(sdk):
     _pass_reveal_deadline(task_id)
     sdk.close_auction(task_id)
 
-    proof = sdk.submit_proof(task_id, AGENT, "0xdeadbeef1234567890")
+    proof = sdk.submit_proof(task_id, AGENT, "0xdeadbeef1234567890",
+                         deliverable={"work_product": "done"},
+                         deliverable_uri="https://example.com/deliverable")
     # Founder adjudication 2026-11-14: payout staged until actually
     # paid — settlement presents "payout_staged"; "paid" requires a
     # real broadcast tx_hash (contract_net.payout_broadcast_status).

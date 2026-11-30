@@ -199,7 +199,9 @@ def test_full_loop_pool_backed_settlement_with_wallet_guards(iso):
     snap = close_auction(task_id)
     assert snap["state"] == "assigned" and snap["assigned_to"] == "worker-1"
 
-    proof = submit_proof(task_id, "worker-1", "0x" + "ab" * 32)
+    proof = submit_proof(task_id, "worker-1", "0x" + "ab" * 32,
+                         deliverable={"work_product": "done"},
+                         deliverable_uri="https://example.com/deliverable")
     assert proof["task_id"] == task_id
     assert get_fabric().tasks[task_id]["state"] == "settled"
     # allocations_for_task() is the LIVE (state == "allocated") view by

@@ -227,14 +227,18 @@ def test_double_submit_proof_spends_once(pool_env):
     winner = get_fabric().tasks[tsk_id]["assigned_to"]
     bounty = float(_allocs_for(tsk_id)[0]["amount_axm"])
 
-    proof = submit_proof(tsk_id, winner, "0x" + "ab" * 32)
+    proof = submit_proof(tsk_id, winner, "0x" + "ab" * 32,
+                         deliverable={"work_product": "done"},
+                         deliverable_uri="https://example.com/deliverable")
     # Founder adjudication 2026-11-14: payout staged until actually
     # paid — settlement presents "payout_staged"; "paid" requires a
     # real broadcast tx_hash (contract_net.payout_broadcast_status).
     assert proof["status"] == "payout_staged"
 
     with pytest.raises(RuntimeError):
-        submit_proof(tsk_id, winner, "0x" + "cd" * 32)  # not assigned anymore
+        submit_proof(tsk_id, winner, "0x" + "cd" * 32,
+                     deliverable={"work_product": "done"},
+                     deliverable_uri="https://example.com/deliverable")  # not assigned anymore
 
     allocs = _allocs_for(tsk_id)
     assert len(allocs) == 1 and allocs[0]["state"] == "spent"
@@ -259,7 +263,9 @@ def test_failed_settlement_keeps_allocation(pool_env, monkeypatch):
         mkt, "stage_payout",
         lambda **kw: {"ok": False, "staged_tx_digest": None})
 
-    proof = submit_proof(tsk_id, winner, "0x" + "ef" * 32)
+    proof = submit_proof(tsk_id, winner, "0x" + "ef" * 32,
+                         deliverable={"work_product": "done"},
+                         deliverable_uri="https://example.com/deliverable")
     assert proof["status"] == "rejected"
     assert get_fabric().tasks[tsk_id]["state"] == "failed"
 

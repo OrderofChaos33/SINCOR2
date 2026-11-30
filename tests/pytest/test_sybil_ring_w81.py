@@ -50,6 +50,14 @@ from sincor2.sybil_defense import (
 )
 
 
+# Audit fix 3d migration: legit settlements bind their deliverable so
+# the deterministic verification gate passes (bare receipts now hold).
+_BOUND_PROOF = {
+    "deliverable": {"work_product": "completed deliverable"},
+    "deliverable_uri": "https://example.com/deliverable",
+}
+
+
 @pytest.fixture(autouse=True)
 def _isolated_state(monkeypatch):
     """Hermetic KYA + fabric state per test (mirrors test_sybil_fix.py)."""
@@ -203,7 +211,7 @@ def test_ring_established_poster_flag_only_not_blocked():
     winner = workers[0]
 
     _assigned_task_as("task-ring-est", winner, poster)
-    proof = submit_proof("task-ring-est", winner, "0x" + "cd" * 16)
+    proof = submit_proof("task-ring-est", winner, "0x" + "cd" * 16, **_BOUND_PROOF)
     assert proof["status"] == "payout_staged"
     sybil = proof["payout"].get("sybil") or {}
     assert sybil.get("flagged") is True
@@ -222,7 +230,7 @@ def test_ring_reputation_escape_hatch():
     get_fabric().agents[winner]["reputation"] = 5.0
 
     _assigned_task_as("task-ring-3", winner, poster)
-    proof = submit_proof("task-ring-3", winner, "0x" + "ef" * 16)
+    proof = submit_proof("task-ring-3", winner, "0x" + "ef" * 16, **_BOUND_PROOF)
     assert proof["status"] == "payout_staged"
     verdict = quarantine_check(winner, task_id="task-ring-3")
     assert verdict["quarantined"] is False
@@ -355,7 +363,7 @@ def test_ring_legit_multiwallet_under_cohort_size_clean():
 
     assert _burst_cohort("honest-a") == ["honest-a", "honest-b"]
     _assigned_task_as("task-ring-4", "honest-a", "honest-poster")
-    proof = submit_proof("task-ring-4", "honest-a", "0x" + "12" * 16)
+    proof = submit_proof("task-ring-4", "honest-a", "0x" + "12" * 16, **_BOUND_PROOF)
     assert proof["status"] == "payout_staged"
     assert "sybil" not in proof["payout"]
 
@@ -374,7 +382,7 @@ def test_ring_staggered_registrations_break_the_burst():
 
     assert _burst_cohort("stagger-0") == ["stagger-0"]
     _assigned_task_as("task-ring-5", "stagger-0", "stagger-1")
-    proof = submit_proof("task-ring-5", "stagger-0", "0x" + "34" * 16)
+    proof = submit_proof("task-ring-5", "stagger-0", "0x" + "34" * 16, **_BOUND_PROOF)
     assert proof["status"] == "payout_staged"
     assert "sybil" not in proof["payout"]
 
@@ -510,7 +518,7 @@ def test_ring_residual_poster_farming_costs_real_work():
     assert verdict["ring"]["poster_low_reputation"] is False
     assert verdict["quarantined"] is False
     assert verdict["ring"]["ring_shaped"] is True
-    proof = submit_proof("task-ring-farm", winner, "0x" + "ab" * 16)
+    proof = submit_proof("task-ring-farm", winner, "0x" + "ab" * 16, **_BOUND_PROOF)
     assert proof["status"] == "payout_staged"
     assert (proof["payout"].get("sybil") or {}).get("ring") is not None
 

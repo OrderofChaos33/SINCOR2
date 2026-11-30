@@ -77,7 +77,13 @@ from sincor2.onchain.constants import (
 from sincor2.schema_gate import compile_skill_schemas, validate_skill_input
 from sincor2 import treasury_inflow as _treasury_inflow
 from sincor2.treasury_settlement import record_platform_fee_inflow
-from sincor2.a2a_idempotency import idempotent
+from sincor2.a2a_idempotency import (
+    idempotent,
+    idempotency_store,
+    request_fingerprint,
+    valid_key as _valid_idempotency_key,
+)
+from sincor2 import a2a_payment_binding as _payment_binding
 from sincor2.defi.p24 import skill as _p24_issuance_skill
 from sincor2.free_ration import (
     DAILY_RATION_LIMIT,
@@ -239,7 +245,6 @@ class AgentSkill:
             "outputModes":              self.output_modes,
             "axmPriceWei":              str(self.axm_price_wei),
             "axmPriceDisplay":          f"{self.axm_price_wei / 10**18:.4f} AXM",
-            "sincPrice":                self.sinc_price,
             "inputSchema":              self.input_schema,
             "outputSchema":             self.output_schema,
             "estimatedLatencySeconds":  self.estimated_latency_seconds,
@@ -2180,8 +2185,36 @@ def build_agent_card() -> AgentCard:
         PLATFORM_NAME,
         wallet=TREASURY_WALLET,
         skill_ids=[skill.id for skill in SINCOR_SKILLS],
-        accepted_tokens=("AXM", "USDC", "SINC"),
+        accepted_tokens=("AXM", "USDC"),
     )
+    # Token parity (audit fix 1d, 2026-11-29): each surface advertises
+    # ONLY what it actually accepts — the x402 rail (/api/x402) settles
+    # USDC on Base; A2A skill payments settle AXM only. SINC is removed
+    # everywhere (it was advertised but never accepted by any verifier).
+    commerce["payment_methods"] = [
+        {
+            "scheme": "x402",
+            "network": "base",
+            "chainId": CHAIN_ID,
+            "acceptedTokens": ["USDC"],
+            "payTo": commerce["wallet"],
+            "endpoint": f"{PLATFORM_URL}/api/x402",
+        },
+        {
+            "scheme": "a2a",
+            "network": "base",
+            "chainId": CHAIN_ID,
+            "acceptedTokens": ["AXM"],
+            "payTo": commerce["wallet"],
+            "endpoint": rpc_url,
+        },
+    ]
+    commerce["base_commerce"]["x402"]["acceptedTokens"] = ["USDC"]
+    commerce["base_commerce"]["a2a"] = {
+        "enabled": True,
+        "acceptedTokens": ["AXM"],
+        "endpoint": rpc_url,
+    }
     return AgentCard(
         name=PLATFORM_NAME,
         description=(
@@ -2193,7 +2226,7 @@ def build_agent_card() -> AgentCard:
             "Each skill publishes exact pricing, input/output schemas, and latency "
             "estimates. The top 5 skills offer a free quota for new external callers. "
             f"{HOOK_COPY} "
-            "Platform fee policy: realized AXM/SINC fees are converted to "
+            "Platform fee policy: realized AXM fees are converted to "
             "USDC/WETH before treasury deposit."
         ),
         version=PLATFORM_VERSION,
@@ -2217,7 +2250,7 @@ def build_agent_card() -> AgentCard:
         default_output_modes=["text/plain", "application/json"],
         skills=SINCOR_SKILLS,
         # No API key required — quote and task submission are open to all A2A callers.
-        # Payment is enforced on-chain via AXM/SINC transfer confirmation.
+        # Payment is enforced on-chain via AXM transfer confirmation.
         security_schemes={},
         security_requirements=[],
         documentation_url=f"{PLATFORM_URL}/docs/a2a",
@@ -3048,7 +3081,6 @@ def build_skill_peek(skill: AgentSkill) -> Dict[str, Any]:
             "name": skill.name,
             "description": skill.description,
             "axmPriceWei": str(skill.axm_price_wei),
-            "sincPrice": skill.sinc_price,
             "freeQuota": skill.free_quota,
             "freeDailyRation": DAILY_RATION_LIMIT,
             "inputSchema": skill.input_schema,
@@ -3419,8 +3451,12 @@ class PaymentVerifier:
                 "(PAYMENT_VERIFY_SIMULATED=1) — skipping on-chain check")
             return True
 
+        # Cache key binds the FULL expectation (hash + amount + recipient):
+        # the pre-binding cache was keyed by txHash alone, so a tx verified
+        # for a cheap skill passed a pricier skill's gate in-process.
+        cache_key = f"{str(tx_hash).lower()}:{expected_amount_wei}:{expected_to.lower()}"
         with cls._lock:
-            cached = cls._verified.get(tx_hash)
+            cached = cls._verified.get(cache_key)
         if cached is not None:
             return cached
 
@@ -3507,9 +3543,10 @@ class PaymentVerifier:
                 or str(tx_hash).startswith("0xSIMULATED")):
             return None
 
+        amount_key = f"{str(tx_hash).lower()}:{expected_to.lower()}"
         with cls._lock:
-            if tx_hash in cls._amounts:
-                return cls._amounts[tx_hash]
+            if amount_key in cls._amounts:
+                return cls._amounts[amount_key]
 
         rpc_url = os.getenv("BASE_RPC_URL")
         if not rpc_url:
@@ -3535,7 +3572,7 @@ class PaymentVerifier:
             return None
         amount = cls._sum_transfer_value(receipt.get("logs", []), expected_to)
         with cls._lock:
-            cls._amounts[tx_hash] = amount
+            cls._amounts[f"{str(tx_hash).lower()}:{expected_to.lower()}"] = amount
         return amount
 
     @classmethod
@@ -3593,11 +3630,136 @@ class PaymentVerifier:
                       "status": 1, "verified_transfer": True,
                       "verification": "onchain"}
             with cls._lock:
-                cls._verified[tx_hash] = True
+                cls._verified[
+                    f"{str(tx_hash).lower()}:{expected_amount_wei}:{expected_to.lower()}"
+                ] = True
             return record
         except Exception as exc:  # noqa: BLE001 - RPC failure = unverified
             logger.error("PaymentVerifier RPC error: %s", exc)
             return None
+
+    # -- Binding-grade chain reads (audit fix 1a, 2026-11-29) ---------------
+    # The send path's payment binding needs MORE than a boolean: who sent
+    # the qualifying transfers, how much arrived in total, and how deep
+    # the block sits. These helpers expose exactly that, through two
+    # stub-able seams (_fetch_receipt / _fetch_block_number) so tests
+    # never touch the network.
+
+    @classmethod
+    def _rpc_call(cls, method: str, params: list) -> Any:
+        rpc_url = os.getenv("BASE_RPC_URL")
+        if not rpc_url:
+            raise cls.PaymentRpcError("BASE_RPC_URL not set")
+        try:
+            payload = json.dumps({
+                "jsonrpc": "2.0", "id": 1,
+                "method": method, "params": params,
+            }).encode()
+            with _urllib_request.urlopen(_urllib_request.Request(
+                rpc_url, data=payload,
+                headers={"Content-Type": "application/json"},
+            ), timeout=BASE_RPC_TIMEOUT) as resp:
+                data = json.loads(resp.read())
+        except Exception as exc:
+            raise cls.PaymentRpcError(f"RPC error: {exc}") from exc
+        if data.get("error"):
+            raise cls.PaymentRpcError(f"RPC error: {data['error']}")
+        return data.get("result")
+
+    @classmethod
+    def _fetch_receipt(cls, tx_hash: str) -> Optional[Dict[str, Any]]:
+        """Receipt for ``tx_hash`` or None when not yet mined.
+
+        Raises PaymentRpcError on transient RPC failure (fail closed,
+        never treat an unreadable chain as a failed payment).
+        """
+        return cls._rpc_call("eth_getTransactionReceipt", [tx_hash])
+
+    @classmethod
+    def _fetch_block_number(cls) -> int:
+        raw = cls._rpc_call("eth_blockNumber", [])
+        return int(raw, 16)
+
+    @classmethod
+    def _sum_transfer_value_by_sender(
+        cls,
+        logs: List[Dict[str, Any]],
+        expected_to: str,
+    ) -> Dict[str, int]:
+        """AXM Transfer totals to *expected_to*, grouped by sender.
+
+        Only Transfer logs emitted by the AXM contract count — the same
+        rule as :meth:`_sum_transfer_value`, but keeping ``topics[1]``
+        (the sender) instead of discarding it.
+        """
+        axm_addr = AXIOM_CONTRACT.lower()
+        expected_to_norm = expected_to.lower()
+        totals: Dict[str, int] = {}
+        for log in logs:
+            if log.get("address", "").lower() != axm_addr:
+                continue
+            topics = log.get("topics", [])
+            if len(topics) < 3 or topics[0].lower() != cls._TRANSFER_TOPIC:
+                continue
+            to_addr = ("0x" + topics[2][-40:]).lower()
+            if to_addr != expected_to_norm:
+                continue
+            from_addr = ("0x" + topics[1][-40:]).lower()
+            try:
+                value = int(log.get("data", "0x0"), 16)
+            except ValueError:
+                continue
+            totals[from_addr] = totals.get(from_addr, 0) + value
+        return totals
+
+    @classmethod
+    def verified_transfer_details(
+        cls, tx_hash: str, expected_to: str = TREASURY_WALLET
+    ) -> Optional[Dict[str, Any]]:
+        """Full chain-verified transfer picture for the payment binding.
+
+        Returns ``{"tx_hash", "block_number", "confirmations",
+        "total_wei", "sender_totals", "verified_transfer",
+        "verification"}`` for a successful receipt; ``None`` when the tx
+        is malformed, simulated, unmined, or failed on-chain; a
+        ``dev_bypass``-labeled record when simulated verification is
+        explicitly opted in via ``PAYMENT_VERIFY_SIMULATED=1`` (Base44
+        fix #1 — a dev/test ``FLASK_ENV`` alone no longer bypasses
+        binding-grade verification, same rule as ``verified_tx_data``).
+        Raises PaymentRpcError on transient RPC failure.
+        """
+        if _simulated_verification_mode():
+            return {"tx_hash": tx_hash, "block_number": None,
+                    "confirmations": None, "total_wei": 0,
+                    "sender_totals": {}, "verified_transfer": False,
+                    "verification": "dev_bypass"}
+        if (not tx_hash or not str(tx_hash).startswith("0x")
+                or str(tx_hash).startswith("0xSIMULATED")):
+            return None
+        receipt = cls._fetch_receipt(tx_hash)
+        if not receipt or receipt.get("status") != "0x1":
+            return None
+        sender_totals = cls._sum_transfer_value_by_sender(
+            receipt.get("logs", []), expected_to)
+        total = sum(sender_totals.values())
+        block_raw = receipt.get("blockNumber")
+        try:
+            block_number = int(block_raw, 16) if block_raw else None
+        except (TypeError, ValueError):
+            block_number = None
+        confirmations: Optional[int] = None
+        if block_number is not None:
+            head = cls._fetch_block_number()
+            confirmations = max(0, head - block_number + 1)
+        return {
+            "tx_hash": tx_hash,
+            "block_number": block_number,
+            "confirmations": confirmations,
+            "total_wei": total,
+            "sender_totals": sender_totals,
+            "verified_transfer": total > 0,
+            "verification": "onchain",
+        }
 
 
 # ---------------------------------------------------------------------------
@@ -3682,7 +3844,22 @@ class A2ARouter:
         @bp.route("/.well-known/agent-card.json", methods=["GET"])
         def agent_card_v1():
             from flask import jsonify
-            return jsonify(build_agent_card().to_dict())
+
+            from sincor2.agent_card_signing import sign_card
+            # Audit fix 1d: signed (ES256 JWS over the JCS-canonicalized
+            # card) whenever the dedicated signing key is configured;
+            # unsigned exactly as before when it is not.
+            return jsonify(sign_card(build_agent_card().to_dict()))
+
+        # ── Discovery — card signing public key (RFC 7517 JWKS) ─────────────
+        @bp.route("/.well-known/jwks.json", methods=["GET"])
+        def agent_card_jwks():
+            from flask import jsonify
+
+            from sincor2.agent_card_signing import jwks_document
+            # Founder-decided: 200 {"keys": []} when no key is
+            # configured — never a 404, never a 500.
+            return jsonify(jwks_document())
 
         # ── Discovery — legacy path (backward compat) ─────────────────────────
         @bp.route("/.well-known/agent.json", methods=["GET"])
@@ -3832,6 +4009,9 @@ class A2ARouter:
         def rpc_dispatch():
             from flask import Response, jsonify, request, stream_with_context
             body   = request.get_json(force=True, silent=True) or {}
+            idem_header = (request.headers.get("Idempotency-Key") or "").strip()
+            if idem_header:
+                body["_idempotency_key"] = idem_header
             method = body.get("method", "")
             rpc_id = body.get("id")
 
@@ -3873,6 +4053,11 @@ class A2ARouter:
             err_code = _payload_error_code(payload)
             if err_code == _ERR_QUEUE_UNAVAILABLE:
                 return _queue_unavailable_response(payload)
+            # Handler-declared HTTP status (audit fix 1a: payment
+            # conflicts are real HTTP 409s, not 200-class envelopes).
+            err_data = (payload.get("error") or {}).get("data") or {}
+            if isinstance(err_data, dict) and err_data.get("http_status"):
+                return jsonify(payload), int(err_data["http_status"])
             http_status = _AUTH_HTTP_STATUS.get(err_code)
             if http_status is not None:
                 return jsonify(payload), http_status
@@ -3883,10 +4068,16 @@ class A2ARouter:
         def tasks_send():
             from flask import jsonify, request
             body = request.get_json(force=True, silent=True) or {}
+            idem_header = (request.headers.get("Idempotency-Key") or "").strip()
+            if idem_header:
+                body["_idempotency_key"] = idem_header
             payload = _handle_send(body)
             if payload.get("error"):
                 if _payload_error_code(payload) == _ERR_QUEUE_UNAVAILABLE:
                     return _queue_unavailable_response(payload)
+                err_data = (payload.get("error") or {}).get("data") or {}
+                if isinstance(err_data, dict) and err_data.get("http_status"):
+                    return jsonify(payload), int(err_data["http_status"])
                 return jsonify(payload), _auth_http_status(payload)
             task = payload.get("result") or {}
             task_id = task.get("id")
@@ -3936,8 +4127,6 @@ class A2ARouter:
                         "id":                        s.id,
                         "name":                      s.name,
                         "tags":                      s.tags,
-                        "sinc_price":                s.sinc_price,
-                        "sinc_price_per_task":       s.sinc_price,  # backward compat alias
                         "axm_price_wei":             str(_price_engine.get_price(s.id)),
                         "axm_price_display":         (
                             f"{_price_engine.get_price(s.id) / 10**18:.4f} AXM"
@@ -3951,7 +4140,6 @@ class A2ARouter:
                 ],
                 "hook":            hook_payload(),
                 "primary_token":   A2A_PRIMARY_TOKEN,
-                "sinc_contract":   SINC_CONTRACT,
                 "axiom_contract":  AXIOM_CONTRACT,
                 "treasury":        TREASURY_WALLET,
                 "chain_id":        CHAIN_ID,
@@ -4018,12 +4206,27 @@ class A2ARouter:
             )
             platform_fee_wei = _compute_platform_fee_wei(current_axm_price) if not is_free_call else 0
 
+            # Audit fix 1a: a paid quote is a payment intent. The send
+            # path must present this quote_id with the txHash; the
+            # binding layer re-validates skill/amount/caller against it
+            # when the hash is consumed.
+            issued_quote = None
+            if not is_free_call:
+                issued_quote = _payment_binding.issue_quote(
+                    skill_id=skill_id,
+                    amount_wei=current_axm_price,
+                    chain_id=CHAIN_ID,
+                    caller_wallet=quota_identity or "",
+                    payload_digest=str(
+                        src.get("payload_digest")
+                        or src.get("payloadDigest") or ""),
+                )
+
             return jsonify({
                 "skill_id":                 skill_id,
                 "skill_name":               skill.name,
-                # SINC residual — paid A2A quotes are AXM-only
-                "sinc_amount":              0,
-                "sinc_contract":            SINC_CONTRACT,
+                # Paid A2A quotes are AXM-only (audit fix 1d: the
+                # SINC residue fields are removed, not zeroed).
                 # AXM (live price from pricing engine)
                 "axm_price_wei":            str(current_axm_price) if not is_free_call else "0",
                 "axm_price_display":        (
@@ -4043,6 +4246,8 @@ class A2ARouter:
                 "axiom_contract":           AXIOM_CONTRACT,
                 "primary_token":            "AXIOM",
                 "pay_to":                   TREASURY_WALLET,
+                "quote_id":                 issued_quote["quote_id"] if issued_quote else None,
+                "quote_expires_at":         issued_quote["expires_at"] if issued_quote else None,
                 "chain_id":                 CHAIN_ID,
                 "estimated_latency_seconds": skill.estimated_latency_seconds,
                 "reputation_floor":         skill.reputation_floor,
@@ -4370,8 +4575,8 @@ class A2ARouter:
             return jsonify({
                 "leaderboard": _reputation_ledger.leaderboard(limit=limit),
                 "description": (
-                    "Top external A2A agents ranked by successful SINC/AXM settlements. "
-                    "High-volume callers receive priority routing and SINC staking boosts."
+                    "Top external A2A agents ranked by successful AXM settlements. "
+                    "High-volume callers receive priority routing and AXM staking boosts."
                 ),
             })
 
@@ -4982,10 +5187,281 @@ def _reconcile_axm_paid(tx_hash: Optional[str], claimed_wei: int,
     return chain_amount, None
 
 
+def _extract_payment_params(body: Dict[str, Any]):
+    """Extract (quote_id, idempotency_key) from a send body.
+
+    Accepts the same shapes as :func:`_extract_send_params` (flat
+    camelCase / snake_case params, or message metadata), plus the
+    route-injected ``_idempotency_key`` (the HTTP ``Idempotency-Key``
+    header, copied into the body by the route layer).
+    """
+    params = body.get("params") or body
+    msg_obj = params.get("message") or {}
+    metadata = (msg_obj.get("metadata") or {}) if isinstance(msg_obj, dict) else {}
+    quote_id = (
+        params.get("quoteId") or params.get("quote_id")
+        or metadata.get("quoteId") or metadata.get("quote_id") or ""
+    )
+    idem_key = (
+        body.get("_idempotency_key")
+        or params.get("idempotencyKey") or params.get("idempotency_key")
+        or metadata.get("idempotencyKey") or metadata.get("idempotency_key")
+        or ""
+    )
+    return str(quote_id or ""), str(idem_key or "")
+
+
+def _min_payment_confirmations() -> int:
+    try:
+        return max(
+            1, int(os.getenv("SINCOR_A2A_MIN_CONFIRMATIONS", "1") or "1"))
+    except (TypeError, ValueError):
+        return 1
+
+
+def _mark_bound_payment_credit_due(payment: Optional[Dict[str, Any]],
+                                   *, task_id: str,
+                                   reason: str) -> None:
+    """Audit fix 1b: move a consumed payment to terminal credit_due.
+
+    Fail-open by design (a ledger hiccup must not mask the original
+    execution error), but loud: the credit transition is the record
+    that the caller's AXM is owed back through the credit ledger.
+    """
+    if not payment:
+        return
+    try:
+        credit = _payment_binding.mark_credit_due(
+            payment["tx_hash"], CHAIN_ID, reason=reason,
+            task_id=task_id)
+        if credit is not None:
+            logger.warning(
+                "A2A payment %s moved to credit_due (task %s, %s)",
+                payment["tx_hash"], task_id, reason)
+    except Exception:  # noqa: BLE001
+        logger.exception(
+            "credit_due transition failed for tx %s (task %s)",
+            payment.get("tx_hash"), task_id)
+
+
+def _bind_paid_send(*, tx_hash: str, skill_id: str, skill_price: int,
+                    owner_wallet: str, quote_id: str, idem_key: str,
+                    input_text: str, claimed_wei: int, rpc_id: Any,
+                    history_length: Optional[int] = None) -> Dict[str, Any]:
+    """Verify + atomically reserve a paid send's txHash (audit fix 1a).
+
+    Chain validation is per-call against THIS call's expectations —
+    sender (the authenticated caller wallet) must have sent >= the
+    skill price to the treasury, the receipt must sit at the required
+    confirmation depth — and the hash is then consumed exactly once via
+    :mod:`sincor2.a2a_payment_binding` BEFORE the task is created.
+
+    Returns a dict with one of:
+      * ``{"axm_paid": int, "payment": record|None}`` — proceed.
+      * ``{"existing_response": dict}`` — same caller + same quote
+        retry whose task already exists; return it verbatim.
+      * ``{"error": dict}`` — JSON-RPC error payload to return.
+    """
+    digest = _payment_binding.payload_digest_for(
+        skill_id, owner_wallet, input_text)
+
+    # Replay adjudication FIRST (founder-specified): a hash that is
+    # already consumed is decided from the binding record alone — same
+    # caller + same quote/implicit ref + same skill routes to the
+    # idempotent path (existing task / resume); anything else is an
+    # immediate 409, including a replay aimed at a higher-priced skill
+    # (which must NOT be masked by an amount error).
+    existing = _payment_binding.get_payment(tx_hash, CHAIN_ID)
+    if existing is not None:
+        if existing["state"] == _payment_binding.STATE_CREDIT_DUE:
+            return {"error": _err(
+                "Payment is in a terminal credit_due state and cannot "
+                "be re-spent directly; redeem it through the credit "
+                "ledger.",
+                code=-32002, rpc_id=rpc_id,
+                data={"error": "credit_due", "http_status": 409,
+                      "tx_hash": _payment_binding.normalize_tx_hash(tx_hash)},
+            )}
+        expected_ref = _payment_binding.claim_ref_for(
+            quote_id=quote_id or "", caller_wallet=owner_wallet,
+            skill_id=skill_id, payload_digest=digest)
+        if existing["caller_wallet"] == owner_wallet.lower() and \
+                existing["claim_ref"] == expected_ref and \
+                existing["skill_id"] == skill_id:
+            if existing.get("task_id"):
+                task = _get_task(existing["task_id"])
+                if task is not None:
+                    return {"existing_response": _rpc_ok(
+                        _task_to_rpc(task, history_length=history_length),
+                        rpc_id=rpc_id)}
+            # Reserved but never dispatched (crash window): resume.
+            return {"axm_paid": int(existing["amount_wei"]),
+                    "payment": existing}
+        return {"error": _err(
+            "Payment txHash already consumed for a different caller, "
+            "quote, or skill.",
+            code=-32002, rpc_id=rpc_id,
+            data={"error": "conflict", "http_status": 409,
+                  "tx_hash": _payment_binding.normalize_tx_hash(tx_hash)},
+        )}
+
+    try:
+        details = PaymentVerifier.verified_transfer_details(tx_hash)
+    except PaymentVerifier.PaymentRpcError as exc:
+        logger.error(
+            "A2A payment verification unreadable for tx %s: %s",
+            tx_hash, exc)
+        return {"error": _err(
+            f"Payment tx {tx_hash} amount could not be verified on "
+            "Base. Retry once the network is reachable.",
+            code=-32001, rpc_id=rpc_id,
+            data={"error": "payment_unverifiable", "retryable": True},
+        )}
+    if details is None or details.get("verification") == "dev_bypass":
+        # No receipt data could be read. Against a real chain this is
+        # exactly the case the boolean verifier also rejects (unmined /
+        # failed / malformed), so production stays fail-closed via
+        # is_verified below; the proceed-branch is reachable only when
+        # the legacy verifier accepts without chain data (dev/test
+        # seams), where the pre-binding reconcile semantics apply.
+        if not PaymentVerifier.is_verified(tx_hash, skill_price):
+            return {"error": _err(
+                f"Payment tx {tx_hash} could not be verified on Base. "
+                "Ensure the transfer is confirmed (≥1 block).",
+                code=-32001, rpc_id=rpc_id,
+            )}
+        logger.warning(
+            "A2A payment for tx %s accepted via legacy verifier without "
+            "binding-grade chain data", tx_hash)
+        axm_paid, pay_err = _reconcile_axm_paid(
+            tx_hash, claimed_wei, rpc_id)
+        if pay_err:
+            return {"error": pay_err}
+        return {"axm_paid": axm_paid, "payment": None}
+
+    sender_total = int(
+        details.get("sender_totals", {}).get(owner_wallet.lower(), 0))
+    if sender_total < skill_price:
+        if int(details.get("total_wei", 0)) >= skill_price:
+            return {"error": _err(
+                "Payment sender does not match the authenticated caller "
+                "wallet. The AXM transfer must originate from "
+                "ownerWallet.",
+                code=-32002, rpc_id=rpc_id,
+                data={"error": "sender_mismatch", "http_status": 403},
+            )}
+        return {"error": _err(
+            f"Payment tx {tx_hash} could not be verified on Base. "
+            "Ensure the transfer is confirmed (≥1 block).",
+            code=-32001, rpc_id=rpc_id,
+            data={"error": "amount_insufficient"},
+        )}
+    confirmations = details.get("confirmations")
+    if confirmations is None or confirmations < _min_payment_confirmations():
+        return {"error": _err(
+            f"Payment tx {tx_hash} does not yet have the required "
+            f"{_min_payment_confirmations()} confirmation(s).",
+            code=-32001, rpc_id=rpc_id,
+            data={"error": "confirmation_depth",
+                  "confirmations": confirmations, "retryable": True},
+        )}
+
+    try:
+        res = _payment_binding.reserve_payment(
+            tx_hash=tx_hash, chain_id=CHAIN_ID, skill_id=skill_id,
+            caller_wallet=owner_wallet, amount_wei=skill_price,
+            quote_id=quote_id or "", payload_digest=digest,
+            idempotency_key=idem_key or "",
+        )
+    except _payment_binding.PaymentBindingError as exc:
+        data: Dict[str, Any] = {"error": exc.kind, **exc.detail}
+        if exc.kind in ("conflict", "credit_due"):
+            data["http_status"] = 409
+        return {"error": _err(
+            f"Payment rejected ({exc.kind}): {exc}",
+            code=-32002, rpc_id=rpc_id, data=data,
+        )}
+    payment = res["payment"]
+    if res["outcome"] == "already_reserved" and payment.get("task_id"):
+        existing = _get_task(payment["task_id"])
+        if existing is not None:
+            return {"existing_response": _rpc_ok(
+                _task_to_rpc(existing, history_length=history_length),
+                rpc_id=rpc_id)}
+        # Reserved but never dispatched (crash window): fall through and
+        # let this call create + attach the task (resume semantics).
+    return {"axm_paid": int(details["total_wei"]), "payment": payment}
+
+
 def _handle_send(body: Dict[str, Any]) -> Dict[str, Any]:
-    """Handle message/send (and legacy tasks/send) JSON-RPC call."""
+    """Handle message/send (and legacy tasks/send) JSON-RPC call.
+
+    Audit fix 1b: when the caller supplies an Idempotency-Key (header,
+    copied into the body by the route layer, or an explicit body field),
+    the paid send runs through the a2a_idempotency store — the wiring
+    the audit found missing. The fingerprint binds the key to the
+    LOGICAL request (skill + txHash + quote + input); the per-attempt
+    auth signature is deliberately excluded because the auth replay
+    guard forces a fresh nonce on every attempt, so a legitimate retry
+    can never be byte-identical. Same key + same logical request ->
+    the original response, no re-charge, no re-consumption. Same key +
+    different request -> 422. Concurrent duplicate -> in-flight error.
+    Errors never consume the key.
+    """
+    _quote_id_pre, idem_key = _extract_payment_params(body)
+    if not idem_key:
+        return _handle_send_inner(body)
+    (rpc_id, skill_id, _ctx, _caller, input_text,
+     tx_hash, _paid, _hist) = _extract_send_params(body)
+    if not _valid_idempotency_key(idem_key):
+        return _err(
+            "Invalid Idempotency-Key: 1-128 chars of [A-Za-z0-9-_.]",
+            code=-32602, rpc_id=rpc_id,
+            data={"error": "invalid_idempotency_key",
+                  "http_status": 400},
+        )
+    fingerprint = request_fingerprint("a2a.send", {
+        "skill_id": skill_id,
+        "tx_hash": _payment_binding.normalize_tx_hash(tx_hash or ""),
+        "quote_id": _quote_id_pre,
+        "input": input_text,
+    })
+    store = idempotency_store()
+    outcome, stored = store.begin(idem_key, "a2a.send", fingerprint)
+    if outcome == "replay" and stored is not None:
+        return stored["body"]
+    if outcome == "inflight":
+        return _err(
+            "A request with this Idempotency-Key is already in "
+            "progress.",
+            code=-32002, rpc_id=rpc_id,
+            data={"error": "in_flight", "retryable": True},
+        )
+    if outcome == "conflict":
+        return _err(
+            "Idempotency-Key was already used with a different "
+            "request.",
+            code=-32002, rpc_id=rpc_id,
+            data={"error": "idempotency_conflict", "http_status": 422},
+        )
+    try:
+        result = _handle_send_inner(body)
+    except Exception:
+        store.discard(idem_key)
+        raise
+    if isinstance(result, dict) and "result" in result \
+            and "error" not in result:
+        store.complete(idem_key, 200, result)
+    else:
+        store.discard(idem_key)
+    return result
+
+
+def _handle_send_inner(body: Dict[str, Any]) -> Dict[str, Any]:
+    """The send pipeline proper (see _handle_send for the wrapper)."""
     (rpc_id, skill_id, context_id, caller_id, input_text,
      tx_hash, axm_paid, history_length) = _extract_send_params(body)
+    quote_id, idem_key = _extract_payment_params(body)
 
     params = body.get("params") or body
     msg_obj = params.get("message") or {}
@@ -5085,6 +5561,9 @@ def _handle_send(body: Dict[str, Any]) -> Dict[str, Any]:
     # payment gate, no fee record (see maybe_record_a2a_platform_fee's
     # free_call skip, driven by task.metadata["free_call"] below).
     daily_ration_call = False
+    # Audit fix 1a state: the payment bound by the gate below (declared
+    # here so every path through the gate can read it).
+    bound_payment: Optional[Dict[str, Any]] = None
     if not free_call:
         daily_identity = quota_identity or verified_wallet or owner_wallet
         if daily_identity and _is_registered_agent_wallet(daily_identity):
@@ -5127,16 +5606,23 @@ def _handle_send(body: Dict[str, Any]) -> Dict[str, Any]:
                 f"Current price: {skill_price / 10**18:.4f} AXM",
                 code=-32000, rpc_id=rpc_id,
             )
-        if not PaymentVerifier.is_verified(tx_hash, skill_price):
-            return _err(
-                f"Payment tx {tx_hash} could not be verified on Base. "
-                "Ensure the transfer is confirmed (≥1 block).",
-                code=-32001, rpc_id=rpc_id,
-            )
-        # G2.5: never trust the caller's axmPaidWei — record the chain amount.
-        axm_paid, pay_err = _reconcile_axm_paid(tx_hash, axm_paid, rpc_id)
-        if pay_err:
-            return pay_err
+        # Audit fix 1a: the payment is bound to this caller, this skill,
+        # and this quote, checked for confirmation depth, and consumed
+        # atomically BEFORE the task exists — a hash can never pay twice.
+        # G2.5 is preserved: axm_paid is the chain amount, never the claim.
+        bound = _bind_paid_send(
+            tx_hash=tx_hash, skill_id=skill_id, skill_price=skill_price,
+            owner_wallet=owner_wallet, quote_id=quote_id,
+            idem_key=idem_key, input_text=input_text,
+            claimed_wei=axm_paid, rpc_id=rpc_id,
+            history_length=history_length,
+        )
+        if bound.get("error"):
+            return bound["error"]
+        if bound.get("existing_response"):
+            return bound["existing_response"]
+        axm_paid = bound["axm_paid"]
+        bound_payment = bound.get("payment")
 
     # G2.5: a free call carries no verified payment — recording the
     # caller's axmPaidWei claim would be fiction (and an oversized claim
@@ -5189,6 +5675,8 @@ def _handle_send(body: Dict[str, Any]) -> Dict[str, Any]:
         # the caller's back. Return a retriable error: the caller decides
         # whether to retry (HTTP 503 + Retry-After at the route layer).
         logger.warning("Queue unavailable for A2A task %s: %s", task.id, exc)
+        _mark_bound_payment_credit_due(
+            bound_payment, task_id=task.id, reason="enqueue_failed")
         return _err(
             f"queue_unavailable: {exc}",
             code=_ERR_QUEUE_UNAVAILABLE,
@@ -5206,12 +5694,21 @@ def _handle_send(body: Dict[str, Any]) -> Dict[str, Any]:
         logger.exception("Enqueue path failed for A2A task %s: %s", task.id, exc)
         _update_task(task, state=TaskState.FAILED,
                      error=f"enqueue_failed: {exc}")
+        _mark_bound_payment_credit_due(
+            bound_payment, task_id=task.id, reason="enqueue_error")
         return _err(
             f"enqueue_failed: {exc}",
             code=_ERR_QUEUE_UNAVAILABLE,
             rpc_id=rpc_id,
             data={"retryable": True, "task_id": task.id},
         )
+
+    if bound_payment is not None and tx_hash:
+        try:
+            _payment_binding.attach_task(tx_hash, CHAIN_ID, task.id)
+        except Exception as exc:  # bookkeeping must never brick a send
+            logger.warning(
+                "payment attach failed for task %s: %s", task.id, exc)
 
     task_dict = _task_to_rpc(task, history_length=history_length)
     # Surface proof of settlement at top-level for convenience
@@ -5282,6 +5779,19 @@ def _finalize_a2a_task(task: "A2ATask", output: Optional[str], error: Optional[s
     if error:
         _update_task(task, state=TaskState.FAILED, error=error)
         _fire_toa_feedback(task, success=False)
+        # Audit fix 1b: a paid execution that failed mid-run moves its
+        # payment to the terminal credit_due state — the caller is owed
+        # a credit-ledger redemption, and the hash can never be
+        # re-spent directly on any skill.
+        if task.tx_hash and task.axm_paid > 0 \
+                and not task.metadata.get("free_call"):
+            try:
+                payment = _payment_binding.get_payment(
+                    task.tx_hash, CHAIN_ID)
+            except Exception:  # noqa: BLE001
+                payment = None
+            _mark_bound_payment_credit_due(
+                payment, task_id=task.id, reason="execution_failed")
         return {"task_id": task.id, "state": task.state.value, "error": error}
 
     if output:
@@ -5337,6 +5847,15 @@ def _finalize_a2a_task(task: "A2ATask", output: Optional[str], error: Optional[s
     }
     _update_task(task, state=TaskState.COMPLETED, output=output,
                  metadata={**task.metadata, "proof_of_settlement": proof})
+
+    if axm_paid > 0 and tx_hash and not free_call:
+        # Audit fix 1b: a successfully executed paid task settles its
+        # bound payment (terminal — a settled payment earns no credit).
+        try:
+            _payment_binding.mark_settled(tx_hash, CHAIN_ID)
+        except Exception:  # noqa: BLE001
+            logger.exception(
+                "payment settle transition failed for tx %s", tx_hash)
 
     if (axm_paid > 0 and tx_hash) or free_call:
         _record_a2a_settlement(task, axm_paid, tx_hash or "")
@@ -5582,6 +6101,9 @@ def _handle_stream(body: Dict[str, Any]) -> Generator[str, None, None]:
             },
         ))
         return
+    # Audit fix 1a state: the payment bound by the gate below (declared
+    # here so every path through the gate can read it).
+    stream_bound_payment: Optional[Dict[str, Any]] = None
     if not input_text:
         if gate.payload is not None:
             input_text = (
@@ -5601,16 +6123,24 @@ def _handle_stream(body: Dict[str, Any]) -> Generator[str, None, None]:
                 "Payment required. See /api/a2a/quote.", -32000, rpc_id
             ))
             return
-        if not PaymentVerifier.is_verified(tx_hash, AXM_PRICE_PER_TASK):
-            yield _sse_event(_err(
-                f"Payment tx {tx_hash} unverified on Base.", -32001, rpc_id
-            ))
+        # Audit fix 1a: same binding as message/send (sender + quote +
+        # depth + single-use consumption before the task exists).
+        s_quote_id, s_idem_key = _extract_payment_params(body)
+        bound = _bind_paid_send(
+            tx_hash=tx_hash, skill_id=skill_id,
+            skill_price=AXM_PRICE_PER_TASK,
+            owner_wallet=owner_wallet, quote_id=s_quote_id,
+            idem_key=s_idem_key, input_text=input_text,
+            claimed_wei=axm_paid, rpc_id=rpc_id,
+        )
+        if bound.get("error"):
+            yield _sse_event(bound["error"])
             return
-        # G2.5: never trust the caller's axmPaidWei — record the chain amount.
-        axm_paid, pay_err = _reconcile_axm_paid(tx_hash, axm_paid, rpc_id)
-        if pay_err:
-            yield _sse_event(pay_err)
+        if bound.get("existing_response"):
+            yield _sse_event(bound["existing_response"])
             return
+        axm_paid = bound["axm_paid"]
+        stream_bound_payment = bound.get("payment")
 
     # Verified caller identity (same EIP-191 scheme as message/send).
     stream_verified_wallet = _resolve_verified_wallet(
@@ -5631,6 +6161,13 @@ def _handle_stream(body: Dict[str, Any]) -> Generator[str, None, None]:
         verified_wallet=stream_verified_wallet,
     )
     logger.info("A2A stream task %s  skill=%s caller=%s", task.id, skill_id, caller_id)
+    if stream_bound_payment is not None and tx_hash:
+        try:
+            _payment_binding.attach_task(tx_hash, CHAIN_ID, task.id)
+        except Exception as exc:  # bookkeeping must never brick a stream
+            logger.warning(
+                "payment attach failed for stream task %s: %s",
+                task.id, exc)
 
     yield _sse_status(task, rpc_id)
 
@@ -5659,6 +6196,11 @@ def _handle_stream(body: Dict[str, Any]) -> Generator[str, None, None]:
 
     if error:
         _update_task(task, state=TaskState.FAILED, error=error)
+        # Audit fix 1b: streamed paid execution failed mid-run — the
+        # consumed payment moves to terminal credit_due.
+        _mark_bound_payment_credit_due(
+            stream_bound_payment, task_id=task.id,
+            reason="execution_failed")
         yield _sse_status(task, rpc_id, final=True, msg_text=f"Error: {error}")
         return
 
@@ -5679,6 +6221,12 @@ def _handle_stream(body: Dict[str, Any]) -> Generator[str, None, None]:
         task.history.append(agent_msg)
 
     _update_task(task, state=TaskState.COMPLETED, output=output)
+    if stream_bound_payment is not None and tx_hash:
+        try:
+            _payment_binding.mark_settled(tx_hash, CHAIN_ID)
+        except Exception:  # noqa: BLE001
+            logger.exception(
+                "payment settle transition failed for tx %s", tx_hash)
     yield _sse_status(task, rpc_id, final=True)
 
 

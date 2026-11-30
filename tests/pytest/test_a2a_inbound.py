@@ -320,6 +320,9 @@ def test_close_auction_assigns_lowest_composite(client):
             "task_id": task["task_id"],
             "agent_id": "fast",
             "receipt_hash": "0x" + "ab" * 32,
+            # Audit fix 3d: content-bound deliverable for the gate.
+            "deliverable": {"work_product": "deal scored"},
+            "deliverable_uri": "https://example.com/deliverable",
         },
     )
     assert proof.status_code == 202

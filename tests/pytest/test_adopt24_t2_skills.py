@@ -220,7 +220,7 @@ class TestRegistration:
             assert sid in advertised, sid
             entry = advertised[sid]
             assert entry["axmPriceWei"] == str(int(axm * 10**18)), sid
-            assert entry["sincPrice"] == sinc, sid
+            assert "sincPrice" not in entry, sid  # audit fix 1d
             assert entry["estimatedLatencySeconds"] == latency, sid
             assert entry["freeQuota"] == 0, sid
             assert entry["freeDailyRation"] == ai.DAILY_RATION_LIMIT, sid

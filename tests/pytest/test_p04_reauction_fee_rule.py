@@ -45,6 +45,14 @@ from sincor2.reauction_fee import (
 )
 
 
+# Audit fix 3d migration: legit settlements bind their deliverable
+# so the deterministic verification gate passes.
+_BOUND_PROOF = {
+    "deliverable": {"work_product": "completed deliverable"},
+    "deliverable_uri": "https://example.com/deliverable",
+}
+
+
 @pytest.fixture(autouse=True)
 def _isolated_state(monkeypatch, tmp_path):
     """Hermetic KYA + fabric + fee-ledger state per test."""
@@ -197,7 +205,7 @@ def test_settlement_of_relisted_task_books_fee(_isolated_state, monkeypatch):
                    relist_count=1)
 
     result = submit_proof("task-relisted-1", "reauction-agent-1",
-                          "0x" + "ab" * 16)
+                          "0x" + "ab" * 16, **_BOUND_PROOF)
     assert result is not None
     assert get_fabric().tasks["task-relisted-1"]["state"] == "settled"
 
@@ -216,7 +224,7 @@ def test_settlement_of_relisted_task_flag_off_books_nothing(_isolated_state):
                    relist_count=1)
 
     result = submit_proof("task-relisted-2", "reauction-agent-2",
-                          "0x" + "cd" * 16)
+                          "0x" + "cd" * 16, **_BOUND_PROOF)
     assert result is not None
     assert get_fabric().tasks["task-relisted-2"]["state"] == "settled"
     # Scoped to the re-auction namespace: the settle-fee bridge (PR #756)
@@ -235,7 +243,7 @@ def test_settlement_of_first_auction_task_books_nothing(_isolated_state,
                    relist_count=0)
 
     result = submit_proof("task-first-1", "reauction-agent-3",
-                          "0x" + "ef" * 16)
+                          "0x" + "ef" * 16, **_BOUND_PROOF)
     assert result is not None
     assert get_fabric().tasks["task-first-1"]["state"] == "settled"
     # Scoped to the re-auction namespace: the settle-fee bridge (PR #756)

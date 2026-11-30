@@ -8,6 +8,13 @@ pytest==7.4.3
 pytest-cov==4.1.0
 pytest-asyncio==0.21.1
 pytest-mock==3.12.0
+# Test-only: independent Agent Card signature verification (RFC 8785
+# JCS + RFC 7515 JWS) for tests/pytest/test_agent_card_signing.py.
+# The production signer uses its own canonicalization in
+# sincor2/agent_card_signing.py — these libraries exist so the test
+# cross-checks it from a standards path, never as runtime deps.
+rfc8785==0.1.4
+joserfc==1.8.0
 faker==20.1.0
 factory-boy==3.3.0
 

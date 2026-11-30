@@ -390,6 +390,63 @@ def get_consumed_onchain_tx(tx_hash: str) -> dict[str, Any] | None:
     return dict(row) if row else None
 
 
+def claim_in_transaction(
+    conn: sqlite3.Connection,
+    tx_hash: str,
+    *,
+    claim_system: str,
+    claim_ref: str,
+    payer_wallet: str = "",
+) -> dict[str, Any]:
+    """Claim-core of :func:`claim_consumed_onchain_tx` on a caller-owned
+    connection.
+
+    The caller MUST hold a write transaction (BEGIN IMMEDIATE) on ``conn``
+    and owns commit/rollback: the registry INSERT and whatever the caller
+    writes alongside it (e.g. the A2A payment-binding record) then commit
+    or roll back as ONE atomic unit. Semantics are identical to the
+    standalone claim: same ``claim_ref`` re-claim is an idempotent success;
+    a different ``claim_ref`` is refused with ``tx_hash_already_used``.
+    """
+    tx = normalize_tx_hash(tx_hash)
+    ref = str(claim_ref or "").strip()
+    if not tx.startswith("0x") or len(tx) != 66:
+        return {"ok": False, "error": "invalid_tx_hash"}
+    if not ref:
+        return {"ok": False, "error": "claim_ref_required"}
+    _ensure_consumed_registry(conn)
+    try:
+        conn.execute(
+            "INSERT INTO consumed_onchain_txs "
+            "(tx_hash, claim_system, claim_ref, payer_wallet, claimed_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (tx, str(claim_system), ref,
+             str(payer_wallet or "").strip().lower(),
+             datetime.now(timezone.utc).isoformat()),
+        )
+        return {"ok": True, "already_claimed": False,
+                "tx_hash": tx, "claim_system": str(claim_system),
+                "claim_ref": ref}
+    except sqlite3.IntegrityError:
+        existing = conn.execute(
+            "SELECT * FROM consumed_onchain_txs WHERE tx_hash=?",
+            (tx,),
+        ).fetchone()
+        if existing is not None and existing["claim_ref"] == ref:
+            return {"ok": True, "already_claimed": True,
+                    "tx_hash": tx,
+                    "claim_system": existing["claim_system"],
+                    "claim_ref": existing["claim_ref"]}
+        return {
+            "ok": False, "error": "tx_hash_already_used",
+            "tx_hash": tx,
+            "consumed_by_system": (
+                existing["claim_system"] if existing else ""),
+            "consumed_by_ref": (
+                existing["claim_ref"] if existing else ""),
+        }
+
+
 def claim_consumed_onchain_tx(
     tx_hash: str,
     *,
@@ -419,37 +476,17 @@ def claim_consumed_onchain_tx(
         except sqlite3.OperationalError:
             return {"ok": False, "error": "store_busy"}
         try:
-            conn.execute(
-                "INSERT INTO consumed_onchain_txs "
-                "(tx_hash, claim_system, claim_ref, payer_wallet, claimed_at) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (tx, str(claim_system), ref,
-                 str(payer_wallet or "").strip().lower(),
-                 datetime.now(timezone.utc).isoformat()),
-            )
-            conn.commit()
-            return {"ok": True, "already_claimed": False,
-                    "tx_hash": tx, "claim_system": str(claim_system),
-                    "claim_ref": ref}
-        except sqlite3.IntegrityError:
-            existing = conn.execute(
-                "SELECT * FROM consumed_onchain_txs WHERE tx_hash=?",
-                (tx,),
-            ).fetchone()
+            result = claim_in_transaction(
+                conn, tx, claim_system=claim_system, claim_ref=ref,
+                payer_wallet=payer_wallet)
+            if result.get("ok"):
+                conn.commit()
+            else:
+                conn.rollback()
+            return result
+        except Exception:
             conn.rollback()
-            if existing is not None and existing["claim_ref"] == ref:
-                return {"ok": True, "already_claimed": True,
-                        "tx_hash": tx,
-                        "claim_system": existing["claim_system"],
-                        "claim_ref": existing["claim_ref"]}
-            return {
-                "ok": False, "error": "tx_hash_already_used",
-                "tx_hash": tx,
-                "consumed_by_system": (
-                    existing["claim_system"] if existing else ""),
-                "consumed_by_ref": (
-                    existing["claim_ref"] if existing else ""),
-            }
+            raise
     finally:
         conn.close()
 

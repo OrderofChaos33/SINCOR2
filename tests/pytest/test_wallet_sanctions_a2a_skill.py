@@ -111,7 +111,7 @@ class TestRegistration:
         # skill (cheapest is 1 AXM); no USDC price is advertised here.
         assert entry["axmPriceWei"] == str(MICRO_PRICE_WEI)
         assert entry["axmPriceDisplay"] == "0.1000 AXM"
-        assert entry["sincPrice"] == 1
+        assert "sincPrice" not in entry  # audit fix 1d: SINC removed
         assert "usdc" not in {k.lower() for k in entry}
         # Wave 1 hook convention: universal daily free ration applies.
         assert entry["freeDailyRation"] == DAILY_RATION_LIMIT

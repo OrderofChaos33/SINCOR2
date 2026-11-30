@@ -74,6 +74,14 @@ from sincor2.a2a_inbound_market import (
 from sincor2.sybil_defense import cluster_identities_by_wallet, quarantine_check
 
 
+# Audit fix 3d migration: legit settlements bind their deliverable so
+# the deterministic verification gate passes (bare receipts now hold).
+_BOUND_PROOF = {
+    "deliverable": {"work_product": "completed deliverable"},
+    "deliverable_uri": "https://example.com/deliverable",
+}
+
+
 @pytest.fixture(autouse=True)
 def _isolated_state(monkeypatch):
     """Hermetic KYA + fabric state per test (mirrors test_kya_trust_lifecycle)."""
@@ -349,7 +357,7 @@ def test_c_pair_cluster_is_flagged_not_blocked_and_noted_on_receipt():
     assert verdict["quarantined"] is False
 
     _assigned_task("task-pay-2", "sybil-p0", assigned_ago_ms=1_000)
-    proof = submit_proof("task-pay-2", "sybil-p0", "0x" + "cd" * 16)
+    proof = submit_proof("task-pay-2", "sybil-p0", "0x" + "cd" * 16, **_BOUND_PROOF)
     # Founder adjudication 2026-11-14: payout is staged until actually
     # paid — settlement presents "payout_staged"; "paid" is earned only
     # by a real broadcast tx_hash (contract_net.payout_broadcast_status).
@@ -369,7 +377,7 @@ def test_c_solo_agent_payout_clean():
     assert verdict["quarantined"] is False
 
     _assigned_task("task-pay-3", "sybil-solo", assigned_ago_ms=1_000)
-    proof = submit_proof("task-pay-3", "sybil-solo", "0x" + "ef" * 16)
+    proof = submit_proof("task-pay-3", "sybil-solo", "0x" + "ef" * 16, **_BOUND_PROOF)
     # Founder adjudication 2026-11-14: payout staged until actually paid.
     assert proof["status"] == "payout_staged"
     assert "sybil" not in proof["payout"]
