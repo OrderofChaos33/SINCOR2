@@ -61,6 +61,9 @@ class _FakeKVStore:
 def production_env(monkeypatch):
     """Force the verifier down its production path (no dev-env bypass)."""
     monkeypatch.setenv("FLASK_ENV", "production")
+    # Base44 fix #1 migration: production means the simulated-verification
+    # opt-in is absent too (the harness conftest sets it for test runs).
+    monkeypatch.delenv("PAYMENT_VERIFY_SIMULATED", raising=False)
     # Isolate the in-process caches between tests.
     PaymentVerifier._verified.clear()
     PaymentVerifier._amounts.clear()

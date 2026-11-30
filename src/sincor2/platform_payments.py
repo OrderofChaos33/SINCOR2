@@ -76,7 +76,10 @@ AXM_DECIMALS = _AXM_DECIMALS
 USDC_DECIMALS = _USDC_DECIMALS
 
 TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
-AMOUNT_TOLERANCE_BPS = 150  # 1.5% underpayment slack for spot drift
+AMOUNT_TOLERANCE_BPS = 0  # Base44 fix #4: exact-or-over only. The quote is
+# frozen into amount_atomic at checkout creation and expires in an hour, so
+# spot drift is already handled by the expiry window — a 1.5% tolerance was
+# pure leakage (anyone reading the source paid 98.5% and was fulfilled).
 
 # --- B1: chain confirmation-depth finality gates ---------------------------------
 # A valid receipt is NOT finality: shallow reorgs can still drop the tx. Orders
@@ -306,8 +309,14 @@ def list_payment_audits(payment_id: str) -> list[dict[str, Any]]:
 
 def _conn() -> sqlite3.Connection:
     init_platform_payments_db()
-    c = sqlite3.connect(_db_path())
+    # Base44 fix #5: WAL + busy_timeout, mirroring payment_ledger._connect.
+    # Plain connections (5s default timeout, rollback journal) turned lock
+    # contention under the 16-thread single process into failures for
+    # customers who had already paid.
+    c = sqlite3.connect(_db_path(), timeout=30.0)
     c.row_factory = sqlite3.Row
+    c.execute("PRAGMA journal_mode=WAL")
+    c.execute("PRAGMA busy_timeout=30000")
     return c
 
 

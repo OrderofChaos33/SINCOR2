@@ -41,7 +41,7 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from flask import Blueprint, jsonify, request
 
@@ -309,12 +309,14 @@ def _resolve_genesis_attribution(buyer_email: str,
                                 payer_wallet: str) -> Tuple[int, str]:
     """Resolve (genesis_member, genesis_allocation) for a settle at log time.
 
-    The buyer_email is the primary key: when it matches a claimed genesis
-    cohort member, the payment is attributed to that member. The payer
-    wallet is the secondary key: a member who pays from a wallet with no
-    buyer_email is still attributable when the wallet was registered to
-    their claim (``genesis_cohort.get_member_by_wallet``). Email takes
-    precedence — the wallet is consulted only when the email does not match.
+    Base44 fix #9: attribution keys on the payer wallet ONLY
+    (``genesis_cohort.get_member_by_wallet``). The buyer_email used to be
+    the primary key — but a settle body is buyer-controlled, and the
+    EIP-191 challenge bind proves control of the payer wallet, not of any
+    email the body names, so a settler could attribute a payment to ANY
+    cohort member by naming their email. ``buyer_email`` is still accepted
+    (callers pass it) and remains in use for delivery, but it never
+    determines attribution.
 
     Never raises: attribution must never break payment logging, so any
     lookup failure degrades to "untagged". Attribution never changes
@@ -322,9 +324,7 @@ def _resolve_genesis_attribution(buyer_email: str,
     """
     try:
         from sincor2 import genesis_cohort as _gc
-        member = _gc.get_member(buyer_email)
-        if member is None:
-            member = _gc.get_member_by_wallet(payer_wallet)
+        member = _gc.get_member_by_wallet(payer_wallet)
         if member is not None:
             return 1, member["allocation"]
     except Exception:
@@ -383,10 +383,11 @@ def _claim_rail_event(*, challenge_id: str, pack_sku: str,
     a repeat claim returns the existing row with ``is_new=False`` so the
     caller can ack the duplicate instead of re-fulfilling.
 
-    Genesis attribution is resolved once, at this log-time claim: a
-    buyer_email matching a claimed cohort member (or, with no email, the
-    registered payer wallet) tags the row. Retries keep the first claim's
-    attribution — attribution is written at log time, never backfilled.
+    Genesis attribution is resolved once, at this log-time claim: the
+    registered payer wallet tags the row (Base44 fix #9 — the
+    buyer-supplied email never determines attribution). Retries keep the
+    first claim's attribution — attribution is written at log time, never
+    backfilled.
     """
     event_id = f"rail-{challenge_id}"
     genesis_member, genesis_allocation = _resolve_genesis_attribution(
@@ -2503,6 +2504,243 @@ def settle_rail_order(challenge_id: str, tx_hash: str, *,
                 "detail": str(exc), "event_id": event_id}
 
 
+# --- Base44 fix #8: fulfilment outbox sweeper ---------------------------------
+# Audit R1: fulfilment used to be reachable ONLY inline in the settle
+# request (a 16.92s measured settle) or via a buyer re-settle carrying a
+# W-115 payer proof. If the process died after the tx claim but before
+# the intake/email/Celery steps finished, the order sat claimed-but-
+# incomplete until the buyer acted. The settle path already records the
+# outbox row before attempting fulfilment (the rail event is claimed with
+# fulfillment_status='pending' and marked verified=1 once the on-chain
+# transfer is verified, both before _fulfill_rail_pack runs); this
+# sweeper is the recovery half: it finds paid-but-unfulfilled events and
+# completes fulfilment server-side — intake record, delivery email to
+# the email recorded at claim time, deployment job — with NO buyer
+# involvement and NO payer proof (the sweeper is trusted server-side
+# code, not a settle caller; the W-115 gate governs callers, not this).
+# Every step it re-runs is idempotent (consumed-tx claim under the same
+# claim_ref, _finalize_once's finalized flag, _fulfill_rail_pack's
+# per-event intake/token handling), so re-running the sweeper on a
+# fulfilled event is a no-op and overlapping runs cannot double-provision.
+
+#: Fulfilment statuses the sweeper will pick up. Anything not in
+#: _FULFILLED_STATUSES is a candidate; these are the ones a paid event
+#: can legitimately sit in (gate_denied is re-checked against the gate —
+#: while the kill switch denies, it stays denied).
+_SWEEP_CANDIDATE_STATUSES = ("pending", "failed", "gate_denied",
+                             "pack_email_failed")
+
+
+def _list_unfulfilled_rail_events(limit: int = 50) -> List[Dict[str, Any]]:
+    """Paid-or-claimed rail events whose fulfilment never completed."""
+    conn = _connect_rail()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM rail_events WHERE fulfillment_status IN "
+            f"({','.join('?' * len(_SWEEP_CANDIDATE_STATUSES))}) "
+            "ORDER BY created_at ASC LIMIT ?",
+            (*_SWEEP_CANDIDATE_STATUSES, int(limit)),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def _challenge_fulfilled_on_file(challenge_id: str, tx_hash: str) -> bool:
+    """True when the x402 challenge store holds this challenge as
+    fulfilled for the same tx — the verification record for an event
+    whose verified flag write was lost to a crash (the x402 fulfill and
+    the rail verified-flag write are not one transaction)."""
+    try:
+        from sincor2.data_paths import orders_db_path
+
+        db_path = orders_db_path()
+        if not db_path.exists():
+            return False
+        conn = sqlite3.connect(str(db_path), timeout=5.0)
+        try:
+            row = conn.execute(
+                "SELECT status, tx_hash FROM x402_challenges "
+                "WHERE challenge_id=?", (challenge_id,),
+            ).fetchone()
+        finally:
+            conn.close()
+        if not row:
+            return False
+        status, stored_tx = row[0], (row[1] or "")
+        if status != "fulfilled":
+            return False
+        return (not tx_hash or not stored_tx
+                or stored_tx.lower() == tx_hash.lower())
+    except Exception:
+        logger.warning(
+            "[RAIL] sweeper: challenge-store read failed for %s",
+            challenge_id, exc_info=True)
+        return False
+
+
+def _list_orphaned_rail_challenges(limit: int = 50) -> List[Dict[str, Any]]:
+    """Fulfilled pack challenges with NO rail event: the settle died
+    between the x402 verify/fulfill and the rail event claim, so no
+    outbox row exists. The sweeper claims the event (the payment is
+    verified on file) and then fulfils it like any other candidate."""
+    try:
+        from sincor2.data_paths import orders_db_path
+
+        db_path = orders_db_path()
+        if not db_path.exists():
+            return []
+        conn = sqlite3.connect(str(db_path), timeout=5.0)
+        conn.row_factory = sqlite3.Row
+        try:
+            rows = conn.execute(
+                "SELECT challenge_id, resource_id, tx_hash, payer_wallet "
+                "FROM x402_challenges WHERE status='fulfilled' "
+                "AND resource_id LIKE ? ORDER BY created_at ASC LIMIT ?",
+                (f"{RAIL_RESOURCE_PREFIX}%", int(limit)),
+            ).fetchall()
+            challenges = [dict(r) for r in rows]
+        finally:
+            conn.close()
+    except Exception:
+        logger.warning("[RAIL] sweeper: orphan challenge scan failed",
+                       exc_info=True)
+        return []
+    orphans = []
+    for ch in challenges:
+        if _sku_for_resource(str(ch.get("resource_id") or "")) is None:
+            continue
+        if _get_rail_event(f"rail-{ch['challenge_id']}") is None:
+            orphans.append(ch)
+    return orphans
+
+
+def _sweep_one_rail_event(event: Dict[str, Any]) -> Dict[str, Any]:
+    """Complete fulfilment for one paid-but-unfulfilled rail event.
+
+    Server-side mirror of the settle pipeline's post-verify steps:
+    consumed-tx claim (idempotent) -> finalize once -> money gate ->
+    _fulfill_rail_pack. Never fulfils an event whose payment is not
+    verified on file.
+    """
+    event_id = str(event.get("event_id") or "")
+    challenge_id = str(event.get("challenge_id") or "")
+    pack_sku = str(event.get("pack_sku") or "")
+    pack = PACK_SKUS.get(pack_sku)
+    if not pack:
+        return {"event_id": event_id, "ok": False,
+                "error": "unknown_pack_sku"}
+    tx_hash = str(event.get("tx_hash") or "")
+
+    if not event.get("verified"):
+        # Crash between the x402 fulfill and the verified-flag write:
+        # the challenge store's fulfilled row is the verification record.
+        if not _challenge_fulfilled_on_file(challenge_id, tx_hash):
+            return {"event_id": event_id, "ok": False,
+                    "error": "payment_not_verified"}
+        _update_rail_event(event_id, verified=1)
+        event = _get_rail_event(event_id) or event
+
+    consumed = _claim_consumed_tx_for_pack(
+        tx_hash=tx_hash, challenge_id=challenge_id,
+        payer_wallet=str(event.get("payer_wallet") or ""))
+    if not consumed.get("ok"):
+        logger.warning(
+            "[RAIL] sweeper: settle for %s refused — tx consumed by %s:%s",
+            event_id, consumed.get("consumed_by_system"),
+            consumed.get("consumed_by_ref"))
+        return {"event_id": event_id, "ok": False,
+                "error": "tx_hash_already_used"}
+
+    _finalize_once(event_id=event_id, event=event, verify_result=None,
+                   pack_sku=pack_sku)
+
+    amount_usdc = pack["price_cents"] / 100
+    if not _rail_money_gate_allows(
+            event_id=event_id, challenge_id=challenge_id,
+            pack_sku=pack_sku, amount_usdc=amount_usdc, tx_hash=tx_hash):
+        _record_gate_denial(event_id, pack_sku)
+        _update_rail_event(event_id, fulfillment_status="gate_denied")
+        return {"event_id": event_id, "ok": False,
+                "error": "money_gate_denied"}
+
+    # Delivery goes to the buyer email recorded at claim time — never to
+    # any later caller (there is no caller here at all).
+    stored_details = _rail_event_details(event_id)
+    order_details = {
+        k: v for k, v in stored_details.items()
+        if k not in ("buyer_email", "buyer_name")
+    }
+    order = {
+        "event_id": event_id,
+        "customer_email": _buyer_email_on_file(event),
+        "customer_name": str(stored_details.get("buyer_name") or ""),
+        "payer_wallet": str(event.get("payer_wallet") or ""),
+        "pack_sku": pack_sku,
+        "amount": amount_usdc,
+        "tx_hash": tx_hash,
+        "challenge_id": challenge_id,
+        "details": order_details,
+    }
+    fulfillment = _fulfill_rail_pack(order)
+    if fulfillment.get("status") != "delivered":
+        return {"event_id": event_id, "ok": False,
+                "error": fulfillment.get("error", "fulfillment_failed"),
+                "fulfillment": fulfillment}
+    logger.info("[RAIL] sweeper fulfilled paid-but-unfulfilled event %s",
+                event_id)
+    return {"event_id": event_id, "ok": True, "status": "fulfilled",
+            "fulfillment": fulfillment}
+
+
+def sweep_unfulfilled_rail_events(limit: int = 50) -> Dict[str, Any]:
+    """Outbox sweeper (Base44 fix #8): complete fulfilment for every
+    paid-but-unfulfilled rail event, including orphaned pack challenges
+    whose settle died before the event claim. Idempotent — safe to run
+    on any cadence (cron / scheduler / CLI below). Returns a summary
+    with one result per candidate."""
+    results: List[Dict[str, Any]] = []
+    _processed: set = set()
+
+    for ch in _list_orphaned_rail_challenges(limit):
+        pack_sku = _sku_for_resource(str(ch.get("resource_id") or ""))
+        if pack_sku is None:
+            continue
+        pack = PACK_SKUS[pack_sku]
+        event, _is_new = _claim_rail_event(
+            challenge_id=str(ch["challenge_id"]), pack_sku=pack_sku,
+            payer_wallet=str(ch.get("payer_wallet") or ""),
+            tx_hash=str(ch.get("tx_hash") or ""),
+            amount_usdc=pack["price_cents"] / 100)
+        _update_rail_event(event["event_id"], verified=1)
+        event = _get_rail_event(event["event_id"]) or event
+        _processed.add(event["event_id"])
+        try:
+            results.append(_sweep_one_rail_event(event))
+        except Exception as exc:  # one bad event must not stop the sweep
+            logger.exception("[RAIL] sweeper failed for %s",
+                             event.get("event_id"))
+            results.append({"event_id": event.get("event_id"), "ok": False,
+                            "error": "sweep_failed", "detail": str(exc)})
+
+    for event in _list_unfulfilled_rail_events(limit):
+        if event.get("event_id") in _processed:
+            continue  # already attempted above as an orphan claim this run
+        try:
+            results.append(_sweep_one_rail_event(event))
+        except Exception as exc:  # one bad event must not stop the sweep
+            logger.exception("[RAIL] sweeper failed for %s",
+                             event.get("event_id"))
+            results.append({"event_id": event.get("event_id"), "ok": False,
+                            "error": "sweep_failed", "detail": str(exc)})
+
+    fulfilled = sum(1 for r in results if r.get("ok"))
+    logger.info("[RAIL] sweeper: %d candidate(s), %d fulfilled",
+                len(results), fulfilled)
+    return {"ok": True, "candidates": len(results),
+            "fulfilled": fulfilled, "results": results}
+
+
 # --- Flask blueprint ----------------------------------------------------------
 rail_bp = Blueprint("rail", __name__, url_prefix="/rail")
 
@@ -2827,3 +3065,18 @@ def init_rail_routes(app) -> None:
     app.register_blueprint(rail_bp)
     logger.info("[RAIL] registered /rail/checkout and /rail/settle "
                 "(packs + subscription plans)")
+
+
+if __name__ == "__main__":
+    # Base44 fix #8 entry point: run the fulfilment outbox sweeper once
+    # (cron/systemd friendly). Prints a JSON summary; exit code is 0 when
+    # the sweep itself ran, 1 when it crashed before completing.
+    import sys
+
+    logging.basicConfig(level=logging.INFO)
+    try:
+        _summary = sweep_unfulfilled_rail_events()
+    except Exception:
+        logger.exception("[RAIL] sweeper crashed")
+        sys.exit(1)
+    print(json.dumps(_summary, indent=2, default=str))

@@ -3,6 +3,7 @@ SINCOR Authentication System
 JWT-based authentication for protecting admin and sensitive endpoints
 """
 
+import hmac
 import os
 from datetime import timedelta
 from functools import wraps
@@ -118,7 +119,11 @@ class SINCORAuth:
         if not valid_password:
             valid_password = 'changeme123'
 
-        if username == valid_username and password == valid_password:
+        # Base44 fix #7: constant-time credential comparison (matches
+        # admin_api_key.py's hmac.compare_digest) — no timing oracle on
+        # the shared admin credential.
+        if (hmac.compare_digest(str(username), str(valid_username))
+                and hmac.compare_digest(str(password), str(valid_password))):
             # Create access and refresh tokens
             access_token = create_access_token(
                 identity=username,

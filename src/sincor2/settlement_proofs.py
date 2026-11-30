@@ -29,9 +29,12 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import os
 import time
 from typing import Any, Dict, Optional, Tuple
+
+# Base44 fix #1 (extended to the A2A surface): canonical positive opt-in
+# for simulated payment verification; dev_bypass_active() follows it.
+from sincor2.payment_verifier import simulated_verification_enabled
 
 logger = logging.getLogger(__name__)
 
@@ -172,6 +175,14 @@ def verify_proof_of_settlement(proof: Dict[str, Any]) -> Tuple[bool, str]:
 
 
 def dev_bypass_active() -> bool:
-    """True when on-chain payment checks are bypassed (dev/test envs)."""
-    env = os.getenv("FLASK_ENV", "production").lower()
-    return env in {"development", "dev", "test", "testing", "local"}
+    """True exactly when simulated payment verification is opted in.
+
+    Base44 fix #1 (extended to the A2A surface): the bypass state follows
+    the positive ``PAYMENT_VERIFY_SIMULATED=1`` opt-in — see
+    :func:`sincor2.payment_verifier.simulated_verification_enabled`, the
+    canonical definition — not ``FLASK_ENV``. A dev/test FLASK_ENV alone
+    no longer counts as bypassed, so ``dev_bypass`` proof labels are
+    produced (and this helper reports active) only while the opt-in is
+    armed.
+    """
+    return simulated_verification_enabled()

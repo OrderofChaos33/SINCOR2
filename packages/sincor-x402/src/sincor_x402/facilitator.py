@@ -9,10 +9,17 @@ HONESTY LABEL: ``LocalFacilitator`` performs structural checks only
 requirement it was handed). It does NOT verify EIP-712 signatures or touch
 a chain. Production plugs a real facilitator (e.g. Coinbase CDP) behind
 this same protocol.
+
+GUARD (Base44 fix #10): constructing ``LocalFacilitator`` raises unless
+the operator explicitly opts in with ``SINCOR_X402_LOCAL_FACILITATOR_DEV=1``.
+It must never be mounted on a serving path — note ``VerifiedEndpoint``
+defaults to it when no facilitator is passed, so that default now fails
+closed outside dev/test instead of silently accepting unverified payments.
 """
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
@@ -157,10 +164,31 @@ def _normalize_signature(signature: Any) -> str:
     return _normalize_hex_bytes(signature, "signature")
 
 
+LOCAL_FACILITATOR_DEV_ENV = "SINCOR_X402_LOCAL_FACILITATOR_DEV"
+
+
+def local_facilitator_dev_enabled() -> bool:
+    """True only when the operator explicitly opted into the reference
+    facilitator for local development/tests (Base44 fix #10)."""
+    return os.environ.get(LOCAL_FACILITATOR_DEV_ENV, "").strip() == "1"
+
+
 class LocalFacilitator:
-    """Structural reference facilitator. REFERENCE ONLY."""
+    """Structural reference facilitator. REFERENCE ONLY.
+
+    Construction raises RuntimeError unless
+    ``SINCOR_X402_LOCAL_FACILITATOR_DEV=1`` is set — see the module
+    docstring's GUARD note.
+    """
 
     def __init__(self) -> None:
+        if not local_facilitator_dev_enabled():
+            raise RuntimeError(
+                "LocalFacilitator is a structural REFERENCE implementation "
+                "(no EIP-712 verification, no chain access) and must not be "
+                "mounted on a serving path. Set "
+                "SINCOR_X402_LOCAL_FACILITATOR_DEV=1 to opt in for local "
+                "development/tests, or plug a real facilitator.")
         # Test observability: every requirement object this facilitator was
         # handed, in order. Lets tests prove the server passed its OWN
         # requirement, never the client's claimed one.
