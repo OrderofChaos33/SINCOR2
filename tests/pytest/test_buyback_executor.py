@@ -25,6 +25,10 @@ LIVE_APPROVAL = {
     "scope": "axm-buyback",
     "issued_at": "2026-10-12T00:00:00+00:00",
     "expires_at": "2999-01-01T00:00:00+00:00",
+    # W-224 fixed semantics: the approval is bound to the exact amount the
+    # tests execute (10**17 wei) and carries a single-use nonce.
+    "amount_wei": 10 ** 17,
+    "nonce": "unit-test-nonce-1",
     "note": "test approval",
 }
 
