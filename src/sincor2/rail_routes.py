@@ -2545,6 +2545,22 @@ def settle_rail_order(challenge_id: str, tx_hash: str, *,
 _SWEEP_CANDIDATE_STATUSES = ("pending", "failed", "gate_denied",
                              "pack_email_failed")
 
+#: W-233: how long a sweep claim may sit in 'sweeping' before the
+#: reaper presumes the claiming process dead and releases the claim.
+#: One event's sweep is seconds of work (the inline settle this
+#: outbox replaced measured 16.92s end to end, and that included the
+#: on-chain verify the sweeper usually skips), so 15 minutes is
+#: ~50x headroom: far too long for any live sweep, short enough that
+#: a stranded paid order heals on the next triggered pass instead of
+#: sitting in 'sweeping' forever.
+_SWEEP_CLAIM_STALE_SECONDS = 900.0
+
+#: details-JSON keys stamped atomically with the W-232 sweep claim
+#: (same UPDATE as the status flip — a claim never exists without
+#: its stamp) and removed atomically when the claim is released.
+_SWEEP_CLAIMED_AT_KEY = "sweep_claimed_at"
+_SWEEP_CLAIM_FROM_KEY = "sweep_claim_from_status"
+
 
 def _list_unfulfilled_rail_events(limit: int = 50) -> List[Dict[str, Any]]:
     """Paid-or-claimed rail events whose fulfilment never completed."""
@@ -2641,18 +2657,138 @@ def _claim_rail_event_for_sweep(event_id: str, from_status: str) -> bool:
     event. Without this claim, overlapping sweeps both ran
     _fulfill_rail_pack and the buyer got the delivery email twice (the
     deployment job was deduped by _finalize_once; the email was not).
+
+    W-233: the same UPDATE also stamps the claim time and the status
+    the event was claimed from into the event details, atomically with
+    the status flip — a claim never exists without its stamp, so the
+    stale-claim reaper (_reap_stale_sweep_claims) can tell a live
+    claim from a dead sweeper's leftover and return the event to
+    exactly the status it was claimed from.
     """
     conn = _connect_rail()
     try:
         cur = conn.execute(
-            "UPDATE rail_events SET fulfillment_status='sweeping' "
+            "UPDATE rail_events SET fulfillment_status='sweeping', "
+            "details=json_set(COALESCE(NULLIF(details, ''), '{}'), "
+            "'$.sweep_claimed_at', ?, '$.sweep_claim_from_status', ?) "
             "WHERE event_id=? AND fulfillment_status=?",
-            (event_id, from_status),
+            (_utc_now_iso(), from_status, event_id, from_status),
         )
         conn.commit()
         return cur.rowcount == 1
     finally:
         conn.close()
+
+
+def _sweep_claim_is_stale(details: Dict[str, Any]) -> bool:
+    """True when a sweep claim is old enough to presume orphaned
+    (W-233). A missing/unparseable claim timestamp counts as stale:
+    the W-233 claim stamps the row atomically with the status flip,
+    so a stamp-less 'sweeping' row can only be a leftover of the
+    pre-fix claim (which wrote no stamp) whose owner process is
+    gone. Orphan safety wins over the theoretical double-fulfil
+    window because every step a re-sweep re-runs is idempotent
+    (consumed-tx claim, _finalize_once's finalized flag, the
+    persisted pre-send thank_you_email_sent flag)."""
+    claimed_at = details.get(_SWEEP_CLAIMED_AT_KEY)
+    if not claimed_at:
+        return True
+    try:
+        ts = datetime.fromisoformat(str(claimed_at))
+    except ValueError:
+        return True
+    if ts.tzinfo is None:
+        ts = ts.replace(tzinfo=timezone.utc)
+    age = (datetime.now(timezone.utc) - ts).total_seconds()
+    return age > _SWEEP_CLAIM_STALE_SECONDS
+
+
+def _release_sweep_claim(event_id: str, claimed_at: Optional[str],
+                         to_status: str) -> bool:
+    """Atomically release one sweep claim (W-233): the row returns
+    from 'sweeping' to ``to_status`` only if it is still in 'sweeping'
+    AND still carries the exact claim stamp the caller read
+    (``claimed_at=None`` matches a stamp-less pre-fix row). If the
+    owning sweeper finished (a terminal status was written), handed
+    its claim back (status already changed), or a new sweep re-claimed
+    the event (fresh stamp), the UPDATE matches nothing and the live
+    state is left untouched — a release can never resurrect a finished
+    event or steal a live claim. The stamp keys are removed in the
+    same UPDATE. ``to_status`` is validated against the sweep
+    candidate statuses; anything else falls back to 'pending'."""
+    if to_status not in _SWEEP_CANDIDATE_STATUSES:
+        to_status = "pending"
+    conn = _connect_rail()
+    try:
+        if claimed_at is None:
+            cur = conn.execute(
+                "UPDATE rail_events SET fulfillment_status=?, "
+                "details=json_remove(details, '$.sweep_claimed_at', "
+                "'$.sweep_claim_from_status') "
+                "WHERE event_id=? AND fulfillment_status='sweeping' "
+                "AND json_extract(details, '$.sweep_claimed_at') IS NULL",
+                (to_status, event_id),
+            )
+        else:
+            cur = conn.execute(
+                "UPDATE rail_events SET fulfillment_status=?, "
+                "details=json_remove(details, '$.sweep_claimed_at', "
+                "'$.sweep_claim_from_status') "
+                "WHERE event_id=? AND fulfillment_status='sweeping' "
+                "AND json_extract(details, '$.sweep_claimed_at')=?",
+                (to_status, event_id, claimed_at),
+            )
+        conn.commit()
+        return cur.rowcount == 1
+    finally:
+        conn.close()
+
+
+def _reap_stale_sweep_claims(limit: int = 50) -> int:
+    """Release sweep claims whose owner is presumed dead (W-233).
+
+    The W-232 claim is released by the owner's ``finally`` block —
+    which never runs when the process dies mid-sweep (crash, kill,
+    deploy restart), stranding the paid event in 'sweeping' forever:
+    'sweeping' is not a candidate status, so no later sweep ever
+    re-lists it. This reaper runs at the head of every sweep pass:
+    each 'sweeping' row whose claim is stale is returned — via the
+    compare-and-swap in _release_sweep_claim — to the status it was
+    claimed from, so the same pass lists and fulfils it like any
+    other candidate. Fresh claims are never touched. Returns the
+    number of claims actually released."""
+    conn = _connect_rail()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM rail_events "
+            "WHERE fulfillment_status='sweeping' "
+            "ORDER BY created_at ASC LIMIT ?",
+            (int(limit),),
+        ).fetchall()
+        sweeping = [dict(r) for r in rows]
+    finally:
+        conn.close()
+    reaped = 0
+    for event in sweeping:
+        try:
+            details = json.loads(event.get("details") or "{}") or {}
+        except (TypeError, ValueError):
+            details = {}
+        if not _sweep_claim_is_stale(details):
+            continue
+        claimed_at = details.get(_SWEEP_CLAIMED_AT_KEY)
+        from_status = str(details.get(_SWEEP_CLAIM_FROM_KEY) or "pending")
+        if _release_sweep_claim(
+                str(event.get("event_id") or ""),
+                str(claimed_at) if claimed_at else None, from_status):
+            reaped += 1
+            logger.warning(
+                "[RAIL] sweeper: reaped stale sweep claim on %s "
+                "(claimed at %s) — returned to '%s' for re-sweep",
+                event.get("event_id"), claimed_at or "<pre-fix, no stamp>",
+                from_status if from_status in _SWEEP_CANDIDATE_STATUSES
+                else "pending")
+    return reaped
 
 
 def _sweep_one_rail_event(event: Dict[str, Any]) -> Dict[str, Any]:
@@ -2683,6 +2819,13 @@ def _sweep_one_rail_event(event: Dict[str, Any]) -> Dict[str, Any]:
             "— skipping", event_id)
         return {"event_id": event_id, "ok": False,
                 "error": "already_claimed"}
+    # This claim's stamp (W-233): the finally below releases ONLY
+    # this claim, via the same compare-and-swap the reaper uses. If
+    # the claim was reaped as stale and a new sweep re-claimed the
+    # event, the stamp no longer matches and the live claim is left
+    # untouched — an unconditional status write here could hand a
+    # live claim back mid-fulfilment and reopen the W-232 race.
+    claim_stamp = _rail_event_details(event_id).get(_SWEEP_CLAIMED_AT_KEY)
     try:
         return _sweep_one_rail_event_claimed(event)
     finally:
@@ -2690,8 +2833,10 @@ def _sweep_one_rail_event(event: Dict[str, Any]) -> Dict[str, Any]:
             current = _get_rail_event(event_id)
             if current is not None and \
                     current.get("fulfillment_status") == "sweeping":
-                _update_rail_event(event_id,
-                                   fulfillment_status=prior_status)
+                _release_sweep_claim(
+                    event_id,
+                    str(claim_stamp) if claim_stamp else None,
+                    prior_status)
         except Exception:
             logger.warning(
                 "[RAIL] sweeper: could not release claim on %s",
@@ -2776,6 +2921,11 @@ def sweep_unfulfilled_rail_events(limit: int = 50) -> Dict[str, Any]:
     results: List[Dict[str, Any]] = []
     _processed: set = set()
 
+    # W-233: release claims whose sweeper died mid-sweep BEFORE
+    # listing candidates, so a reaped event returns to a candidate
+    # status and is fulfilled by this same pass.
+    reaped = _reap_stale_sweep_claims(limit)
+
     for ch in _list_orphaned_rail_challenges(limit):
         pack_sku = _sku_for_resource(str(ch.get("resource_id") or ""))
         if pack_sku is None:
@@ -2809,10 +2959,11 @@ def sweep_unfulfilled_rail_events(limit: int = 50) -> Dict[str, Any]:
                             "error": "sweep_failed", "detail": str(exc)})
 
     fulfilled = sum(1 for r in results if r.get("ok"))
-    logger.info("[RAIL] sweeper: %d candidate(s), %d fulfilled",
-                len(results), fulfilled)
+    logger.info("[RAIL] sweeper: %d candidate(s), %d fulfilled, "
+                "%d stale claim(s) reaped",
+                len(results), fulfilled, reaped)
     return {"ok": True, "candidates": len(results),
-            "fulfilled": fulfilled, "results": results}
+            "fulfilled": fulfilled, "reaped": reaped, "results": results}
 
 
 # --- Flask blueprint ----------------------------------------------------------
