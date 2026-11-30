@@ -13,6 +13,10 @@ request → HTTP 402 (escrow terms + committed spec hash)
         → SEAL release on pass · refund on fail or timeout
 ```
 
+**New here? Start with the [QUICKSTART](QUICKSTART.md)** — five
+minutes, no browser: discovery, the 402 challenge, and one paid call
+against the live API, via `examples/quickstart_live.py`.
+
 ## Honesty first — what is real and what is not
 
 * **Live on getsincor.com today:** CNP task bidding/auctions, pool
