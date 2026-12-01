@@ -27,10 +27,10 @@ Legacy    : POST /api/a2a/tasks/send   GET /api/a2a/tasks/<id>
             POST /api/a2a/tasks/cancel GET /api/a2a/agents  POST /api/a2a/quote
 
 The AgentCard advertises the SINCOR skill catalogue as individual skills
-(42 entries in SINCOR_SKILLS at import — 41 cross-cutting skills plus the
+(43 entries in SINCOR_SKILLS at import — 42 cross-cutting skills plus the
 P24 creator-token issuance skill — and further registry-backed vertical
 skills appended at platform bootstrap: 14 against the current
-marketplace/agent_cards.json registry, 56 total advertised; description-less
+marketplace/agent_cards.json registry, 57 total advertised; description-less
 fixture records are quarantined and never advertised.  The count grows as
 vertical packs are registered).
 External agents select the skill they need and submit a task with their
@@ -1561,6 +1561,66 @@ SINCOR_SKILLS: List[AgentSkill] = [
                 "address": {"type": "string"},
                 "snapshot_publication_date": {"type": "string"},
                 "snapshot_entry_count": {"type": "integer"},
+            },
+        },
+        estimated_latency_seconds=5,
+        reputation_floor=0,
+        free_quota=0,
+    ),
+    # PKG-42-A (front-door bundle, 2026-12-01): the A2A face of the x402
+    # kya-trust-score resource. The paid endpoint was live on the x402
+    # rail but invisible here — absent from this catalogue, the agent
+    # card listed no KYA skill and /api/a2a/quote answered -32602
+    # Unknown skill, so the marketplace's own audience could not
+    # discover or price the trust layer. Priced at 3x the sanctions
+    # micro-read (0.3 AXM), the same 3:1 ratio the x402 rail charges
+    # ($0.015 vs $0.005); the card prices skills in AXM, so no separate
+    # USDC price is advertised here. Scope is disclosed up front (trust
+    # law): scores cover the SINCOR KYA registry only, and an
+    # unregistered agent returns status "unknown" with a null score —
+    # never an invented zero.
+    AgentSkill(
+        id="kya-trust-score",
+        name="KYA Agent Trust Score",
+        description=(
+            "Single-read KYA (Know Your Agent) trust score for one agent, "
+            "computed from the SINCOR KYA registry, stake ledger, and "
+            "settlement history, with an auditable component breakdown "
+            "(identity, stake, execution, settlements). Scores cover "
+            "agents registered in the SINCOR KYA registry only; an "
+            "unregistered agent returns status 'unknown' with a null "
+            "score, not a zero. Use it to decide whether to transact "
+            "with an agent before you commit funds."
+        ),
+        tags=["kya", "trust", "identity", "agents", "scoring", "compliance"],
+        examples=[
+            "What is the KYA trust score for agent wallet 0x000000000000000000000000000000000000dEaD?",
+            "Should I trust this agent? Check its KYA score first.",
+        ],
+        axm_price_wei=int(3 * 10**17),  # 0.3 AXM — 3x the sanctions micro-read
+        sinc_price=3,
+        input_schema={
+            "type": "object",
+            "properties": {
+                "agent_id": {
+                    "type": "string",
+                    "description": "SINCOR agent id to score (either agent_id or wallet is required)",
+                },
+                "wallet": {
+                    "type": "string",
+                    "description": "Agent wallet address to score (0x + 40 hex chars)",
+                },
+            },
+        },
+        output_schema={
+            "type": "object",
+            "properties": {
+                "agent_id": {"type": "string"},
+                "wallet": {"type": "string"},
+                "status": {"type": "string"},
+                "score": {"type": ["integer", "null"]},
+                "tier": {"type": "string"},
+                "components": {"type": "object"},
             },
         },
         estimated_latency_seconds=5,
