@@ -714,6 +714,77 @@ class StakeLedger:
             except (TypeError, ValueError):
                 return 0
 
+    def lock_snapshot(self) -> Dict[str, Dict[str, int]]:
+        """Snapshot of every live lock: {agent_id: {task_id: wei}}.
+
+        Pure read (never creates agent records, never mutates).  Used
+        by the stake-lock reconciliation sweep
+        (``sincor2.a2a_stake_reconciliation``), which joins this map
+        against the task fabric — the join no lifecycle path performs,
+        which is exactly how locks orphan when a task record vanishes.
+        Zero/garbage entries are omitted.
+        """
+        with self._lock:
+            out: Dict[str, Dict[str, int]] = {}
+            for agent_id, rec in self._data.get("agents", {}).items():
+                if not isinstance(rec, dict):
+                    continue
+                locks: Dict[str, int] = {}
+                for task_id, raw in (rec.get("locks") or {}).items():
+                    try:
+                        amount = int(raw)
+                    except (TypeError, ValueError):
+                        continue
+                    if amount > 0:
+                        locks[str(task_id)] = amount
+                if locks:
+                    out[str(agent_id)] = locks
+            return out
+
+    def adjudicated_task_ids(self) -> set:
+        """Task ids carrying an adjudication/slash record.  Pure read.
+
+        One scan of the event journal (``task_was_adjudicated`` is the
+        per-task form).  The reconciliation sweep treats these tasks
+        as disputed: their stake belongs to the adjudicator's ruling,
+        never to a sweeper.
+        """
+        with self._lock:
+            return {
+                str(e.get("task_id"))
+                for e in self._data.get("events", [])
+                if isinstance(e, dict)
+                and e.get("kind") in ("adjudicated", "slash")
+                and e.get("task_id")
+            }
+
+    def release_orphan(self, agent_id: str, task_id: str,
+                       reason: str = "") -> int:
+        with self._locked_txn():
+            return self._release_orphan_impl(agent_id, task_id, reason)
+
+    def _release_orphan_impl(self, agent_id: str, task_id: str,
+                             reason: str = "") -> int:
+        """Unlock a task lock whose settlement path can never run.
+
+        Same accounting as :meth:`_release_impl` — the lock simply
+        returns to available — but journaled as ``release_orphan`` so
+        a reconciliation release is distinguishable in the audit log
+        from a lifecycle release (loser at close, winner at
+        settlement).  Only the stake-lock reconciliation sweep calls
+        this, and only for locks it classified as orphaned (task
+        absent from the fabric, or terminal with no pending
+        settlement).
+        """
+        rec = self._agent(agent_id)
+        amount = int(rec["locks"].pop(task_id, "0"))
+        if amount:
+            self._event("release_orphan", agent_id=agent_id,
+                        task_id=task_id, amount_wei=str(amount),
+                        reason=str(reason or ""))
+            self._save()
+        return amount
+
     # -- slashing (adjudicator only) -------------------------------------------
     def _check_adjudicator(self, adjudicator: Optional[str]) -> str:
         expected = os.environ.get(ADJUDICATOR_ENV, "").strip()
