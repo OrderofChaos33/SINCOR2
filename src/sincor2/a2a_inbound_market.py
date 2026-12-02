@@ -259,7 +259,10 @@ def refresh_stale_listings() -> List[Dict[str, Any]]:
 
     - Any biddable task past its ``listing_expires_at`` is marked expired
       (reason ``listing_ttl``) — except ``auto_refresh`` seed listings,
-      whose TTL is extended so the standing board never goes dark.
+      whose TTL is extended so the standing board never goes dark, and
+      except tasks holding commits/bids: those are closed through
+      ``close_auction`` instead, so their stake is settled (ghost slash
+      / loser release) rather than orphaned by an inline expiry.
     - Seed listings (``auto_refresh``) that a permissionless ``close()``
       expired via ``auction_timeout`` with zero commits are revived.
     """
@@ -267,6 +270,7 @@ def refresh_stale_listings() -> List[Dict[str, Any]]:
     ts = _now_ms()
     ttl = listing_ttl_ms()
     changed: List[Dict[str, Any]] = []
+    ttl_close_task_ids: List[str] = []
 
     def _reanchor(task: Dict[str, Any]) -> None:
         _reanchor_listing(task, ts, ttl)
@@ -279,6 +283,11 @@ def refresh_stale_listings() -> List[Dict[str, Any]]:
         # tasks, ~17.5k commit keys) ~10^8 string scans per call, and
         # this sweep runs on every GET /v1/a2a/tasks (plus bid paths).
         committed_task_ids = {k.split("\x00", 1)[0] for k in fabric.commits}
+        # Tasks with any auction participant (a commit, or a bid) hold
+        # — or held — stake whose settlement close_auction owns.
+        participant_task_ids = committed_task_ids | {
+            str(b.get("task_id")) for b in fabric.bids.values()
+            if isinstance(b, dict) and b.get("task_id")}
         for task in fabric.tasks.values():
             task_id = task.get("task_id")
             has_commits = task_id in committed_task_ids
@@ -288,6 +297,21 @@ def refresh_stale_listings() -> List[Dict[str, Any]]:
                 if listing_exp is not None and ts > int(listing_exp):
                     if task.get("auto_refresh"):
                         task["listing_expires_at"] = ts + ttl
+                    elif task_id in participant_task_ids:
+                        # Committed/bid-on tasks are NOT expired inline:
+                        # this branch used to mark them expired with no
+                        # stake settlement at all (no ghost slash, no
+                        # loser release), orphaning every lock on the
+                        # task.  close_auction owns stake settlement
+                        # for every auction outcome, so the close is
+                        # deferred to just after this locked loop (the
+                        # fabric lock is not reentrant) and run there.
+                        # If the close itself defers (reveal window
+                        # still open, escrow-cap close_blocked), the
+                        # task stays open and a later sweep retries —
+                        # settlement stays exactly-once, in close.
+                        ttl_close_task_ids.append(task_id)
+                        continue
                     else:
                         task["state"] = "expired"
                         task["expired_reason"] = "listing_ttl"
@@ -308,6 +332,21 @@ def refresh_stale_listings() -> List[Dict[str, Any]]:
                 task.pop("expired_reason", None)
                 task.pop("expired_at", None)
                 changed.append(dict(task))
+    # Listing-TTL closes for tasks with auction participants, run
+    # outside the fabric lock (close_auction takes it itself, and the
+    # lock is not reentrant).  Fail-safe per task: a failed close
+    # leaves the task open for the next sweep, never bricks the
+    # listing refresh.  Only tasks the close actually transitioned
+    # join `changed` (close_auction persists its own transitions).
+    for close_task_id in ttl_close_task_ids:
+        try:
+            snap = close_auction(close_task_id)
+        except Exception as err:
+            logger.warning("listing-TTL close failed for task %s: %s",
+                           close_task_id, err)
+            continue
+        if snap and snap.get("state") not in ("open", "auction"):
+            changed.append(dict(snap))
     if changed:
         _save_tasks(fabric)
         _invalidate_tasks_snapshot(fabric)
@@ -1231,6 +1270,7 @@ def close_auction(task_id: str) -> Optional[Dict[str, Any]]:
         # (Rebased onto W-78: runs BEFORE the escrow-cap walk below, so
         # the cap walk only ever sees eligible candidates.)
         eligible_cands: List[Dict[str, Any]] = []
+        excluded_bidders: List[str] = []
         for _bid in cands:
             try:
                 axm_antigaming.check_bid_eligibility(
@@ -1240,6 +1280,7 @@ def close_auction(task_id: str) -> Optional[Dict[str, Any]]:
                                "winner selection: %s",
                                _bid.get("bid_id"), _bid.get("agent_id"),
                                _err)
+                excluded_bidders.append(str(_bid.get("agent_id")))
             else:
                 eligible_cands.append(_bid)
         cands = eligible_cands
@@ -1250,6 +1291,12 @@ def close_auction(task_id: str) -> Optional[Dict[str, Any]]:
                 task["ghosted_commits"] = ghosted
             snap = dict(task)
             tags = list(task.get("tags") or [])
+            # Excluded revealed bidders are losers for stake purposes
+            # (per the re-validation comment above): their locks are
+            # released by the settlement block below.  Before this,
+            # they were never added to losers in ANY branch, so an
+            # all-excluded close orphaned every excluded lock.
+            losers = list(excluded_bidders)
             # Wire-up: release the pool backing — no winner, no payout.
             # Fail-safe: never bricks the close on accounting.
             try:
@@ -1316,8 +1363,12 @@ def close_auction(task_id: str) -> Optional[Dict[str, Any]]:
                 close_blocked = True
             else:
                 close_blocked = False
+                # Eligible non-winners plus the anti-gaming-excluded
+                # revealed bidders: all are losers for stake purposes,
+                # released by the settlement block below.
                 losers = [b["agent_id"] for b in cands
                           if b["agent_id"] != winner["agent_id"]]
+                losers += excluded_bidders
                 task.update({
                     "state": "assigned",
                     "assigned_to": winner["agent_id"],
@@ -1579,6 +1630,21 @@ def expire_stale_assignments() -> List[Dict[str, Any]]:
         reconcile_allocations(apply=True)
     except Exception as err:
         logger.warning("pool allocation reconciliation failed: %s", err)
+    # Stake-lock reconciliation: the same stranded-accounting failure
+    # mode as the pool sweep above, one ledger over.  Every stake
+    # release is driven by a live task record, so a swallowed release
+    # failure — or a task record that leaves the store entirely —
+    # orphans the lock forever (sincor-liveness-02: 89.726 of 90 AXM
+    # locked against tasks that no longer exist).  Sweep the ledger's
+    # lock map against the task fabric on this function's existing
+    # cadence; the sweep's exclusion set (assigned-awaiting-proof,
+    # sybil-held, disputed) is never released.  Fail-safe like
+    # everything else here: never bricks expiry on accounting.
+    try:
+        from sincor2.a2a_stake_reconciliation import reconcile_stake_locks
+        reconcile_stake_locks(apply=True)
+    except Exception as err:
+        logger.warning("stake lock reconciliation failed: %s", err)
     return expired
 
 
