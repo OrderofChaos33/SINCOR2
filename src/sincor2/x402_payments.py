@@ -1050,6 +1050,12 @@ def create_challenge(resource_id: str, *, source_key: str = "") -> dict[str, Any
                 "{challenge_id, payer_wallet, signature} to /api/x402/challenge-bind"
             ),
         },
+        # PKG-41-A (front-door bundle, 2026-12-01): name the working
+        # fulfillment endpoint in the 402 body — after payment, the
+        # paid call is POST /api/paid/<resource_id> with the access
+        # token (a POST to /x402/<resource_id> itself also works; it
+        # is the URL the Bazaar declaration advertises).
+        "paid_endpoint": f"/api/paid/{resource_id}",
         "message": (
             f"Send {resource['amount_display']} {resource['token']} "
             f"to {resource['treasury']} on Base after binding your wallet"

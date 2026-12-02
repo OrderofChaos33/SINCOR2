@@ -12,6 +12,10 @@ This probe encodes the paid-surface checklist
 it against EVERY declared method of OUR x402 paid surface — not just GET:
 
   GET  /x402/<resource_id>          -> 402 challenge (JSON envelope)
+  POST /x402/<resource_id>          -> 402 challenge when no access token presented
+                                       (PKG-41-A: the Bazaar declaration advertises
+                                       POST to this URL, so POST is a declared method
+                                       delegated to the /api/paid leader flow)
   POST /api/x402/challenge-bind     -> 402 once the wallet-ownership bind succeeds
   POST /api/x402/verify             -> 402 while the treasury transfer is pending
   GET  /api/paid/<resource_id>      -> 402 challenge when no access token presented
@@ -238,6 +242,8 @@ def _fetch_402(case: str, client, monkeypatch):
 
     if case == "challenge_get":
         return client.get(f"/x402/{RESOURCE}", query_string={"wallet": WALLET})
+    if case == "challenge_post":
+        return client.post(f"/x402/{RESOURCE}", json={"payer_wallet": WALLET})
     if case == "paid_get":
         return client.get(f"/api/paid/{RESOURCE}", query_string={"wallet": WALLET})
     if case == "paid_post":
@@ -270,10 +276,12 @@ def _fetch_402(case: str, client, monkeypatch):
 
 
 #: Every declared method on our x402 paid endpoints (not just GET).
-CASES = ["challenge_get", "bind_post", "verify_post", "paid_get", "paid_post"]
+CASES = ["challenge_get", "challenge_post", "bind_post", "verify_post",
+         "paid_get", "paid_post"]
 
 CASE_PATHS = {
     "challenge_get": f"/x402/{RESOURCE}",
+    "challenge_post": f"/x402/{RESOURCE}",
     "bind_post": "/api/x402/challenge-bind",
     "verify_post": "/api/x402/verify",
     "paid_get": f"/api/paid/{RESOURCE}",
@@ -281,8 +289,10 @@ CASE_PATHS = {
 }
 
 #: (undeclared method, path) pairs — each must 405 with a JSON body.
+#: (POST /x402/<id> left this list in PKG-41-A: it is a declared method
+#: now — see the challenge_post case above.)
 UNDECLARED = [
-    ("POST", f"/x402/{RESOURCE}"),
+    ("DELETE", f"/x402/{RESOURCE}"),
     ("GET", "/api/x402/challenge-bind"),
     ("DELETE", f"/api/paid/{RESOURCE}"),
     ("PUT", f"/api/paid/{RESOURCE}"),

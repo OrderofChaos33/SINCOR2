@@ -4058,11 +4058,44 @@ def attach_market_routes(bp: Blueprint) -> None:
         """Public pool status: reserve / funded / allocated / available,
         plus aggregate ledger verification (W-101 wiring: verify_ledger()
         previously had no production caller, so ledger drift sat
-        undetected at runtime)."""
+        undetected at runtime).
+
+        PKG-43-A (front-door bundle, 2026-12-01): the default response
+        is the scalar summary plus the FIRST PAGE of allocations —
+        ``BountyPool.status()`` embeds every allocation record with its
+        full state history (~4.47 MB / 15k+ records on the live ledger),
+        which made the marketplace's proof-of-reserves its most
+        expensive call and silently ignored every query param. The
+        paginated slice follows the /v1/a2a/tasks envelope conventions
+        (``page`` 1-based, ``per_page`` default 20, max 100; garbage
+        values are a JSON 400). ``?full=1`` preserves the exact legacy
+        payload for auditors, and the default response points at it
+        via ``full_ledger_url``. In-process ``status()`` is unchanged —
+        the reconciliation pass still iterates the full list.
+        """
         from sincor2.a2a_bounty_pool import bounty_pool
         pool = bounty_pool()
         data = pool.status()
         data["ledger_verification"] = pool.verify_ledger()
+        if (request.args.get("full") or "").strip().lower() in (
+                "1", "true", "yes"):
+            return jsonify(data), 200
+        try:
+            page = max(1, int(request.args.get("page") or 1))
+            per_page = min(
+                100, max(1, int(request.args.get("per_page") or 20)))
+        except (TypeError, ValueError):
+            return _http_error("page and per_page must be integers", 400)
+        allocations = data.pop("allocations", [])
+        total = len(allocations)
+        pages = max(1, (total + per_page - 1) // per_page)
+        start = (page - 1) * per_page
+        data["allocations"] = allocations[start:start + per_page]
+        data["allocations_total"] = total
+        data["allocations_page"] = page
+        data["allocations_per_page"] = per_page
+        data["allocations_pages"] = pages
+        data["full_ledger_url"] = "/v1/a2a/pool?full=1"
         return jsonify(data), 200
 
     @bp.get("/v1/a2a/pool/verify")

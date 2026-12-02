@@ -802,16 +802,33 @@ def _x402_walletless_offer(resource_id):
         'asset': payment['asset'],
         'payment': payment,
         'accepts': [payment],
+        # PKG-41-A (front-door bundle, 2026-12-01): name the working
+        # fulfillment endpoint in the 402 body. The paid call itself
+        # also works as a POST to this resource URL (see x402_challenge),
+        # which is what the Bazaar declaration advertises.
+        'paid_endpoint': f'/api/paid/{resource_id}',
         'note': 'Discovery offer only — pass ?wallet=<your 0x address> '
                 '(or payer_wallet in the JSON body) to receive a '
                 'payable challenge.',
     }
 
 
-@bp.route('/x402/<resource_id>', methods=['GET'])
+@bp.route('/x402/<resource_id>', methods=['GET', 'POST'])
 @limiter.limit("200 per hour")
 def x402_challenge(resource_id):
-    """HTTP 402 Payment Required — token micropayment challenge."""
+    """HTTP 402 Payment Required — token micropayment challenge.
+
+    PKG-41-A (front-door bundle, 2026-12-01): POST is delegated to the
+    paid-resource flow (x402_paid_resource). The Bazaar discovery
+    declaration embedded in every 402 advertises this URL with
+    method POST; the route previously accepted GET only, so a standard
+    x402 client following discovery literally received a 405 on step
+    one. A POST now behaves exactly like POST /api/paid/<resource_id>:
+    free-ration serve when the caller has ration left, otherwise the
+    same 402 challenge minting (wallet from the JSON body).
+    """
+    if request.method == 'POST':
+        return x402_paid_resource(resource_id)
     if not X402_AVAILABLE:
         return jsonify({'error': 'x402_unavailable'}), 503
     from sincor2.x402_payments import (
