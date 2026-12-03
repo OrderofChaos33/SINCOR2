@@ -72,7 +72,7 @@ def _view(product: dict) -> dict:
             "price_line": (
                 "Ask now"
                 if nxt.get("price_hidden")
-                else f"From {nxt.get('price_display') or f'${nxt['price_usd']}'}"
+                else "From " + (nxt.get("price_display") or f"${nxt['price_usd']}")
             ),
         }
         for nxt in (storefront.get_product(s) for s in view.get("next_steps", ()))
