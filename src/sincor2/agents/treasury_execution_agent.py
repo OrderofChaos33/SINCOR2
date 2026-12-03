@@ -7,8 +7,8 @@ realized fees. Designed to operate while the operator is away.
 Safety architecture (non-negotiable):
 - Default mode = INTENT_QUEUE + measurement. No broadcast.
 - Live broadcast requires ALL of:
-    EXECUTE_LIVE=1 (now defaults ON after founder HOLD lift)
-    ONCHAIN_EXECUTOR_PRIVATE_KEY (or POLYCLAW-style aliases)
+    EXECUTE_LIVE=1 (defaults OFF in source — a clone cannot spend)
+    ONCHAIN_EXECUTOR_PRIVATE_KEY (or TREASURY_EXEC_PRIVATE_KEY)
     Kill switch NOT tripped
 - Hard daily capital cap (default $150)
 - Hard single-tx cap (default $110)
@@ -57,8 +57,9 @@ AUDIT_LOG = Path(os.getenv("TREASURY_EXEC_AUDIT", "data/treasury_exec_audit.json
 # WITHOUT the marker is treated as tampered (fail closed = tripped).
 _HALT_MARKER = "SINCOR-TREASURY-HALT-V1"
 
-# Founder HOLD lift: default live if env omitted. Explicit EXECUTE_LIVE=0 still blocks.
-EXECUTE_LIVE = os.getenv("EXECUTE_LIVE", "1").strip().lower() in ("1", "true", "yes")
+# Default in source stays false so a clone cannot spend (HOLD.md);
+# live requires explicit EXECUTE_LIVE=1 in the environment.
+EXECUTE_LIVE = os.getenv("EXECUTE_LIVE", "0").strip().lower() in ("1", "true", "yes")
 
 
 def _utc() -> str:
@@ -223,10 +224,12 @@ class TreasuryExecutionAgent:
         self.max_single = MAX_SINGLE_TX_USD
 
     def _resolve_key(self) -> Optional[str]:
+        # Treasury-specific names ONLY. POLYCLAW_PRIVATE_KEY is the
+        # Polymarket trading key and must never arm the treasury agent
+        # (Base44 round 2): one key, one system.
         for name in (
             "ONCHAIN_EXECUTOR_PRIVATE_KEY",
             "TREASURY_EXEC_PRIVATE_KEY",
-            "POLYCLAW_PRIVATE_KEY",
         ):
             raw = os.getenv(name, "").strip()
             if not raw:

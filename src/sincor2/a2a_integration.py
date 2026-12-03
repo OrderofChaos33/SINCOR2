@@ -5383,7 +5383,11 @@ def _bind_paid_send(*, tx_hash: str, skill_id: str, skill_price: int,
         # failed / malformed), so production stays fail-closed via
         # is_verified below; the proceed-branch is reachable only when
         # the legacy verifier accepts without chain data (dev/test
-        # seams), where the pre-binding reconcile semantics apply.
+        # seams). The chain data is not binding-grade, but the LEDGER
+        # claim is (Base44 round 2): the tx is consumed through the
+        # same reserve_payment registry claim the binding path uses,
+        # BEFORE reconciling — a hash the registry already holds (for
+        # any other entitlement) is refused, never silently re-spent.
         if not PaymentVerifier.is_verified(tx_hash, skill_price):
             return {"error": _err(
                 f"Payment tx {tx_hash} could not be verified on Base. "
@@ -5393,11 +5397,26 @@ def _bind_paid_send(*, tx_hash: str, skill_id: str, skill_price: int,
         logger.warning(
             "A2A payment for tx %s accepted via legacy verifier without "
             "binding-grade chain data", tx_hash)
+        try:
+            res = _payment_binding.reserve_payment(
+                tx_hash=tx_hash, chain_id=CHAIN_ID, skill_id=skill_id,
+                caller_wallet=owner_wallet, amount_wei=skill_price,
+                quote_id=quote_id or "", payload_digest=digest,
+                idempotency_key=idem_key or "",
+            )
+        except _payment_binding.PaymentBindingError as exc:
+            data: Dict[str, Any] = {"error": exc.kind, **exc.detail}
+            if exc.kind in ("conflict", "credit_due"):
+                data["http_status"] = 409
+            return {"error": _err(
+                f"Payment rejected ({exc.kind}): {exc}",
+                code=-32002, rpc_id=rpc_id, data=data,
+            )}
         axm_paid, pay_err = _reconcile_axm_paid(
             tx_hash, claimed_wei, rpc_id)
         if pay_err:
             return {"error": pay_err}
-        return {"axm_paid": axm_paid, "payment": None}
+        return {"axm_paid": axm_paid, "payment": res["payment"]}
 
     sender_total = int(
         details.get("sender_totals", {}).get(owner_wallet.lower(), 0))
