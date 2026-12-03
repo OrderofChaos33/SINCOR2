@@ -1287,6 +1287,13 @@ from sincor2.blueprints.store import store_bp as _store_bp
 
 app.register_blueprint(_store_bp)
 
+# Free public VENOM scan: /scan — upload code/config, get a secrets-
+# exposure rating + findings + the Pilot upsell. Static analysis only;
+# uploads are read in memory and never stored (see blueprints/scan.py).
+from sincor2.blueprints.scan import scan_bp as _scan_bp
+
+app.register_blueprint(_scan_bp)
+
 # Public observability surfaces: /status + /skills (read-only aggregates;
 # the third surface, GET /v1/a2a/pool/verify, rides the a2a blueprint).
 from sincor2.blueprints.observability import observability_bp as _observability_bp

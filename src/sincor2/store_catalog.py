@@ -22,11 +22,34 @@ Hard exclusions — never listed, never given a checkout:
   products), P17 (SINCOR's own trading book — not a purchasable offer),
   P41 (un-offered until the founder decides the W-218 question).
 
+Public-listing floor (founder directive, 2026-12-03, corrected the
+same day): SINCOR is a premium standard, not a budget option — nothing
+is publicly offered under $3,500. Every record priced under the floor
+is UNLISTED, never deleted: the record and its recorded PayPal
+instruments stay in this file, intact, so offers already made
+privately keep working payment links; the storefront simply never
+renders the product. Inside the P53 VENOM record the same rule runs
+per checkout option: the Pilot ($3,500) and the Flagship BITE ($9,500)
+stay listed and buyable, while the Indie BITE and the ANTIVENOM Roving
+tiers are flagged unlisted on the option itself — recorded and
+resolvable, never rendered. The same per-option rule runs inside
+the P51 Industry Vertical Swarms record: the $50,000 engagement stays
+listed and buyable while its $3,000/mo platform-fee subscribe option
+is flagged unlisted — under the floor, never rendered, still recorded.
+PARAHELION is the flagship engagement
+above the reviews: inquiry-only. Its first-year price ($33,000) lives
+in the record as price_usd for internal use only: price_hidden keeps
+the number off every rendered page, and the only public call to
+action is "Ask now" — a meeting request, never a checkout.
+
 Badges: only marks SINCOR can truthfully claim today. There is a BBB
-*profile* (activated 2026-11-28) — a listing, not an accreditation —
-and no SOC 2 / ISO / any certification badge exists, because none has
-been earned. Badges are typographic marks in the site design language,
-not reproductions of third-party seal artwork.
+*profile* (activated 2026-11-28), and no SOC 2 / ISO / any
+certification badge exists, because none has been earned.
+Presentation doctrine (founder directive, 2026-12-03): badges render
+cleanly — the mark and the company name, no apology or disclaimer
+prose beside them — and the word "Accredited" and any unearned
+credential claim are never used. Badges are typographic marks in the
+site design language, not reproductions of third-party seal artwork.
 """
 from __future__ import annotations
 
@@ -37,7 +60,7 @@ BADGES: dict[str, dict[str, str]] = {
     },
     "bbb": {
         "label": "BBB profile",
-        "sub": "SINCOR Business Solutions LLC — a profile listing, not an accreditation",
+        "sub": "SINCOR Business Solutions LLC",
     },
     "paypal": {
         "label": "Secure checkout",
@@ -79,70 +102,181 @@ def _paypal(env: str, url: str, label: str, detail: str) -> dict:
     return {"kind": "paypal", "env": env, "url": url, "label": label, "detail": detail}
 
 
+def _paypal_unlisted(env: str, url: str, label: str, detail: str) -> dict:
+    """A recorded PayPal option under the $3,500 public-listing floor.
+
+    The instrument stays in the record and keeps resolving through
+    storefront.checkout_options, so offers already made privately keep
+    a working payment link; the "listed": False flag keeps the option
+    off every rendered page (the store blueprint's view filters it).
+    """
+    opt = _paypal(env, url, label, detail)
+    opt["listed"] = False
+    return opt
+
+
 def _invoice(sku: str) -> dict:
     return {"kind": "invoice", "env": "", "url": "", "label": "Request invoice", "detail": sku}
 
 
+def _ask() -> dict:
+    """The Parahelion call to action: a meeting request, never a checkout.
+
+    Resolved by storefront.checkout_options to a mailto carrying the
+    subject "Parahelion — meeting request".
+    """
+    return {
+        "kind": "ask",
+        "env": "",
+        "url": "",
+        "label": "Ask now",
+        "detail": "Starts with a meeting — scope agreed in writing before any work begins",
+    }
+
+
 SKU_PRODUCTS: tuple[dict, ...] = (
+    # ---------------- Security: PARAHELION (the flagship) ----------------
+    {
+        "slug": "parahelion",
+        "sku": "PARAHELION",
+        "name": "PARAHELION",
+        "tagline": "The maximum engagement. The full audit, the full swarm matrix, the full suite — and a year of protection standing behind it.",
+        "category": "Security reviews",
+        "format": "Flagship engagement · 12 months",
+        "who": "Companies whose protocol, treasury, or agent infrastructure cannot afford a public failure — and who want one accountable security partner instead of a stack of vendors.",
+        # Internal record only. price_hidden keeps this number off every
+        # rendered page; the public call to action is "Ask now".
+        "price_usd": 33000,
+        "price_hidden": True,
+        "price_display": "Ask now",
+        "price_qualifier": "First year · 12 months of protection included",
+        "blurb": (
+            "PARAHELION is the complete engagement — everything SINCOR "
+            "security does, at full strength, under one signature. VENOM's "
+            "complete adversarial method, the nested swarm offense and "
+            "defense matrix, full access to the SINCOR suite, the fix "
+            "written and included, and twelve months of protection "
+            "standing behind the work. The Pilot and Flagship reviews are "
+            "the entry engagements; PARAHELION is what stands above them — "
+            "nothing held back, nothing sold back to you as an extra. "
+            "Best in the business is not a slogan here; it is the scope."
+        ),
+        "includes": (
+            "The full audit — VENOM's complete method across your entire surface: contracts, money paths, access control, agent infrastructure, hunted money-paths-first",
+            "The complete technical manual — every finding spelled out in long form: what it is, why it matters, how it would be exploited, full technical detail. SINCOR-certified actionable findings, each demonstrated with a working proof-of-concept and ranked by demonstrated impact",
+            "The fix is included — remediation written by the team that built the attack, re-tested until every proof-of-concept is dead",
+            "Completeness guarantee* — the audit missed nothing inside the agreed scope",
+            "The nested swarm offense and defense matrix — coordinated offensive and defensive swarms, layered pass over pass until the surface is exhausted",
+            "VENOM and AntiVenom, together — the bite and the cure in one engagement, with nested swarms and roving fixer agents on patrol for the term",
+            "Post-fix exploit coverage* — if an exploit lands through a finding certified as fixed, we come back and fix it",
+            "One year of fortress coverage — ongoing protection for the full twelve months: the defensive side of the matrix keeps watching the remediated surface after the fix",
+            "No monthly limits and no additional costs* during the year — coverage is not metered and does not bill by the incident",
+            "Full SINCOR suite access — KYA agent identity and authorization, SEAL settlement envelopes, OFAC and compliance screening, open to you for the full term",
+            "Quarterly deep re-scans — the full deep scan re-run every quarter of the year, against the code submitted each quarter",
+            "Compliance, audit, fix, continuing support — the whole lifecycle under one engagement, with nothing left out",
+            "Setup included — a $5,000 value — with free dedicated technical support through setup: direct, human, and unhurried",
+            "24/7 ongoing security support for all twelve months of the engagement",
+        ),
+        "note": (
+            "PARAHELION begins with a meeting, not a checkout. The engagement "
+            "is priced in that conversation and fixed in writing before any "
+            "work starts. The work itself is an adversarial security "
+            "assessment with reproducible proofs — scoped, dated, and "
+            "explicit about what it does not cover. The guarantee "
+            "and coverage commitments marked * on this page are "
+            "governed by the Security Engagements section of the Terms of "
+            "Service. *See terms."
+        ),
+        "checkout": (_ask(),),
+        "badges": _BASE_BADGES,
+        "assure": (
+            "One engagement — compliance, audit, fix, continuing support",
+            "First year of protection included — 12 months",
+            "Setup included — a $5,000 value",
+            "No monthly limits, no additional costs* during the year",
+            "Dedicated technical support through setup, free",
+            "24/7 ongoing security support for the full term",
+            "Sold direct by SINCOR Business Solutions LLC",
+        ),
+        "next_steps": ("defi-compliance-automation",),
+    },
     # ---------------- Security: VENOM (SKU 53) ----------------
+    # Founder directive 2026-12-03 (corrected): the record is LISTED and
+    # the Pilot ($3,500) + Flagship BITE ($9,500) are buyable in public.
+    # The Indie BITE and the ANTIVENOM Roving tiers sit under the $3,500
+    # floor: their checkout options are flagged unlisted — recorded and
+    # resolvable for offers already made privately, never rendered.
     {
         "slug": "venom-security-review",
         "sku": "P53",
         "name": "VENOM Security Review",
-        "tagline": "We bite first — so nobody else can. A security review with a working proof-of-concept behind every finding.",
+        "tagline": "We bite first — so nobody else can. The deep scan, the complete technical manual, the fix included.",
         "category": "Security reviews",
-        "format": "Security review · BITE report + Proof Appendix",
-        "who": "Protocol teams shipping contracts on Base — indie launches and full protocols alike.",
+        "format": "Security review · deep scan + complete technical manual",
+        "who": "Protocol teams shipping contracts on Base — full protocols and serious launches alike.",
         "price_display": "$9,500",
-        "price_qualifier": "USD · Flagship BITE · Indie BITE from $500",
+        "price_qualifier": "USD · Flagship BITE · Pilot $3,500, credited in full toward Flagship",
         "blurb": (
             "VENOM is SINCOR's security-review arm. The ladder is the same on every "
-            "engagement: THE BITE (the review) → THE PROOF (a working proof-of-concept "
-            "bound to every finding) → ANTIVENOM (the fix) → THE RE-TEST (an independent "
-            "seat re-runs the original PoC against the fixed code; a disputed cure is "
-            "reported as not cured). Every engagement runs on code the client provides "
-            "or that sits in the client's public bounty scope — never on unauthorized "
-            "live systems. A review, not a formal audit."
+            "engagement: THE BITE (the deep scan) → THE PROOF (a working proof-of-concept "
+            "bound to every finding) → THE MANUAL (the complete technical manual: every "
+            "finding in long form — what it is, why it matters, how it would be exploited, "
+            "full technical detail) → ANTIVENOM (the fix, included) → THE RE-TEST (an "
+            "independent seat re-runs the original PoC against the fixed code; a disputed "
+            "cure is reported as not cured) → CERTIFICATION (the manual is SINCOR-certified "
+            "and signed by the reviewing team). Every engagement runs on code the client "
+            "provides or that sits in the client's public bounty scope — never on "
+            "unauthorized live systems."
         ),
         "includes": (
-            "Flagship BITE — $9,500: the full-protocol review — multiple contract systems, economic-attack surface, the full VENOM container, 5-day clock, PoC with every finding",
-            "Indie BITE — $500–$1,500 by scope: a 48-hour AI-assisted Foundry fuzzing + invariant review of one bounded contract set, human-reviewed, PoC with every finding. The live checkout is at the $500 band floor; any balance above $500 is invoiced per engagement",
-            "Pilot — $3,500, 100% credited toward the Flagship BITE within 30 days (engagements start with a scope call — use the Flagship checkout or write to court@getsincor.com)",
-            "Every BITE report ships as a gated dossier: scope, methodology, findings, Proof Appendix, and an honest 'what we did not find' section",
-            "ANTIVENOM Roving — continuous coverage after the BITE: Sentinel $497/mo · Warden $1,497/mo · Apex $2,997/mo. Your contracts enter the rover rotation; findings disclose privately to your security contact, remediation and the RE-TEST follow the same ladder",
-            "Free add-on with any BITE or Roving engagement: the VENOM MCP Server Scanner (static analysis + SHA-256 schema pinning + SARIF report) for one MCP server",
+            "Pilot — $3,500 · the deep scan + certification: VENOM's complete method run deep across the agreed scope, money paths first; the scope is fixed in writing before work begins (engagements start with a scope call — check out here or write to court@getsincor.com)",
+            "One bounded system, fixed in writing on the scope call",
+            "The complete technical manual — the deliverable of both reviews: for every finding, what it is, why it matters, how it would be exploited, full technical detail, long form, everything spelled out; every finding demonstrated with a working proof-of-concept and bound into the Proof Appendix, closing with an honest 'what we did not find' section",
+            "SINCOR certification — the manual is certified and signed by the reviewing team that did the work",
+            "The fix is included — remediation written by the team that built the attack, re-tested until each proof-of-concept is dead",
+            "Completeness guarantee* — the deep scan missed nothing inside the agreed scope",
+            "Flagship BITE — $9,500 · everything in the Pilot, across the full surface: multiple contract systems, the economic-attack surface, the full VENOM container, differential fuzzing against an independent spec, forensic drain-scenario replays for drain-class findings, the 5-day clock, a PoC with every finding",
+            "Post-fix exploit coverage* — if an exploit lands through a finding certified as fixed, we come back and fix it",
+            "Ongoing protection* — Flagship: nested defensive swarms keep watch over the remediated surface for twelve months after the fix, so the cure is guarded, not just delivered",
+            "Setup included on every engagement — a $5,000 value",
+            "Pilot — 100% credited toward the Flagship BITE within 30 days of Pilot delivery: the Pilot is the on-ramp, never a sunk cost",
+            "Continuous coverage beyond the engagement lives inside PARAHELION, the flagship above these reviews, where AntiVenom, the nested swarms, and the roving fixer agents run for a full year (see the next step below)",
+            "Free add-on with any BITE engagement: the VENOM MCP Server Scanner (static analysis + SHA-256 schema pinning + SARIF report) for one MCP server",
         ),
         "note": (
-            "Program record, stated exactly as verified: 76 red-team hunts, 226 confirmed "
-            "findings, a PoC with every finding. ANTIVENOM remediation itself is quoted per "
-            "engagement after a BITE — never priced as a percentage of funds at risk."
+            "Program record, stated exactly as verified: 76 red-team hunts, 226 findings "
+            "tracked — every ranked finding backed by a working proof-of-concept, and "
+            "unproven items recorded as labeled suspicions. The guarantee, coverage, and "
+            "protection commitments marked * on this page are governed by the Security "
+            "Engagements section of the Terms of Service. *See terms."
         ),
         "checkout": (
             _paypal("SINCOR_STORE_PAYPAL_P53_FLAGSHIP", "https://www.paypal.com/ncp/payment/MABLHBCRCRWWS", "Buy Flagship BITE", "$9,500 · one-time"),
-            _paypal("SINCOR_STORE_PAYPAL_P53_INDIE", "https://www.paypal.com/ncp/payment/R9PDKK8FJJ65W", "Buy Indie BITE", "$500 · band floor, one-time"),
-            _paypal("SINCOR_STORE_PAYPAL_P53_PILOT", "https://www.paypal.com/ncp/payment/KDEQPUQKQH46W", "Start with the Pilot", "$3,500 · one-time · 100% credited toward Flagship BITE within 30 days"),
-            _paypal("SINCOR_STORE_PAYPAL_P53_SENTINEL", "https://www.paypal.com/webapps/billing/plans/subscribe?plan_id=P-03U19506VV3585142NMAW3HA", "Subscribe — Sentinel", "$497/mo · ANTIVENOM Roving"),
-            _paypal("SINCOR_STORE_PAYPAL_P53_WARDEN", "https://www.paypal.com/webapps/billing/plans/subscribe?plan_id=P-9HC01350EL644452DNMAW36A", "Subscribe — Warden", "$1,497/mo · ANTIVENOM Roving"),
-            _paypal("SINCOR_STORE_PAYPAL_P53_APEX", "https://www.paypal.com/webapps/billing/plans/subscribe?plan_id=P-4EG74993N9052081ENMAW4RQ", "Subscribe — Apex", "$2,997/mo · ANTIVENOM Roving"),
+            _paypal("SINCOR_STORE_PAYPAL_P53_PILOT", "https://www.paypal.com/ncp/payment/KDEQPUQKQH46W", "Start with the Pilot", "$3,500 · one-time · 100% credited toward Flagship BITE within 30 days of Pilot delivery"),
+            _paypal_unlisted("SINCOR_STORE_PAYPAL_P53_INDIE", "https://www.paypal.com/ncp/payment/R9PDKK8FJJ65W", "Buy Indie BITE", "$500 · band floor, one-time"),
+            _paypal_unlisted("SINCOR_STORE_PAYPAL_P53_SENTINEL", "https://www.paypal.com/webapps/billing/plans/subscribe?plan_id=P-03U19506VV3585142NMAW3HA", "Subscribe — Sentinel", "$497/mo · ANTIVENOM Roving"),
+            _paypal_unlisted("SINCOR_STORE_PAYPAL_P53_WARDEN", "https://www.paypal.com/webapps/billing/plans/subscribe?plan_id=P-9HC01350EL644452DNMAW36A", "Subscribe — Warden", "$1,497/mo · ANTIVENOM Roving"),
+            _paypal_unlisted("SINCOR_STORE_PAYPAL_P53_APEX", "https://www.paypal.com/webapps/billing/plans/subscribe?plan_id=P-4EG74993N9052081ENMAW4RQ", "Subscribe — Apex", "$2,997/mo · ANTIVENOM Roving"),
         ),
         "badges": _PAYPAL_BADGES,
         "assure": (
-            "BITE report + Proof Appendix delivered as a gated dossier",
-            "Indie clock: 48 hours · Flagship clock: 5 days",
+            "Complete technical manual + Proof Appendix, SINCOR-certified",
+            "The fix included — re-tested until the proof is dead",
+            "Pilot credited in full toward Flagship within 30 days of Pilot delivery · Flagship clock: 5 days",
+            "Setup included — a $5,000 value",
             "Secure checkout via PayPal",
             "Sold direct by SINCOR Business Solutions LLC",
         ),
-        "next_step_custom": {
-            "href": "#checkout",
-            "name": "After the BITE: ANTIVENOM Roving",
-            "tagline": "A BITE is a photograph; protocols get hacked in the state they drift into. Roving keeps the rover fleet patrolling your scope — Sentinel $497/mo, Warden $1,497/mo, Apex $2,997/mo, subscribe on this page.",
-            "price_display": "$497/mo",
-        },
+        "next_steps": ("parahelion",),
     },
     # ---------------- Marketplace & protocol ----------------
+    # The three records below sit under the $3,500 public-listing floor
+    # (founder directive 2026-12-03): "listed": False — recorded and
+    # resolvable for private offers, never rendered in public.
     {
         "slug": "audit-express",
         "sku": "P07",
+        "listed": False,
         "name": "Audit Express",
         "tagline": "An express audit run over SINCOR's x402 payment rail — your agent pays per call and gets the result.",
         "category": "Marketplace & protocol",
@@ -173,11 +307,12 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         ),
         "badges": ("direct", "bbb", "paypal", "base"),
         "assure": _ENGAGEMENT_ASSURE,
-        "next_steps": ("venom-security-review",),
+        "next_steps": ("parahelion",),
     },
     {
         "slug": "kya-verification",
         "sku": "P12",
+        "listed": False,
         "name": "KYA Identity Verification",
         "tagline": "Know-Your-Agent: identity and reputation staking for agents joining the marketplace.",
         "category": "Marketplace & protocol",
@@ -216,6 +351,7 @@ SKU_PRODUCTS: tuple[dict, ...] = (
     {
         "slug": "sinax-licensing",
         "sku": "P14",
+        "listed": False,
         "name": "SINAX Geometric Proof Navigator — License",
         "tagline": "SINCOR's 26-module geometric proof-navigation library, licensed per developer seat.",
         "category": "Marketplace & protocol",
@@ -254,7 +390,7 @@ SKU_PRODUCTS: tuple[dict, ...] = (
             "Secure checkout via PayPal",
             "Sold direct by SINCOR Business Solutions LLC",
         ),
-        "next_steps": ("venom-security-review",),
+        "next_steps": ("parahelion",),
     },
     # ---------------- DeFi suite engagements (Pillar 4) ----------------
     # Suite truth, from the catalog: every module below is real code. The
@@ -264,7 +400,7 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         "slug": "clmm-manager",
         "sku": "P22",
         "name": "Concentrated Liquidity Manager",
-        "tagline": "Concentrated-liquidity position management for v3/v4-style pools, delivered as a scoped engagement.",
+        "tagline": "Concentrated-liquidity position management for v3/v4-style pools — the management layer, built into your stack.",
         "category": "DeFi suite engagements",
         "format": "Engagement · one-time",
         "who": "Protocols and LPs running concentrated-liquidity positions who need the management layer built into their stack.",
@@ -288,13 +424,13 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         ),
         "badges": _PAYPAL_BADGES,
         "assure": _ENGAGEMENT_ASSURE,
-        "next_steps": ("venom-security-review",),
+        "next_steps": ("parahelion",),
     },
     {
         "slug": "mev-protection-capture",
         "sku": "P24",
         "name": "MEV Protection & Capture",
-        "tagline": "The MEV protection/capture module, delivered as a scoped engagement — with no capture claims attached.",
+        "tagline": "Protection engineering for your own execution path — no capture claims: we measured our own backrun lane, killed it, and sell protection only.",
         "category": "DeFi suite engagements",
         "format": "Engagement · one-time",
         "who": "Protocols that want MEV protection engineering inside their own execution path.",
@@ -318,26 +454,26 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         ),
         "badges": _PAYPAL_BADGES,
         "assure": _ENGAGEMENT_ASSURE,
-        "next_steps": ("venom-security-review",),
+        "next_steps": ("parahelion",),
     },
     {
         "slug": "defi-risk-mutual",
         "sku": "P25",
         "name": "DeFi Risk Mutual",
-        "tagline": "An on-chain risk-mutual / coverage pool module, delivered as a scoped engagement.",
+        "tagline": "Your own on-chain coverage pool — a working risk-mutual module, scoped and deployed for your community.",
         "category": "DeFi suite engagements",
         "format": "Engagement · one-time",
         "who": "Communities and protocols that want their own coverage pool built from a working module.",
         "price_display": "$36,250",
         "price_qualifier": "USD · one-time engagement",
         "blurb": (
-            "The risk-mutual module (insurance_mutual.py) implements an on-chain "
+            "The risk-mutual module implements an on-chain "
             "coverage pool. It exists as a platform module with a standalone pack; "
             "no mutual is capitalized or open today. The engagement scopes and "
             "deploys the module for your pool."
         ),
         "includes": (
-            "The module: on-chain risk mutual / coverage pool (insurance_mutual.py), delivered from its standalone pack",
+            "The module: on-chain risk mutual / coverage pool, delivered from its standalone pack",
             "Scoped integration/deployment engagement, scoped per counterparty in writing",
             "Secondary service fee on the engagement: cover premium 2.5%–3.25% of cover amount per year",
         ),
@@ -347,13 +483,13 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         ),
         "badges": _PAYPAL_BADGES,
         "assure": _ENGAGEMENT_ASSURE,
-        "next_steps": ("venom-security-review",),
+        "next_steps": ("parahelion",),
     },
     {
         "slug": "perp-hedge-swarm",
         "sku": "P26",
         "name": "Perp DEX Hedging Swarm",
-        "tagline": "A perpetuals hedging-swarm module, delivered as a scoped engagement.",
+        "tagline": "A swarm that coordinates perpetuals hedges — built into your own perps stack.",
         "category": "DeFi suite engagements",
         "format": "Engagement · one-time",
         "who": "Trading operations that want a hedging swarm built into their own perps stack.",
@@ -376,13 +512,13 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         ),
         "badges": _PAYPAL_BADGES,
         "assure": _ENGAGEMENT_ASSURE,
-        "next_steps": ("venom-security-review",),
+        "next_steps": ("parahelion",),
     },
     {
         "slug": "bridge-optimizer",
         "sku": "P27",
         "name": "Cross-Chain Bridge Optimizer",
-        "tagline": "Cross-chain bridge route optimization, delivered as a scoped engagement from the on-main module.",
+        "tagline": "Cross-chain route selection for products moving value between chains — the optimizer integrated into your flow.",
         "category": "DeFi suite engagements",
         "format": "Engagement · one-time",
         "who": "Products moving value across chains that want route optimization built into their own flow.",
@@ -405,13 +541,13 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         ),
         "badges": _PAYPAL_BADGES,
         "assure": _ENGAGEMENT_ASSURE,
-        "next_steps": ("venom-security-review",),
+        "next_steps": ("parahelion",),
     },
     {
         "slug": "rwa-vaults",
         "sku": "P28",
         "name": "RWA Tokenization Vaults",
-        "tagline": "Real-world-asset tokenization vaults, delivered as a scoped engagement from the on-main module.",
+        "tagline": "Real-world-asset tokenization vaults, deployed for your assets from a working module — not a whiteboard.",
         "category": "DeFi suite engagements",
         "format": "Engagement · one-time",
         "who": "Issuers who want RWA tokenization vaults built on a working module instead of a whiteboard.",
@@ -440,7 +576,7 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         "slug": "dao-governance-optimizer",
         "sku": "P29",
         "name": "DAO Governance Optimizer",
-        "tagline": "DAO governance optimization — proposal and voting workflow support — as a scoped engagement.",
+        "tagline": "Proposal and voting workflow support for DAOs, delivered from the working governance module.",
         "category": "DeFi suite engagements",
         "format": "Engagement · one-time",
         "who": "DAOs that want their proposal and voting workflows engineered, not improvised.",
@@ -463,13 +599,13 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         ),
         "badges": _PAYPAL_BADGES,
         "assure": _ENGAGEMENT_ASSURE,
-        "next_steps": ("venom-security-review",),
+        "next_steps": ("parahelion",),
     },
     {
         "slug": "flash-arbitrage-engine",
         "sku": "P30",
         "name": "Flash Loan Arbitrage Engine",
-        "tagline": "The flash-loan arbitrage engine module, delivered as a scoped engagement.",
+        "tagline": "The flash-loan arbitrage engine as a build — fork-tested NO-GO as our own strategy; sold as an engine, never as a return promise.",
         "category": "DeFi suite engagements",
         "format": "Engagement · one-time",
         "who": "Trading teams that want a flash-loan arbitrage engine built into their own infrastructure.",
@@ -494,13 +630,13 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         ),
         "badges": _PAYPAL_BADGES,
         "assure": _ENGAGEMENT_ASSURE,
-        "next_steps": ("venom-security-review",),
+        "next_steps": ("parahelion",),
     },
     {
         "slug": "delta-neutral-yield",
         "sku": "P31",
         "name": "Delta-Neutral Yield",
-        "tagline": "A delta-neutral yield strategy module, delivered as a scoped engagement.",
+        "tagline": "A delta-neutral yield strategy built into your vault — the hedged engine, in your stack.",
         "category": "DeFi suite engagements",
         "format": "Engagement · one-time",
         "who": "Vault operators who want a delta-neutral strategy built from a working module.",
@@ -523,13 +659,13 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         ),
         "badges": _PAYPAL_BADGES,
         "assure": _ENGAGEMENT_ASSURE,
-        "next_steps": ("venom-security-review",),
+        "next_steps": ("parahelion",),
     },
     {
         "slug": "twamm-engine",
         "sku": "P32",
         "name": "TWAMM Large-Order Engine",
-        "tagline": "Time-weighted execution for large orders, delivered as a scoped engagement.",
+        "tagline": "Large orders executed over time — a time-weighted average market maker deployed for your flow.",
         "category": "DeFi suite engagements",
         "format": "Engagement · one-time",
         "who": "Desks and protocols that need large orders worked over time instead of dumped into a pool.",
@@ -552,13 +688,13 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         ),
         "badges": _PAYPAL_BADGES,
         "assure": _ENGAGEMENT_ASSURE,
-        "next_steps": ("venom-security-review",),
+        "next_steps": ("parahelion",),
     },
     {
         "slug": "avs-tranching",
         "sku": "P33",
         "name": "AVS Tranching & Restaking",
-        "tagline": "AVS tranching and restaking, delivered as a scoped engagement from the on-main module.",
+        "tagline": "Restaking exposure structured into tranches — the AVS tranching module deployed for your product.",
         "category": "DeFi suite engagements",
         "format": "Engagement · one-time",
         "who": "Restaking products that need tranching engineered on top of AVS rewards.",
@@ -581,13 +717,13 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         ),
         "badges": _PAYPAL_BADGES,
         "assure": _ENGAGEMENT_ASSURE,
-        "next_steps": ("venom-security-review",),
+        "next_steps": ("parahelion",),
     },
     {
         "slug": "prediction-market-automation",
         "sku": "P34",
         "name": "Prediction Market Automation",
-        "tagline": "Prediction-market automation, delivered as a scoped engagement from the on-main module.",
+        "tagline": "Prediction-market workflow automation, built for your operation from the working module.",
         "category": "DeFi suite engagements",
         "format": "Engagement · one-time",
         "who": "Prediction-market operators and trading teams automating market workflows.",
@@ -609,13 +745,13 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         ),
         "badges": _PAYPAL_BADGES,
         "assure": _ENGAGEMENT_ASSURE,
-        "next_steps": ("venom-security-review",),
+        "next_steps": ("parahelion",),
     },
     {
         "slug": "dex-aggregator",
         "sku": "P36",
         "name": "Best-Execution DEX Aggregator",
-        "tagline": "Best-execution DEX aggregation and routing, delivered as a scoped engagement.",
+        "tagline": "Swap routing for best execution, integrated into your product as your own aggregator.",
         "category": "DeFi suite engagements",
         "format": "Engagement · one-time",
         "who": "Products whose users swap — and who want routing quality built in, not rented blind.",
@@ -637,13 +773,13 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         ),
         "badges": _PAYPAL_BADGES,
         "assure": _ENGAGEMENT_ASSURE,
-        "next_steps": ("venom-security-review",),
+        "next_steps": ("parahelion",),
     },
     {
         "slug": "structured-product-vaults",
         "sku": "P38",
         "name": "Structured Product Vaults",
-        "tagline": "Structured-product vaults, delivered as a scoped engagement from the on-main module.",
+        "tagline": "Structured-product vaults built for your issuance — the module scoped and deployed for your product.",
         "category": "DeFi suite engagements",
         "format": "Engagement · one-time",
         "who": "Issuers who want structured vault products built on a working module.",
@@ -672,7 +808,7 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         "slug": "stablecoin-yield-maximizer",
         "sku": "P42",
         "name": "Stablecoin Yield Maximizer",
-        "tagline": "A stablecoin yield-maximizer package, delivered as a scoped engagement.",
+        "tagline": "Stablecoin balances put to work under your own control — the yield maximizer built into your treasury or vault.",
         "category": "DeFi suite engagements",
         "format": "Engagement · one-time",
         "who": "Treasuries and vault operators putting stablecoin balances to work under their own control.",
@@ -694,13 +830,13 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         ),
         "badges": _PAYPAL_BADGES,
         "assure": _ENGAGEMENT_ASSURE,
-        "next_steps": ("venom-security-review",),
+        "next_steps": ("parahelion",),
     },
     {
         "slug": "nftfi-liquidity-pools",
         "sku": "P43",
         "name": "NFT-Fi Liquidity Pools",
-        "tagline": "NFT-Fi liquidity pools — Python plus on-chain components — as a scoped engagement.",
+        "tagline": "NFT-backed liquidity pools — Python plus on-chain components, deployed for your lending product.",
         "category": "DeFi suite engagements",
         "format": "Engagement · one-time",
         "who": "NFT lending products that need pool infrastructure built, not pitched.",
@@ -723,7 +859,7 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         ),
         "badges": _PAYPAL_BADGES,
         "assure": _ENGAGEMENT_ASSURE,
-        "next_steps": ("venom-security-review",),
+        "next_steps": ("parahelion",),
     },
     # ---------------- Over-cap engagements: invoice / ACH rail ----------------
     # These six are priced over PayPal's $100,000 fixed-price link cap and
@@ -763,7 +899,7 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         "checkout": (_invoice("P21"),),
         "badges": _INVOICE_BADGES,
         "assure": _INVOICE_ASSURE,
-        "next_steps": ("venom-security-review",),
+        "next_steps": ("parahelion",),
     },
     {
         "slug": "intent-solver-dark-pool",
@@ -798,7 +934,7 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         "checkout": (_invoice("P23"),),
         "badges": _INVOICE_BADGES,
         "assure": _INVOICE_ASSURE,
-        "next_steps": ("venom-security-review",),
+        "next_steps": ("parahelion",),
     },
     {
         "slug": "lending-optimizer",
@@ -828,7 +964,7 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         "checkout": (_invoice("P35"),),
         "badges": _INVOICE_BADGES,
         "assure": _INVOICE_ASSURE,
-        "next_steps": ("venom-security-review",),
+        "next_steps": ("parahelion",),
     },
     {
         "slug": "options-protocol",
@@ -857,7 +993,7 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         "checkout": (_invoice("P37"),),
         "badges": _INVOICE_BADGES,
         "assure": _INVOICE_ASSURE,
-        "next_steps": ("venom-security-review",),
+        "next_steps": ("parahelion",),
     },
     {
         "slug": "credit-underwriting",
@@ -917,7 +1053,7 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         "checkout": (_invoice("P46"),),
         "badges": _INVOICE_BADGES,
         "assure": _INVOICE_ASSURE,
-        "next_steps": ("venom-security-review",),
+        "next_steps": ("parahelion",),
     },
     # ---------------- Intelligence & fleets ----------------
     {
@@ -935,7 +1071,7 @@ SKU_PRODUCTS: tuple[dict, ...] = (
             "the same family as the sanctions-screening discipline SINCOR "
             "runs live today — fail-closed, refreshed on a schedule, with a "
             "public status surface. The offer is an annual service delivered "
-            "from the on-main module, sold against a signed counterparty "
+            "from the module itself, sold against a signed counterparty "
             "engagement."
         ),
         "includes": (
@@ -950,11 +1086,14 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         ),
         "badges": _PAYPAL_BADGES,
         "assure": _ENGAGEMENT_ASSURE,
-        "next_steps": ("venom-security-review",),
+        "next_steps": ("parahelion",),
     },
     {
+        # Under the $3,500 floor on both options ($49 report, $149/mo
+        # plan): unlisted, not deleted (founder directive 2026-12-03).
         "slug": "ifd-intelligence",
         "sku": "P47",
+        "listed": False,
         "name": "IFD Intelligence — Report & Monthly Plan",
         "tagline": "On-chain intelligence from SINCOR's IFD division: a one-off BI report, or the monthly feed.",
         "category": "Intelligence & fleets",
@@ -990,8 +1129,11 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         "next_steps": ("agent-fleet-subscriptions",),
     },
     {
+        # Every tier is under the $3,500/mo floor ($297/$997/$2,997 per
+        # month): unlisted, not deleted (founder directive 2026-12-03).
         "slug": "agent-fleet-subscriptions",
         "sku": "P50",
+        "listed": False,
         "name": "Agent Fleet Subscriptions",
         "tagline": "Self-serve agent fleets — lead gen, scraping, compliance, ops — in three monthly tiers.",
         "category": "Intelligence & fleets",
@@ -1056,10 +1198,10 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         ),
         "checkout": (
             _paypal("SINCOR_STORE_PAYPAL_P51_ENGAGEMENT", "https://www.paypal.com/ncp/payment/LEKXZUHRTEP5N", "Start a vertical engagement", "$50,000 · one-time"),
-            _paypal("SINCOR_STORE_PAYPAL_P51_PLATFORM", "https://www.paypal.com/webapps/billing/plans/subscribe?plan_id=P-2LT35607E84981926NL6UR3A", "Subscribe — platform fee", "$3,000/mo"),
+            _paypal_unlisted("SINCOR_STORE_PAYPAL_P51_PLATFORM", "https://www.paypal.com/webapps/billing/plans/subscribe?plan_id=P-2LT35607E84981926NL6UR3A", "Subscribe — platform fee", "$3,000/mo"),
         ),
         "badges": _PAYPAL_BADGES,
         "assure": _ENGAGEMENT_ASSURE,
-        "next_steps": ("venom-security-review",),
+        "next_steps": ("parahelion",),
     },
 )

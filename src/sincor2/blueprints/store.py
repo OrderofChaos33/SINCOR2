@@ -43,12 +43,19 @@ CATEGORY_ORDER = (
 
 
 def _view(product: dict) -> dict:
-    options = storefront.checkout_options(product)
+    # Options flagged "listed": False (the P53 Indie BITE and ANTIVENOM
+    # Roving tiers, under the $3,500 public-listing floor) stay recorded
+    # and resolvable through storefront.checkout_options — private
+    # offers already made keep working links — but never render here.
+    options = [
+        o for o in storefront.checkout_options(product) if o.get("listed", True)
+    ]
     paypal_urls = [o["url"] for o in options if o["kind"] == "paypal" and o["enabled"]]
     view = dict(product)
     view["options"] = options
     view["buy_link"] = paypal_urls[0] if paypal_urls else ""
     view["buy_enabled"] = any(o["enabled"] for o in options)
+    view["hide_price"] = bool(product.get("price_hidden"))
     if "price_display" not in view:
         view["price_display"] = f"${view['price_usd']}"
         view["price_qualifier"] = "USD · one-time"
@@ -62,17 +69,21 @@ def _view(product: dict) -> dict:
             "slug": nxt["slug"],
             "name": nxt["name"],
             "tagline": nxt["tagline"],
-            "price_display": nxt.get("price_display") or f"${nxt['price_usd']}",
+            "price_line": (
+                "Ask now"
+                if nxt.get("price_hidden")
+                else f"From {nxt.get('price_display') or f'${nxt['price_usd']}'}"
+            ),
         }
         for nxt in (storefront.get_product(s) for s in view.get("next_steps", ()))
-        if nxt is not None
+        if nxt is not None and nxt.get("listed", True)
     ]
     return view
 
 
 @store_bp.get("/store")
 def store_index():
-    views = [_view(p) for p in storefront.ALL_PRODUCTS]
+    views = [_view(p) for p in storefront.LISTED_PRODUCTS]
     by_category: dict[str, list[dict]] = {}
     for view in views:
         by_category.setdefault(view.get("category", "More"), []).append(view)
@@ -85,7 +96,7 @@ def store_index():
 @store_bp.get("/store/<slug>")
 def store_product(slug: str):
     product = storefront.get_product(slug)
-    if product is None:
+    if product is None or not product.get("listed", True):
         abort(404)
     return render_template("store_product.html", product=_view(product))
 

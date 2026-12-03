@@ -28,6 +28,20 @@ Money path posture:
   * The six over-$100K engagements never route through PayPal: their
     checkout option is "Request invoice" (contract-first, milestone
     invoicing, ACH/wire).
+  * A product with "listed": False stays in the catalog data (its
+    recorded payment links keep working for offers already made
+    privately) but is never rendered: LISTED_PRODUCTS is the only
+    sequence the storefront pages may show. The $3,500 public-listing
+    floor (founder directive 2026-12-03) unlists everything priced
+    under it — the three template products below included; their
+    records, env-gated checkout, and the token-gated download route
+    stay fully wired for private sales. A checkout option flagged
+    "listed": False (the P53 Indie BITE and ANTIVENOM tiers) likewise
+    stays resolvable here but is filtered out of every rendered view
+    by the store blueprint. PARAHELION (founder directive 2026-12-03)
+    is the flagship security offering: its price is internal-only
+    (price_hidden) and its single checkout option is kind "ask" — an
+    "Ask now" meeting request, never a payment link.
   * Deliverables are NEVER in the repo. They are served only by the
     download route from the private directory named by
     SINCOR_STORE_DELIVERY_DIR, which the founder populates on the
@@ -59,6 +73,7 @@ __all__ = [
     "PRODUCTS",
     "SKU_PRODUCTS",
     "ALL_PRODUCTS",
+    "LISTED_PRODUCTS",
     "get_product",
     "payment_link",
     "checkout_options",
@@ -72,7 +87,11 @@ TOKEN_TTL_DEFAULT_SECONDS = 72 * 3600  # 3 days to download after purchase
 
 PRODUCTS: tuple[dict, ...] = (
     {
+        # $79 — under the $3,500 public-listing floor (2026-12-03):
+        # unlisted, not deleted; record, checkout gate, and the
+        # token-gated download route stay wired for private sales.
         "slug": "ai-governance-template-suite",
+        "listed": False,
         "name": "AI Governance Template Suite",
         "tagline": "The working AI governance document set from a live AI-operations business — templated for yours.",
         "price_usd": 79,
@@ -114,7 +133,9 @@ PRODUCTS: tuple[dict, ...] = (
         "next_steps": ("audit-express",),
     },
     {
+        # $49 — under the $3,500 floor: unlisted, not deleted.
         "slug": "compliance-roadmap",
+        "listed": False,
         "name": "Compliance Roadmap",
         "tagline": "SOC 2 · ISO/IEC 27001 · ISO/IEC 42001 · CSA STAR — sequenced cheapest-first, with researched 2026 pricing.",
         "price_usd": 49,
@@ -152,7 +173,9 @@ PRODUCTS: tuple[dict, ...] = (
         "next_steps": ("ai-governance-template-suite",),
     },
     {
+        # $27 — under the $3,500 floor: unlisted, not deleted.
         "slug": "growth-forecast-template",
+        "listed": False,
         "name": "Growth Forecast Template",
         "tagline": "A structured 90-day forecasting workbook: five models, one board-ready summary.",
         "price_usd": 27,
@@ -190,6 +213,14 @@ PRODUCTS: tuple[dict, ...] = (
 
 ALL_PRODUCTS: tuple[dict, ...] = PRODUCTS + SKU_PRODUCTS
 
+# The public catalog: everything except products flagged unlisted.
+# Unlisted records (everything priced under the $3,500 floor) remain
+# in ALL_PRODUCTS so their recorded payment links stay resolvable for
+# private offers.
+LISTED_PRODUCTS: tuple[dict, ...] = tuple(
+    p for p in ALL_PRODUCTS if p.get("listed", True)
+)
+
 _PRODUCTS_BY_SLUG = {p["slug"]: p for p in ALL_PRODUCTS}
 
 
@@ -220,11 +251,21 @@ def checkout_options(product: dict) -> list[dict]:
     recorded link; empty when neither exists (the "Opening soon" gate).
     Invoice option: a mailto request to the seller contact — these SKUs
     never route through a payment link.
+    Ask option: a mailto meeting request — the PARAHELION call to
+    action; it never carries a price or a payment link.
+    An option's "listed": False flag is carried through untouched:
+    resolution is not rendering, and unlisted options must stay
+    resolvable for private offers (the store blueprint filters them
+    out of its views).
     """
     resolved: list[dict] = []
     for raw in _raw_checkout_options(product):
         opt = dict(raw)
-        if opt["kind"] == "invoice":
+        if opt["kind"] == "ask":
+            subject = quote("Parahelion — meeting request")
+            opt["url"] = f"mailto:{INVOICE_EMAIL}?subject={subject}"
+            opt["enabled"] = True
+        elif opt["kind"] == "invoice":
             subject = quote(f"Invoice request — {product.get('sku', '')} {product['name']}")
             opt["url"] = f"mailto:{INVOICE_EMAIL}?subject={subject}"
             opt["enabled"] = True

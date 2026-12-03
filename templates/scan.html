@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Free VENOM Scan — Secrets Exposure Rating | SINCOR</title>
+<meta name="description" content="The free VENOM scan: upload code or config files and get a secrets-exposure rating and a one-line summary of every finding. The complete technical manual is the Pilot. Static analysis only — your code is never run, never stored.">
+<link rel="shortcut icon" href="/static/sincor_favicon.png">
+<meta property="og:title" content="Free VENOM Scan — SINCOR">
+<meta property="og:description" content="Upload code. Get a rating and a one-line summary of every finding. Free, no account, nothing stored.">
+<meta property="og:image" content="https://getsincor.com/static/sincor_og_1200x630.jpg">
+<meta name="theme-color" content="#0a0c10">
+<link rel="canonical" href="https://getsincor.com/scan">
+<link rel="stylesheet" href="/static/sincor-pro.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Sora:wght@600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Scan layer on top of the shared sincor-pro.css design system. */
+.scan-hero { position: relative; padding: 84px 0 26px; overflow: hidden; }
+.scan-hero::before { content: ""; position: absolute; inset: 0;
+  background:
+    radial-gradient(640px 320px at 18% -60px, rgba(212,169,78,0.16), transparent 65%),
+    radial-gradient(760px 380px at 88% -80px, rgba(61,220,132,0.07), transparent 65%);
+  pointer-events: none; }
+.scan-eyebrow { display: inline-flex; align-items: center; gap: 9px; font-family: "JetBrains Mono", monospace;
+  font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--gold-bright);
+  border: 1px solid var(--gold-hairline); border-radius: 999px; padding: 7px 14px; background: rgba(212,169,78,0.06); }
+.scan-h1 { font-family: var(--font-display); font-size: clamp(36px, 5.2vw, 58px); line-height: 1.07;
+  font-weight: 800; margin: 22px 0 14px; letter-spacing: -0.01em; }
+.scan-h1 .gold { background: linear-gradient(120deg, var(--gold-bright), var(--gold) 55%, var(--gold-deep));
+  -webkit-background-clip: text; background-clip: text; color: transparent; }
+.scan-lede { font-size: var(--fs-lede); color: var(--text-dim); max-width: 760px; margin: 0; }
+.scan-panel { background: linear-gradient(180deg, var(--bg-card-2), var(--bg-card)); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 30px 28px; margin: 30px 0; position: relative; overflow: hidden; }
+.scan-panel::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px;
+  background: linear-gradient(90deg, transparent, var(--gold), transparent); opacity: .55; }
+.scan-panel h2 { font-family: var(--font-display); font-size: 25px; margin: 0 0 12px; }
+.scan-panel p, .scan-panel li { color: var(--text-dim); font-size: 15.5px; line-height: 1.55; }
+.scan-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+@media (max-width: 900px) { .scan-cols { grid-template-columns: 1fr; } }
+.scan-cols ul { margin: 8px 0 0; padding-left: 20px; }
+.scan-cols li { margin: 5px 0; }
+.scan-form input[type="file"] { display: block; width: 100%; box-sizing: border-box; color: var(--text);
+  background: rgba(255,255,255,0.03); border: 1px dashed var(--gold-hairline); border-radius: 12px;
+  padding: 22px 18px; font: inherit; margin: 14px 0 18px; }
+.scan-btn { display: inline-block; font-family: var(--font-display); font-weight: 700; font-size: 17px;
+  color: #14100a; background: linear-gradient(120deg, var(--gold-bright), var(--gold) 60%, var(--gold-deep));
+  border: 0; border-radius: 999px; padding: 14px 34px; cursor: pointer; text-decoration: none; }
+.scan-btn:hover { filter: brightness(1.07); }
+.scan-ghost { display: inline-block; font-weight: 600; color: var(--text); text-decoration: none;
+  border: 1px solid var(--line); border-radius: 999px; padding: 13px 26px; margin-left: 10px; }
+.scan-fine { color: var(--text-faint); font-size: 13px; margin-top: 16px; }
+.scan-error { border: 1px solid rgba(255,110,110,.5); background: rgba(255,80,80,.07); color: #ffb4b4;
+  border-radius: 12px; padding: 16px 20px; margin: 26px 0 0; font-size: 15.5px; }
+.scan-rating { display: flex; align-items: center; gap: 26px; flex-wrap: wrap; }
+.scan-grade { font-family: var(--font-display); font-size: 92px; font-weight: 800; line-height: 1;
+  color: var(--gold-bright); }
+.scan-grade.bad { color: #ff7a6e; }
+.scan-counts { font-family: "JetBrains Mono", monospace; font-size: 13px; color: var(--text-dim); line-height: 1.9; }
+.finding-lines { list-style: none; margin: 6px 0 0; padding: 0; }
+.finding-lines li { border-top: 1px solid var(--line); padding: 11px 0; font-size: 15px; color: var(--text-dim); line-height: 1.5; }
+.finding-lines li:first-child { border-top: 0; }
+.finding-lines .fname { color: var(--text); font-weight: 600; }
+.finding-lines .loc { font-family: "JetBrains Mono", monospace; font-size: 13px; color: var(--text-faint); }
+.sev { display: inline-block; font-family: "JetBrains Mono", monospace; font-size: 11px; font-weight: 600;
+  letter-spacing: 0.12em; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--text); }
+.sev.CRITICAL { color: #ff8d80; border-color: rgba(255,110,110,.55); }
+.sev.HIGH { color: #ffb066; border-color: rgba(255,176,102,.5); }
+.sev.MEDIUM { color: var(--gold-bright); border-color: var(--gold-hairline); }
+.sev.LOW { color: #9fd6a8; border-color: rgba(120,200,140,.4); }
+.upsell { border-color: rgba(212,169,78,0.45); }
+.upsell .price { font-family: var(--font-display); font-size: 34px; font-weight: 800; color: var(--gold-bright); }
+</style>
+</head>
+<body>
+{% include "_pro_nav.html" %}
+<header class="scan-hero">
+  <div class="sp-wrap" style="position:relative">
+    <span class="scan-eyebrow">VENOM · Free scan</span>
+    <h1 class="scan-h1">Upload code.<br><span class="gold">Get the rating.</span></h1>
+    <p class="scan-lede">The free VENOM scan reads your code and config files for exposed secrets — private keys, seed phrases, API keys, tokens, credentials — and hands back a rating and one line per finding. Short on purpose: the complete technical manual, with every finding spelled out in full, is the Pilot. Free. No account. No email gate.</p>
+  </div>
+</header>
+<main class="sp-wrap">
+
+  {% if error %}
+  <div class="scan-error" role="alert">{{ error }}</div>
+  {% endif %}
+
+  {% if result %}
+  <section class="scan-panel" aria-label="Scan result">
+    <div class="scan-rating">
+      <div class="scan-grade{% if result.rating in ('D', 'F') %} bad{% endif %}">{{ result.rating }}</div>
+      <div>
+        <h2 style="margin:0 0 6px">Your secrets-exposure rating</h2>
+        <div class="scan-counts">
+          {{ result.files_scanned }} file{% if result.files_scanned != 1 %}s{% endif %} · {{ result.lines_scanned }} lines scanned<br>
+          {{ result.counts.CRITICAL }} critical · {{ result.counts.HIGH }} high · {{ result.counts.MEDIUM }} medium · {{ result.counts.LOW }} low
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="scan-panel" aria-label="Findings">
+    <h2>{% if result.findings %}Findings — {{ result.findings|length }}{% else %}Findings — none{% endif %}</h2>
+    {% if result.findings %}
+    <ul class="finding-lines">
+    {% for f in result.findings %}
+      <li><span class="sev {{ f.severity }}">{{ f.severity }}</span> <span class="fname">{{ f.title }}</span> <span class="loc">{{ f.file }} · line {{ f.line }}</span>{% if f.short_fix %} — {{ f.short_fix }}{% endif %}</li>
+    {% endfor %}
+    </ul>
+    <p class="scan-fine">One line per finding — severity, class, location, direction. Secret values are never printed. The full long-form analysis of each finding is the Pilot's complete technical manual, below.</p>
+    {% else %}
+    <p>Nothing in what you uploaded matched the classes this scan checks. The full scope of the checks is listed below.</p>
+    {% endif %}
+  </section>
+
+  <section class="scan-panel upsell" aria-label="The complete technical manual">
+    <h2>The free scan is the summary. The Pilot is the manual.</h2>
+    <p>What you have above is the short version — a rating and one line per finding, from one instrument pointed at one class of problem. The <strong>VENOM Pilot</strong> is the thorough deep scan of the agreed scope, and its deliverable is the <strong>complete technical manual</strong>: for every finding, what it is, why it matters, how it would be exploited, the full technical detail, long form — everything spelled out, nothing summarized away. Every finding is demonstrated with a working proof-of-concept, the manual is SINCOR-certified and signed by the reviewing team, <strong>the fix is included</strong>, and the engagement carries the completeness guarantee* — the deep scan missed nothing inside the agreed scope. Setup is included — a $5,000 value.</p>
+    <p class="price">$3,500 <span style="font-size:15px;color:var(--text-dim);font-family:var(--font);font-weight:500">one-time · fully credited toward the Flagship BITE within 30 days of Pilot delivery</span></p>
+    <p>
+      <a class="scan-btn" href="{{ pilot_url }}">Start with the Pilot</a>
+      <a class="scan-ghost" href="/store/venom-security-review">The full VENOM reviews</a>
+    </p>
+    <p class="scan-fine">*See terms. Above the reviews stands <a href="/store/parahelion" style="color:var(--gold-bright)">PARAHELION</a> — the complete engagement, with a year of protection behind it.</p>
+  </section>
+  {% endif %}
+
+  <section class="scan-panel" aria-label="Run the scan">
+    <h2>Run the free scan</h2>
+    <form class="scan-form" method="post" action="/scan" enctype="multipart/form-data">
+      <label for="scan-files" style="color:var(--text-dim);font-size:15.5px">Choose source or config files — up to {{ max_files }} files, 256 KB per file, {{ max_total_kb }} KB in total, text and code only. Upload the files directly — archives are not accepted.</label>
+      <input id="scan-files" type="file" name="files" multiple required
+             accept=".py,.js,.ts,.jsx,.tsx,.mjs,.cjs,.json,.env,.txt,.md,.yml,.yaml,.toml,.ini,.cfg,.conf,.properties,.sh,.bash,.sol,.rs,.go,.rb,.php,.java,.c,.h,.cpp,.hpp,.cs,.xml,.lock">
+      <button class="scan-btn" type="submit">Scan my files</button>
+    </form>
+    <p class="scan-fine">Static analysis only: your files are read as text in memory, never executed, never imported, never stored or logged — they are dropped when the request ends. Findings never print the secret itself, only where it sits and what it is.</p>
+  </section>
+
+  <div class="scan-cols">
+    <section class="scan-panel" aria-label="What the scan checks">
+      <h2>What this scan checks</h2>
+      <ul>
+        <li>Private-key blocks (PEM / OpenSSH) embedded in a file</li>
+        <li>Seed phrases and mnemonics assigned in code or config</li>
+        <li>Wallet private keys and extended keys (xprv / WIF) assigned to key variables</li>
+        <li>API keys, auth tokens, JWT and session secrets, webhook secrets assigned literal values</li>
+        <li>Hardcoded passwords and database URLs with embedded passwords</li>
+        <li>Recognisable token formats in the text: AWS key IDs, Stripe live keys, GitHub and Slack tokens</li>
+        <li>Bearer JWTs printed in code, and high-entropy values that look like hardcoded secrets</li>
+      </ul>
+    </section>
+    <section class="scan-panel" aria-label="What the scan does not check">
+      <h2>What it does not check</h2>
+      <ul>
+        <li>Logic bugs, access control, or authorisation flaws</li>
+        <li>Dependency and package vulnerabilities</li>
+        <li>Injection, overflow, or any flaw that depends on what the code does when it runs</li>
+        <li>Contracts or binaries — source and config text only</li>
+        <li>Anything outside the files you upload</li>
+      </ul>
+      <p>The scan is one instrument, pointed at one class of problem — the class that drains wallets when it leaks. The full hunt is the <a href="/store/venom-security-review" style="color:var(--gold-bright)">VENOM review</a>.</p>
+    </section>
+  </div>
+
+  <p style="color:var(--text-faint);font-size:13px;text-align:center;padding:20px 0 70px;margin:0">A free instrument from VENOM, the security review arm of SINCOR Business Solutions LLC. The rating is a deterministic function of the findings: any critical finding is an F, any high a D, any medium a C, any low a B, and a clean scan an A.</p>
+</main>
+{% include "_pro_footer.html" %}
+</body>
+</html>

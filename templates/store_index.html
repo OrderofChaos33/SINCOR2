@@ -4,10 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>SINCOR Store — The Full Catalog</title>
-<meta name="description" content="The SINCOR store: the full sellable catalog — VENOM security reviews, protocol services, DeFi suite engagements, intelligence and fleet subscriptions, and the packaged playbooks. Sold direct by SINCOR Business Solutions.">
+<meta name="description" content="The SINCOR store: PARAHELION, the flagship security engagement, alongside the VENOM security reviews, DeFi suite engagements, and protocol and intelligence services. Nothing offered under $3,500. Sold direct by SINCOR Business Solutions.">
 <link rel="shortcut icon" href="/static/sincor_favicon.png">
 <meta property="og:title" content="SINCOR Store — The Full Catalog">
-<meta property="og:description" content="Security reviews, protocol services, DeFi engagements, subscriptions, and working documents from SINCOR Business Solutions. Sold direct — no middleman.">
+<meta property="og:description" content="Security reviews, protocol services, and DeFi engagements from SINCOR Business Solutions. Sold direct — no middleman.">
 <meta property="og:image" content="https://getsincor.com/static/sincor_og_1200x630.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -75,11 +75,20 @@
   <div class="store-grid-bg" aria-hidden="true"></div>
   <div class="sp-wrap" style="position:relative">
     <span class="store-eyebrow"><span class="dot"></span>The SINCOR Store</span>
-    <h1 class="store-h1">The full catalog.<br><span class="gold">Every product, its own page.</span></h1>
-    <p class="store-lede">Security reviews, protocol services, DeFi suite engagements, intelligence and fleet subscriptions, and the packaged playbooks — sold direct from getsincor.com. No middleman, no cut, no fluff.</p>
+    <h1 class="store-h1">The SINCOR catalog.<br><span class="gold">Every tool at full strength.</span></h1>
+    <p class="store-lede">PARAHELION — the flagship security engagement — alongside the VENOM security reviews, DeFi suite engagements, and protocol and intelligence services. Sold direct from getsincor.com, with no middleman.</p>
   </div>
 </header>
 <main class="sp-wrap">
+  <a class="store-card" href="/scan" style="margin-top:34px">
+    <span class="fmt">VENOM · Free scan</span>
+    <h3>Not sure where you stand? Run the free scan.</h3>
+    <p>Upload code or config files and get a secrets-exposure rating and a one-line summary of every finding. Static analysis only — your files are never run and never stored. Free, no account.</p>
+    <div class="row">
+      <span class="store-price">Free<small>Rating + one-line findings</small></span>
+      <span class="store-view">Run the scan <span>→</span></span>
+    </div>
+  </a>
   {% for group in groups %}
   <h2 class="store-cat">{{ group.category }}</h2>
   <div class="store-grid">
@@ -96,7 +105,7 @@
     {% endfor %}
   </div>
   {% endfor %}
-  <p class="store-note">Digital products are delivered against a secure single-product download link after checkout. Engagements are scoped in writing before work starts; the six engagements over $100,000 run contract-first on invoice / ACH, never through a payment link.</p>
+  <p class="store-note">Nothing for sale in this catalog is priced under $3,500 — SINCOR is a premium standard, not a budget option. Engagements are scoped in writing before work starts; the six engagements over $100,000 run contract-first on invoice / ACH, never through a payment link.</p>
 </main>
 {% include "_pro_footer.html" %}
 </body>

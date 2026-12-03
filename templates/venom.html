@@ -204,6 +204,20 @@
       .antivenom-strip p{color:var(--muted);max-width:60ch;}
       .antivenom-strip p strong{color:var(--ink);}
       .price-note{margin-top:18px;font-family:"IBM Plex Mono",monospace;font-size:13px;color:var(--faint);line-height:1.7;}
+      .terms-key{margin-top:10px;font-size:11px;color:var(--faint);letter-spacing:.02em;}
+
+      /* ---------- parahelion ---------- */
+      .parahelion-card{
+        border:1px solid var(--gold);border-radius:18px;padding:38px 28px;position:relative;overflow:hidden;
+        background:radial-gradient(120% 170% at 85% -20%, rgba(201,162,39,.17), transparent 55%), linear-gradient(165deg,var(--panel-2),var(--panel));
+      }
+      .parahelion-name{font-family:"Oswald",sans-serif;font-size:clamp(38px,7.5vw,58px);font-weight:700;letter-spacing:.04em;color:var(--ink);line-height:1;margin-top:12px;}
+      .parahelion-name .gold{color:var(--gold-bright);}
+      .parahelion-feats{list-style:none;margin:26px 0 30px;padding:20px 0 0;border-top:1px solid var(--line-soft);display:grid;gap:13px;}
+      .parahelion-feats li{color:var(--muted);padding-left:24px;position:relative;font-size:16.5px;}
+      .parahelion-feats li::before{content:"—";position:absolute;left:0;color:var(--gold);}
+      .parahelion-feats li strong{color:var(--ink);font-weight:600;}
+      @media (min-width:760px){ .parahelion-feats{grid-template-columns:1fr 1fr;gap:13px 34px;} .parahelion-card{padding:48px 44px;} }
 
       /* ---------- scope / honesty ---------- */
       .scope{border:1px solid var(--line-soft);border-radius:var(--radius);padding:28px 24px;background:var(--bg-2);}
@@ -343,12 +357,12 @@
         <p class="hero-sub">
           VENOM is the security review arm of SINCOR. We hunt your protocol the way an attacker
           would — money paths first — and every finding arrives with a <strong>working proof-of-concept</strong>.
-          Then, if you want it, <strong>we write the fix ourselves</strong> and prove the proof is dead.
+          Then <strong>we write the fix ourselves</strong> and prove the proof is dead.
           The venom isn't the threat. Dosed by experts, it's the medicine.
         </p>
         <div class="hero-ctas">
-          <a class="btn btn-gold" href="mailto:court@getsincor.com?subject=VENOM%20%E2%80%94%20Security%20Review%20Request">Request a review</a>
-          <a class="btn btn-ghost" href="#pricing">See pricing</a>
+          <a class="btn btn-gold" href="/scan">Run the free scan</a>
+          <a class="btn btn-ghost" href="#parahelion">PARAHELION</a>
         </div>
         <div class="hero-meta">
           <span><b>Find it</b> — adversarial hunt</span>
@@ -363,19 +377,19 @@
     <div class="stats-bar" aria-label="VENOM track record in numbers">
       <div class="wrap stats-grid">
         <div class="stat">
-          <p class="stat-num">51</p>
+          <p class="stat-num">76</p>
           <p class="stat-label">Hunts logged</p>
           <p class="stat-sub">Red-team hunts run against SINCOR's own protocol first — before we ever sell the bite.</p>
         </div>
         <div class="stat">
-          <p class="stat-num">177</p>
+          <p class="stat-num">226</p>
           <p class="stat-label">Findings tracked</p>
-          <p class="stat-sub">Every finding logged, ranked by demonstrated impact, and PoC-tested — not scored by vibes.</p>
+          <p class="stat-sub">Every finding logged and ranked by demonstrated impact — every ranked finding backed by a working proof-of-concept, and anything unproven labeled a suspicion.</p>
         </div>
         <div class="stat">
           <p class="stat-num">100<span>%</span></p>
           <p class="stat-label">PoC-backed</p>
-          <p class="stat-sub">No finding ships without a working proof-of-concept you can run yourself.</p>
+          <p class="stat-sub">No finding is ranked without a working proof-of-concept you can run yourself — what we could not prove ships only as a labeled suspicion.</p>
         </div>
         <div class="stat">
           <p class="stat-num">4<span>×</span></p>
@@ -394,7 +408,7 @@
         </div>
         <div class="premise-cols reveal">
           <p>
-            SINCOR's mark is the black widow: small, precise, and dangerous exactly once — on purpose.
+            SINCOR's mark is the black widow: precise, patient, and dangerous exactly once — on purpose.
             VENOM is that idea sold as a service. We don't hand you a PDF of suspicions and wish you luck.
             We attack your code in a controlled environment, <strong>demonstrate the damage with running code</strong>,
             and then sell you the cure we already know works — because we built the attack it has to survive.
@@ -427,7 +441,7 @@
               We run <strong>differential fuzzing against an independent spec</strong>, so the code is tested against
               what it was supposed to do, not just against itself.
             </p>
-            <p class="deliverable"><b>You receive</b> A scoped findings report — every issue ranked by demonstrated impact, not by vibes.</p>
+            <p class="deliverable"><b>You receive</b> A scoped findings report — every issue ranked by demonstrated impact.</p>
           </article>
 
           <div class="step-arrow" aria-hidden="true">↓</div>
@@ -447,11 +461,11 @@
           <div class="step-arrow" aria-hidden="true">↓</div>
 
           <article class="step step-fix reveal">
-            <span class="fix-badge">The upsell — on purpose</span>
+            <span class="fix-badge">The cure — included</span>
             <p class="step-num">Stage 03</p>
             <h3><span class="accent">Antivenom</span></h3>
             <p>
-              The remediation — and yes, it's the upsell, because it's the part that actually saves you.
+              The remediation — the part that actually saves you, and it is never sold separately: the fix is included in every engagement.
               <strong>We write the fix ourselves</strong>: the same team that built the attack patches the code,
               so nothing is lost translating a report into a repair. Your team reviews and merges; the knowledge
               of exactly how the exploit worked never leaves the room.
@@ -488,7 +502,7 @@
         <div class="ledger reveal">
           <div class="ledger-row">
             <span class="idx">Record · 01</span>
-            <p>Our red team hunts our own protocol first — 60 hunts logged, 204 findings tracked, every one PoC-tested.</p>
+            <p>Our red team hunts our own protocol first — 76 hunts logged, 226 findings tracked, every ranked finding PoC-tested; the rest are labeled suspicions, never sold as findings.</p>
           </div>
           <div class="ledger-row">
             <span class="idx">Record · 02</span>
@@ -591,18 +605,17 @@
               <span class="seal" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z"/></svg></span>
               <div><p class="badge-kicker">Credential · 07</p><h3 class="badge-title">Live-Fire Tested</h3></div>
             </div>
-            <p>VENOM's home platform isn't a demo. Our own A2A marketplace has <strong>273 settlements executed</strong> and a <strong>20,000 AXM bounty pool</strong> funding live bounties, settling on Base — the same class of money path we audit for you, running in public.</p>
+            <p>VENOM's home platform isn't a demo. Our own A2A marketplace has <strong>302 settlements executed</strong> and a <strong>20,000 AXM bounty pool</strong> funding live bounties, settling on Base — the same class of money path we audit for you, running in public.</p>
             <p class="badge-proof">PROOF YOU KEEP → Live endpoints you can probe before you sign — agent card, pool, directory</p>
           </article>
         </div>
 
         <div class="cred-strip reveal" aria-label="VENOM credentials at a glance">
-          <span class="cred-pill"><b>60</b> hunts logged</span>
-          <span class="cred-pill"><b>204</b> findings tracked</span>
+          <span class="cred-pill"><b>76</b> hunts logged</span>
+          <span class="cred-pill"><b>226</b> findings tracked</span>
           <span class="cred-pill"><b>10</b> confirmed findings in disclosure</span>
-          <span class="cred-pill"><b>273</b> settlements on our own marketplace</span>
+          <span class="cred-pill"><b>302</b> settlements on our own marketplace</span>
           <span class="cred-pill"><b>20,000 AXM</b> live bounty pool</span>
-          <span class="cred-pill"><b>Glamsterdam-ready</b> EIP-8037/8038 covered</span>
           <span class="cred-pill"><b>Money-path</b> first</span>
           <span class="cred-pill"><b>Differential</b> fuzzing</span>
           <span class="cred-pill"><b>By</b> SINCOR Business Solutions LLC</span>
@@ -617,7 +630,7 @@
         <div class="sec-head reveal">
           <p class="sec-tag">What we hunt · What you get</p>
           <h2>Coverage, <em>spelled out</em></h2>
-          <p>Scoped before work begins, priced before work begins. Here's the surface a VENOM hunt actually covers — and the exact artifacts that land in your hands.</p>
+          <p>One flagship engagement, scoped in writing before work begins. Here's the surface a VENOM hunt actually covers — and the exact artifacts that land in your hands.</p>
         </div>
 
         <div class="coverage-grid">
@@ -658,7 +671,7 @@
             <div class="data-row"><dt>01 · Findings report</dt><dd>Scoped, dated, and <strong>ranked by demonstrated impact</strong> — explicit about what was tested and what was not.</dd></div>
             <div class="data-row"><dt>02 · Working PoCs</dt><dd><strong>Runnable proof for every finding</strong>, against your pinned code, with assumptions printed on the artifact.</dd></div>
             <div class="data-row"><dt>03 · Drain replays</dt><dd>For drain-class findings: a <strong>forensic, block-by-block replay</strong> with the loss quantified. Local simulation, labeled as one.</dd></div>
-            <div class="data-row"><dt>04 · Antivenom patch</dt><dd>Optional remediation: <strong>we write the fix</strong>, your team reviews and merges. Quoted per engagement after the review.</dd></div>
+            <div class="data-row"><dt>04 · Antivenom patch</dt><dd>The remediation: <strong>we write the fix</strong>, your team reviews and merges. Included in every engagement — never sold back to you as an extra.</dd></div>
             <div class="data-row"><dt>05 · Re-test attestation</dt><dd>The <strong>same PoC failing</strong>, full suites green, verified in a <strong>second independent pass</strong> and signed off.</dd></div>
           </dl>
         </div>
@@ -670,52 +683,88 @@
       </div>
     </section>
 
+    <!-- ================= PARAHELION ================= -->
+    <section id="parahelion">
+      <div class="wrap">
+        <div class="sec-head reveal">
+          <p class="sec-tag">The flagship engagement</p>
+          <h2>All of it. <em>Everything</em> included.</h2>
+          <p>The Pilot and Flagship reviews below are the entry engagements. PARAHELION is what stands above them — the complete method, the complete suite, and a full year of protection in a single engagement. It has a name.</p>
+        </div>
+
+        <article class="parahelion-card reveal">
+          <p class="tier-name">The maximum engagement · by SINCOR</p>
+          <p class="parahelion-name">PARA<span class="gold">HELION</span></p>
+          <p class="tier-turn">12 months · the first year of protection included</p>
+          <ul class="parahelion-feats">
+            <li><strong>The full audit</strong> — VENOM's complete method across your entire surface: contracts, money paths, access control, agent infrastructure, hunted money-paths-first</li>
+            <li><strong>The complete technical manual</strong> — every finding spelled out in long form: what it is, why it matters, how it would be exploited, full technical detail — SINCOR-certified and signed by the reviewing team</li>
+            <li><strong>The fix, included</strong> — remediation written by the team that built each attack, then re-tested until every proof-of-concept is dead</li>
+            <li><strong>Completeness guarantee*</strong> — the audit missed nothing inside the agreed scope</li>
+            <li><strong>Nested swarm offense &amp; defense matrix</strong> — coordinated offensive and defensive swarms, layered pass over pass until the surface is exhausted</li>
+            <li><strong>VENOM + AntiVenom</strong> — the bite and the cure in one engagement, with nested swarms and roving fixer agents on patrol for the term</li>
+            <li><strong>Post-fix exploit coverage*</strong> — if an exploit lands through a finding certified as fixed, we come back and fix it</li>
+            <li><strong>One year of fortress coverage</strong> — ongoing protection for the full twelve months: the defensive side of the matrix keeps watching the remediated surface after the fix</li>
+            <li><strong>No monthly limits, no additional costs*</strong> — the year is the year; coverage is not metered and does not bill by the incident</li>
+            <li><strong>Full SINCOR suite access</strong> — KYA agent identity and authorization, SEAL settlement envelopes, OFAC and compliance screening, open to you for the full term</li>
+            <li><strong>Quarterly deep re-scans</strong> — the full deep scan re-run every quarter of the year, against the code submitted each quarter</li>
+            <li><strong>Compliance, audit, fix, continuing support</strong> — the whole lifecycle, under one engagement</li>
+            <li><strong>Setup included</strong> — a $5,000 value — with free dedicated technical support through setup, direct and human</li>
+            <li><strong>24/7 ongoing security support</strong> for all twelve months</li>
+          </ul>
+          <a class="btn btn-gold" href="mailto:court@getsincor.com?subject=Parahelion%20%E2%80%94%20meeting%20request">Ask now</a>
+        </article>
+
+        <p class="price-note">Parahelion starts with a meeting, not a checkout. The engagement is priced in that conversation and fixed in writing before any work begins.</p>
+        <p class="terms-key">*See terms.</p>
+      </div>
+    </section>
+
     <!-- ================= PRICING ================= -->
     <section id="pricing">
       <div class="wrap">
         <div class="sec-head reveal">
           <p class="sec-tag">Pricing</p>
-          <h2>Two ways in. <em>One way out</em> — fixed.</h2>
-          <p>Reviews are flat-priced and scoped before work begins. Remediation is quoted per engagement, after the review — when both sides know exactly what the fix involves.</p>
+          <h2>The reviews. <em>Flat-priced</em> — buyable as they stand.</h2>
+          <p>Two engagements, priced in the open and scoped in writing before work begins. PARAHELION — above — is the flagship, and it starts with a meeting. Nothing here is offered under $3,500: SINCOR is a premium standard, not a budget option.</p>
         </div>
 
         <div class="tiers">
           <article class="tier reveal">
-            <p class="tier-name">Indie Review</p>
-            <p class="tier-price">$500–$1,500</p>
-            <p class="tier-turn">⏱ 48-hour turnaround</p>
+            <p class="tier-name">Pilot Review</p>
+            <p class="tier-price">$3,500</p>
+            <p class="tier-turn">The deep scan + the complete technical manual · fix included</p>
             <ul>
-              <li><strong>Scoped surface</strong> — one contract, one flow, one money path</li>
-              <li>Adversarial review of the surface you name</li>
-              <li>Every finding with a <strong>working proof-of-concept</strong></li>
-              <li>Built for indie teams shipping real value on a real deadline</li>
+              <li><strong>The complete deep scan</strong> — VENOM's full method run deep across the agreed scope, money paths first; the scope is fixed in writing before work begins</li>
+              <li>One bounded system, fixed in writing on the scope call</li>
+              <li><strong>The complete technical manual</strong> — for every finding: what it is, why it matters, how it would be exploited, full technical detail, long form — everything spelled out, nothing summarized away</li>
+              <li><strong>SINCOR certification</strong> — the manual is certified and signed by the reviewing team; every finding is demonstrated with a working proof-of-concept</li>
+              <li><strong>The fix included</strong> — remediation written by the team that built the attack, re-tested until the proof is dead</li>
+              <li><strong>Completeness guarantee*</strong> — the deep scan missed nothing inside the agreed scope</li>
+              <li><strong>Setup included</strong> — a $5,000 value</li>
+              <li><strong>100% credited</strong> toward the Flagship BITE within 30 days of Pilot delivery</li>
             </ul>
-            <a class="btn btn-ghost" href="mailto:court@getsincor.com?subject=VENOM%20%E2%80%94%20Indie%20Review%20(%24500%E2%80%93%241%2C500)">Start an Indie Review</a>
+            <a class="btn btn-ghost" href="https://www.paypal.com/ncp/payment/KDEQPUQKQH46W">Start with the Pilot</a>
           </article>
 
           <article class="tier tier-flagship reveal">
             <p class="tier-name">Flagship Review</p>
             <p class="tier-price">$9,500</p>
-            <p class="tier-turn">Full-surface · deep review</p>
+            <p class="tier-turn">Everything in the Pilot · plus coverage* and ongoing protection*</p>
             <ul>
-              <li><strong>Full-surface deep review</strong> — the whole protocol, money paths first</li>
-              <li>Differential fuzzing against an independent spec</li>
-              <li>Forensic drain-scenario replays for drain-class findings, labeled as local simulations</li>
-              <li>Every finding with a <strong>working proof-of-concept</strong></li>
+              <li><strong>Everything in the Pilot</strong> — the deep scan of the full surface, the complete technical manual, SINCOR certification, the fix included, the completeness guarantee*</li>
+              <li><strong>The full surface, hunted whole</strong> — multiple contract systems and the economic-attack surface, differential fuzzing against an independent spec, forensic drain-scenario replays for drain-class findings</li>
+              <li><strong>Post-fix exploit coverage*</strong> — if an exploit lands through a finding certified as fixed, we come back and fix it</li>
+              <li><strong>Ongoing protection*</strong> — twelve months of nested defensive swarms keeping watch over the remediated surface after the fix, so the cure is guarded, not just delivered</li>
+              <li><strong>Setup included</strong> — a $5,000 value</li>
+              <li>The 5-day clock — the full review delivered on the Flagship schedule</li>
             </ul>
-            <a class="btn btn-gold" href="mailto:court@getsincor.com?subject=VENOM%20%E2%80%94%20Flagship%20Review%20(%249%2C500)">Start a Flagship Review</a>
+            <a class="btn btn-gold" href="https://www.paypal.com/ncp/payment/MABLHBCRCRWWS">Buy the Flagship Review</a>
           </article>
         </div>
 
-        <div class="antivenom-strip reveal">
-          <div>
-            <h3>+ Antivenom remediation</h3>
-            <p>After the review, <strong>we write the fix</strong> — patched code plus the re-test: your PoC re-run dead, full suites green, verified in a second independent pass. <strong>Quoted per engagement</strong>, once the findings are on the table and the scope of the cure is known.</p>
-          </div>
-          <a class="btn btn-gold btn-sm" href="mailto:court@getsincor.com?subject=VENOM%20%E2%80%94%20ANTIVENOM%20Remediation">Ask about Antivenom</a>
-        </div>
-
-        <p class="price-note">No checkout, no payment links, no retainer traps. Every engagement starts with one email and a scoping conversation — you approve the scope and the price before any work begins.</p>
+        <p class="price-note">Checkout runs through PayPal. The Pilot's $3,500 is credited in full toward the Flagship BITE within 30 days of Pilot delivery. AntiVenom is not sold separately or by the month — the fix is included in every review, ongoing protection runs from the Flagship up, and the full fortress year lives inside PARAHELION.</p>
+        <p class="terms-key">*See terms.</p>
       </div>
     </section>
 
@@ -724,7 +773,7 @@
       <div class="wrap">
         <div class="scope reveal">
           <p class="sec-tag">Scope, stated honestly</p>
-          <p>A review is an adversarial security assessment with reproducible proofs — scoped, dated, and explicit about what it does not cover. It is not a guarantee.</p>
+          <p>A review is an adversarial security assessment with reproducible proofs — scoped, dated, and explicit about what it does not cover. The commitments that carry a guarantee — completeness inside the agreed scope, coverage on post-fix exploits — are defined in the Security Engagements section of the terms, and they mean exactly what the terms say, no more and no less.</p>
           <p>Proofs run locally against your pinned code. Drain replays are simulations, labeled as simulations. If we didn't test it, the report says so — in the report, not in the footnotes.</p>
         </div>
       </div>
@@ -735,7 +784,7 @@
       <div class="wrap">
         <div class="final-card reveal">
           <h2>Let the first bite be <em>ours</em>.</h2>
-          <p>Tell us what you're shipping and where the money moves. We'll reply with a scope, a price, and a start date — and then we'll try to break it before anyone else gets the chance.</p>
+          <p>Tell us what you're shipping and where the money moves. We'll reply with a scope and a start date — and then we'll try to break it before anyone else gets the chance.</p>
           <div class="final-actions">
             <a class="btn btn-gold" href="mailto:court@getsincor.com?subject=VENOM%20%E2%80%94%20Security%20Review%20Request">court@getsincor.com</a>
             <button class="copy-btn" id="copyEmail" type="button" aria-label="Copy the contact email address">Copy email</button>
@@ -762,6 +811,7 @@
             <a href="#model">The model</a>
             <a href="#credentials">Badges &amp; credentials</a>
             <a href="#coverage">Coverage</a>
+            <a href="#parahelion">Parahelion</a>
             <a href="#pricing">Pricing</a>
             <a href="mailto:court@getsincor.com?subject=VENOM%20%E2%80%94%20Security%20Review%20Request">court@getsincor.com</a>
           </p>
