@@ -22,7 +22,8 @@ typed policy):
             "ReleasePolicy.armed (per-request, not global)",
 
         # agents/treasury_execution_agent.py — EXECUTE_LIVE env flag
-        # (defaults ON after the founder HOLD lift). Maps to
+        # (defaults OFF in source; live requires explicit EXECUTE_LIVE=1).
+        # Maps to
         # ReleasePolicy.armed AND the operator_approval requirement: a
         # global env boolean cannot express per-release (chain, target,
         # token, manifest_digest) authorization. DEPRECATED in favor of
