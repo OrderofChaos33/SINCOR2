@@ -1,14 +1,16 @@
 """SINCOR storefront: /store index, product pages, config-gated buy
 buttons, and the token-gated delivery route.
 
-The store sells three packaged digital products from getsincor.com
-itself. Buy buttons are gated on per-product PayPal payment links held
-in env config (SINCOR_STORE_PAYPAL_*); while a link is unset the button
-must render an honest disabled "Opening soon" state — never a dead
-link. Deliverables are served only through /store/download/<slug> with
-an unguessable, single-product, expiring token, from the private
-directory named by SINCOR_STORE_DELIVERY_DIR. Deliverable files are
-never in the repo; tests use a temp delivery dir.
+The store's three packaged digital products ($79/$49/$27) sit under
+the $3,500 public-listing floor (founder directive 2026-12-03): they
+are unlisted, not deleted — no index card, product pages 404 — while
+their records, per-product env-gated checkout options
+(SINCOR_STORE_PAYPAL_*), and the token-gated delivery route stay fully
+wired for private sales. Deliverables are served only through
+/store/download/<slug> with an unguessable, single-product, expiring
+token, from the private directory named by
+SINCOR_STORE_DELIVERY_DIR. Deliverable files are never in the repo;
+tests use a temp delivery dir.
 
 Expansion (2026-11-29): the full sellable SKU catalog is paged too —
 each SKU with its recorded PayPal link / plan URL as the default
@@ -57,23 +59,17 @@ def client(monkeypatch):
 # ---------------- store index + product pages ----------------
 
 
-def test_store_index_renders_all_products_with_prices(client):
-    resp = client.get("/store")
-    assert resp.status_code == 200
-    body = resp.get_data(as_text=True)
-    for slug, name, price in PRODUCTS:
-        assert name in body
-        assert price in body
-        assert f"/store/{slug}" in body
-
-
-def test_product_pages_render(client):
-    for slug, name, price in PRODUCTS:
-        resp = client.get(f"/store/{slug}")
-        assert resp.status_code == 200, slug
-        body = resp.get_data(as_text=True)
-        assert name in body
-        assert price in body
+def test_template_products_unlisted_but_records_intact(client):
+    # Under the $3,500 floor: no public page, no index card — but the
+    # record survives so private offers and downloads keep working.
+    index = client.get("/store").get_data(as_text=True)
+    for slug, name, _price in PRODUCTS:
+        assert client.get(f"/store/{slug}").status_code == 404, slug
+        assert f"/store/{slug}" not in index, slug
+        assert name not in index, slug
+        record = _storefront.get_product(slug)
+        assert record is not None, slug
+        assert record.get("listed") is False, slug
 
 
 def test_unknown_product_is_404(client):
@@ -83,30 +79,19 @@ def test_unknown_product_is_404(client):
 # ---------------- buy button gating ----------------
 
 
-def test_buy_button_opening_soon_when_no_payment_link(client):
-    for slug, _name, _price in PRODUCTS:
-        resp = client.get(f"/store/{slug}")
-        body = resp.get_data(as_text=True)
-        assert "Opening soon" in body
-        assert "disabled" in body
-        assert "paypal.com" not in body.lower()
-
-
-def test_store_index_also_shows_opening_soon_state(client):
-    body = client.get("/store").get_data(as_text=True)
-    assert "Opening soon" in body
-    assert "paypal.com" not in body.lower()
-
-
-def test_buy_button_links_to_paypal_when_configured(client, monkeypatch):
+def test_template_checkout_gate_still_resolves_via_env(client, monkeypatch):
+    # Unlisted is not deleted: the per-product env gate on the template
+    # products' checkout options keeps working for private sales.
+    record = _storefront.get_product("compliance-roadmap")
+    (opt,) = _storefront.checkout_options(record)
+    assert opt["kind"] == "paypal"
+    assert opt["enabled"] is False  # no recorded link, env unset
+    assert opt["url"] == ""
     link = "https://www.paypal.com/ncp/payment/TESTLINK123"
     monkeypatch.setenv("SINCOR_STORE_PAYPAL_COMPLIANCE_ROADMAP", link)
-    body = client.get("/store/compliance-roadmap").get_data(as_text=True)
-    assert link in body
-    assert "Opening soon" not in body
-    # The other products stay gated off.
-    other = client.get("/store/growth-forecast-template").get_data(as_text=True)
-    assert "Opening soon" in other
+    (opt,) = _storefront.checkout_options(record)
+    assert opt["enabled"] is True
+    assert opt["url"] == link
 
 
 # ---------------- token-gated download ----------------
@@ -241,15 +226,17 @@ INVOICE_SLUGS = (
 def test_catalog_has_no_excluded_skus():
     skus = {p.get("sku") for p in _storefront.ALL_PRODUCTS}
     assert not (skus & EXCLUDED_SKUS)
-    # 3 template products + 30 SKU products.
-    assert len(_storefront.ALL_PRODUCTS) == 33
-    assert len(_storefront.SKU_PRODUCTS) == 30
+    # 3 template products + 31 SKU products (PARAHELION added 2026-12-03).
+    # Nothing is ever deleted for the listing floor — records move
+    # between ALL_PRODUCTS and LISTED_PRODUCTS only.
+    assert len(_storefront.ALL_PRODUCTS) == 34
+    assert len(_storefront.SKU_PRODUCTS) == 31
 
 
 def test_every_product_page_renders_with_its_price(client):
     import html as _html
 
-    for product in _storefront.ALL_PRODUCTS:
+    for product in _storefront.LISTED_PRODUCTS:
         resp = client.get(f"/store/{product['slug']}")
         assert resp.status_code == 200, product["slug"]
         body = resp.get_data(as_text=True)
@@ -268,15 +255,17 @@ def test_no_trap_instruments_on_any_page(client):
 
 def test_index_groups_cover_the_whole_catalog(client):
     body = client.get("/store").get_data(as_text=True)
+    # Only categories with at least one listed product render; the
+    # playbook and marketplace categories are entirely under the floor.
     for category in (
-        "Playbooks &amp; templates",
         "Security reviews",
-        "Marketplace &amp; protocol",
         "DeFi suite engagements",
         "Intelligence &amp; fleets",
     ):
         assert category in body
-    for product in _storefront.ALL_PRODUCTS:
+    for category in ("Playbooks &amp; templates", "Marketplace &amp; protocol"):
+        assert category not in body
+    for product in _storefront.LISTED_PRODUCTS:
         assert f"/store/{product['slug']}" in body
 
 
@@ -302,51 +291,204 @@ def test_invoice_products_have_no_paypal_route(client):
         assert "paypal.com" not in body.lower(), slug
 
 
-def test_plan_product_renders_all_tier_subscribe_urls(client):
-    body = client.get("/store/agent-fleet-subscriptions").get_data(as_text=True)
+def test_fleet_subscriptions_unlisted_but_plans_intact(client):
+    # All three tiers are under the $3,500/mo floor: no public page,
+    # but the record and its plan URLs stay resolvable for private
+    # offers already made.
+    assert client.get("/store/agent-fleet-subscriptions").status_code == 404
+    record = _storefront.get_product("agent-fleet-subscriptions")
+    assert record is not None
+    assert record.get("listed") is False
+    urls = [o["url"] for o in _storefront.checkout_options(record) if o["enabled"]]
     for plan in (
         "P-9NK58143K8388673GNL6UP5Y",
         "P-78E73556V7551753YNL6UQTI",
         "P-57H68938CJ153673PNL6URII",
     ):
-        assert plan in body
+        assert any(plan in url for url in urls), plan
 
 
-def test_venom_page_carries_full_ladder_and_roving_plans(client):
-    body = client.get("/store/venom-security-review").get_data(as_text=True)
-    assert "MABLHBCRCRWWS" in body  # Flagship BITE link
-    assert "R9PDKK8FJJ65W" in body  # Indie BITE link
-    for plan in (
-        "P-03U19506VV3585142NMAW3HA",
-        "P-9HC01350EL644452DNMAW36A",
-        "P-4EG74993N9052081ENMAW4RQ",
-    ):
-        assert plan in body
-    # The upsell on this page is the BITE -> ANTIVENOM step.
-    assert "ANTIVENOM Roving" in body
-    assert "#checkout" in body
+# ---------------- Listing floor + Parahelion (founder directive 2026-12-03) ----------------
+# Corrected spec: PARAHELION is the inquiry-only flagship; the VENOM
+# Pilot ($3,500) and Flagship BITE ($9,500) are listed and buyable;
+# EVERYTHING under $3,500 — products and checkout options alike — is
+# unlisted, never deleted, so private offers keep working links.
+
+VENOM_RESTORED_INSTRUMENTS = (
+    "KDEQPUQKQH46W",  # Pilot $3,500 link — renders again
+    "MABLHBCRCRWWS",  # Flagship BITE $9,500 link — renders again
+)
+
+VENOM_HIDDEN_INSTRUMENTS = (
+    "R9PDKK8FJJ65W",  # Indie BITE link — recorded, never rendered
+    "P-03U19506VV3585142NMAW3HA",  # ANTIVENOM Sentinel plan
+    "P-9HC01350EL644452DNMAW36A",  # ANTIVENOM Warden plan
+    "P-4EG74993N9052081ENMAW4RQ",  # ANTIVENOM Apex plan
+)
+
+VENOM_ALL_INSTRUMENTS = VENOM_RESTORED_INSTRUMENTS + VENOM_HIDDEN_INSTRUMENTS
+
+REMOVED_TIER_STRINGS = (
+    "Indie Review",
+    "Indie BITE",
+    "ANTIVENOM Roving",
+    "Sentinel",
+    "Warden",
+    "$497",
+    "$1,497",
+    "$2,997",
+)
+
+# Every product priced under the $3,500 floor (monthly price for
+# subscriptions): unlisted, page 404, absent from the index.
+UNLISTED_UNDER_FLOOR = (
+    "ai-governance-template-suite",  # $79 one-time
+    "compliance-roadmap",  # $49 one-time
+    "growth-forecast-template",  # $27 one-time
+    "audit-express",  # $500 one-time
+    "kya-verification",  # $1.35 per verification
+    "sinax-licensing",  # $1,149 per seat per year
+    "ifd-intelligence",  # $49 report / $149/mo plan
+    "agent-fleet-subscriptions",  # $297/$997/$2,997 per month
+)
+
+
+def test_venom_review_listed_and_buyable_with_hidden_tiers_intact(client):
+    resp = client.get("/store/venom-security-review")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    # Pilot + Flagship present and buyable, checkout links rendering.
+    assert "$3,500" in body
+    assert "$9,500" in body
+    for instrument in VENOM_RESTORED_INSTRUMENTS:
+        assert instrument in body, instrument
+    # The sub-floor options never render on the page.
+    for instrument in VENOM_HIDDEN_INSTRUMENTS:
+        assert instrument not in body, instrument
+    for text in REMOVED_TIER_STRINGS:
+        assert text not in body, text
+    index = client.get("/store").get_data(as_text=True)
+    assert "/store/venom-security-review" in index
+    # The record keeps ALL six instruments resolvable — the hidden ones
+    # included — so offers already made privately keep working links.
+    record = _storefront.get_product("venom-security-review")
+    assert record is not None
+    assert record.get("listed", True) is True
+    urls = [o["url"] for o in _storefront.checkout_options(record) if o["enabled"]]
+    for instrument in VENOM_ALL_INSTRUMENTS:
+        assert any(instrument in url for url in urls), instrument
+    hidden = [o for o in record["checkout"] if o.get("listed") is False]
+    assert len(hidden) == 4  # Indie + Sentinel + Warden + Apex options
+
+
+def test_removed_tiers_absent_from_rendered_security_pages(client):
+    for path in ("/store", "/store/parahelion", "/venom"):
+        body = client.get(path).get_data(as_text=True)
+        for instrument in VENOM_HIDDEN_INSTRUMENTS:
+            assert instrument not in body, (path, instrument)
+        for text in REMOVED_TIER_STRINGS:
+            assert text not in body, (path, text)
+
+
+def test_nothing_listed_under_3500(client):
+    # 34 records in the data; exactly the 8 sub-floor products unlisted.
+    assert len(_storefront.ALL_PRODUCTS) == 34
+    assert len(_storefront.LISTED_PRODUCTS) == 26
+    unlisted = {
+        p["slug"] for p in _storefront.ALL_PRODUCTS if not p.get("listed", True)
+    }
+    assert unlisted == set(UNLISTED_UNDER_FLOOR)
+    index = client.get("/store").get_data(as_text=True)
+    for slug in UNLISTED_UNDER_FLOOR:
+        assert client.get(f"/store/{slug}").status_code == 404, slug
+        assert f"/store/{slug}" not in index, slug
+        record = _storefront.get_product(slug)
+        assert record is not None, slug  # unlisted, never deleted
+    # Every listed product's headline price clears the floor
+    # (PARAHELION's is hidden by design and checked separately).
+    import re
+
+    for product in _storefront.LISTED_PRODUCTS:
+        if product.get("price_hidden"):
+            continue
+        display = product.get("price_display") or f"${product['price_usd']}"
+        amount = float(re.search(r"\$([\d,]+)", display).group(1).replace(",", ""))
+        assert amount >= 3500, (product["slug"], display)
+
+
+def test_p51_platform_fee_option_unlisted_but_recorded(client):
+    # P51 stays listed at $50,000 and its engagement link renders; the
+    # $3,000/mo platform-fee subscribe option is under the floor, so it
+    # is flagged unlisted on the option — never rendered, still
+    # recorded and resolvable for engagements already made.
+    resp = client.get("/store/vertical-swarms")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert "$50,000" in body
+    assert "LEKXZUHRTEP5N" in body  # engagement checkout renders
+    assert "P-2LT35607E84981926NL6UR3A" not in body  # platform plan does not
+    assert "Subscribe — platform fee" not in body
+    record = _storefront.get_product("vertical-swarms")
+    assert record is not None
+    assert record.get("listed", True) is True
+    urls = [o["url"] for o in _storefront.checkout_options(record) if o["enabled"]]
+    assert any("P-2LT35607E84981926NL6UR3A" in url for url in urls)
+    hidden = [o for o in record["checkout"] if o.get("listed") is False]
+    assert len(hidden) == 1  # the platform-fee option only
+
+
+def test_parahelion_is_the_public_security_offering(client):
+    resp = client.get("/store/parahelion")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert "PARAHELION" in body
+    assert "SINCOR-certified actionable findings" in body
+    assert "12 months" in body
+    assert "24/7 ongoing security support" in body
+    # The only call to action is the Ask-now meeting request.
+    assert "Ask now" in body
+    assert "mailto:court@getsincor.com?subject=Parahelion" in body
+    assert "paypal.com" not in body.lower()
+    index = client.get("/store").get_data(as_text=True)
+    assert "/store/parahelion" in index
+    assert "PARAHELION" in index
+
+
+def test_parahelion_price_never_renders(client):
+    for path in ("/store", "/store/parahelion", "/venom"):
+        body = client.get(path).get_data(as_text=True)
+        assert "33,000" not in body, path
+        assert "33000" not in body, path
+    # The price exists in the catalog data only — internal record.
+    record = _storefront.get_product("parahelion")
+    assert record["price_usd"] == 33000
+    assert record["price_hidden"] is True
 
 
 def test_every_page_has_an_upsell_block_linking_onward(client):
-    for product in _storefront.ALL_PRODUCTS:
+    for product in _storefront.LISTED_PRODUCTS:
         body = client.get(f"/store/{product['slug']}").get_data(as_text=True)
         assert "The appropriate next step" in body, product["slug"]
 
 
 def test_upsell_targets_are_real_product_pages(client):
-    body = client.get("/store/compliance-roadmap").get_data(as_text=True)
-    assert 'href="/store/ai-governance-template-suite"' in body
+    body = client.get("/store/venom-security-review").get_data(as_text=True)
+    assert 'href="/store/parahelion"' in body
     body = client.get("/store/bridge-optimizer").get_data(as_text=True)
-    assert 'href="/store/venom-security-review"' in body
+    assert 'href="/store/parahelion"' in body
 
 
 def test_badges_are_truthful_only(client):
     assert set(_storefront.BADGES) == {"direct", "bbb", "paypal", "base", "invoice"}
     body = client.get("/store/bridge-optimizer").get_data(as_text=True)
     assert "BBB profile" in body
-    assert "not an accreditation" in body
+    # Presentation doctrine (founder directive 2026-12-03): badges
+    # render cleanly — the mark and the company name, no apology or
+    # disclaimer prose beside them.
+    assert "not an accreditation" not in body
+    assert "a profile listing" not in body
     # No certification badge may be claimed — none has been earned.
-    for bogus in ("SOC 2 certified", "ISO certified", "BBB Accredited"):
+    for bogus in ("SOC 2 certified", "ISO certified", "BBB Accredited", "Accredited"):
         assert bogus not in body
 
 
@@ -354,3 +496,73 @@ def test_sku_download_route_is_404(client, delivery_dir):
     token = _mint("compliance-roadmap")
     resp = client.get(f"/store/download/bridge-optimizer?token={token}")
     assert resp.status_code == 404
+
+
+# ---- Tier contents redefined (founder directive 2026-12-03) ----
+# Pilot = deep scan + certification + the complete technical manual
+# + fix + completeness guarantee*. Flagship = Pilot + coverage on
+# post-fix exploits* + ongoing protection*. PARAHELION = the max
+# stack. Setup included on all plans ($5,000 value). The protective
+# paper lives in the Terms, Section 19 (Security Engagements).
+
+
+def test_venom_review_tier_contents_redefined(client):
+    body = client.get("/store/venom-security-review").get_data(as_text=True)
+    # Pilot: deep scan + certification + manual + fix + guarantee*.
+    assert "deep scan + certification" in body
+    assert "complete technical manual" in body
+    assert "what it is, why it matters, how it would be exploited" in body
+    assert "SINCOR certification" in body
+    assert "The fix is included" in body
+    assert "Completeness guarantee*" in body
+    # Flagship: coverage* + ongoing protection* (twelve-month term
+    # stated, per Terms 19.1), and the Pilot scope anchor renders.
+    assert "Post-fix exploit coverage*" in body
+    assert "Insurance on post-fix" not in body
+    assert "Ongoing protection*" in body
+    assert "for twelve months after the fix" in body
+    assert "One bounded system, fixed in writing on the scope call" in body
+    assert "within 30 days of Pilot delivery" in body
+    # Setup included, and the quiet terms key renders on the page.
+    assert "Setup included" in body
+    assert "$5,000 value" in body
+    assert "*See terms." in body
+
+
+def test_parahelion_max_value_stack(client):
+    body = client.get("/store/parahelion").get_data(as_text=True)
+    assert "complete technical manual" in body
+    assert "Completeness guarantee*" in body
+    assert "Post-fix exploit coverage*" in body
+    assert "fortress coverage" in body
+    assert "No monthly limits and no additional costs*" in body
+    assert "against the code submitted each quarter" in body
+    assert "KYA agent identity and authorization" in body
+    assert "SEAL settlement envelopes" in body
+    assert "OFAC and compliance screening" in body
+    assert "Quarterly deep re-scans" in body
+    assert "Setup included" in body
+    assert "$5,000 value" in body
+    assert "*See terms." in body
+
+
+def test_store_index_floor_note_scoped_to_what_is_for_sale(client):
+    # Panel fix (2026-12-03): the floor note speaks to what is for
+    # sale — the free scan card sits on the same screen and is not
+    # for sale.
+    body = client.get("/store").get_data(as_text=True)
+    assert "Nothing for sale in this catalog is priced under $3,500" in body
+
+
+def test_terms_security_engagements_section(client):
+    resp = client.get("/terms")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert "19. Security Engagements" in body
+    # The exact-steps condition and the exclusions are the protective
+    # core — they live here, in the terms, not in the sales copy.
+    assert "implements the prescribed Fix exactly as written in the Manual" in body
+    assert "voids Coverage" in body
+    assert "19.6 Exclusions" in body
+    assert "not an insurance policy" in body
+    assert "SINCOR is not a licensed insurer" in body

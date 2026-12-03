@@ -112,7 +112,7 @@
         <a class="pd-next-card" href="/store/{{ nxt.slug }}">
           <h3>{{ nxt.name }} <span>→</span></h3>
           <p>{{ nxt.tagline }}</p>
-          <span class="pd-next-price">From {{ nxt.price_display }}</span>
+          <span class="pd-next-price">{{ nxt.price_line }}</span>
         </a>
         {% endfor %}
         {% if product.next_step_custom %}
@@ -126,7 +126,11 @@
       {% endif %}
     </div>
     <aside class="pd-buy" id="checkout" aria-label="Purchase">
+      {% if product.hide_price %}
+      <div class="pd-price" style="font-size:31px">One engagement.<small>{{ product.price_qualifier }} — priced in the meeting, fixed in writing before work starts</small></div>
+      {% else %}
       <div class="pd-price">{{ product.price_display }}<small>{{ product.price_qualifier }}</small></div>
+      {% endif %}
       {% for opt in product.options %}
         {% if opt.enabled %}
         <a class="sp-btn sp-btn-gold" href="{{ opt.url }}" rel="noopener">{{ opt.label }} →</a>

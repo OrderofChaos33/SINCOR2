@@ -24,7 +24,7 @@
         </div>
 
         <h1 class="text-4xl font-black text-gray-900 mb-2">Terms of Service</h1>
-        <p class="text-sm text-gray-500 mb-8"><strong>Effective Date:</strong> November 29, 2026</p>
+        <p class="text-sm text-gray-500 mb-8"><strong>Effective Date:</strong> December 3, 2026</p>
 
         <div class="bg-yellow-50 border border-yellow-200 rounded-xl p-5 mb-8">
             <p class="text-yellow-900 text-sm font-medium">These are the terms for using SINCOR. They are written in plain language on purpose. By using getsincor.com or buying anything from us, you agree to them. If you do not agree, do not use the service.</p>
@@ -129,8 +129,93 @@
             <li><strong>Website:</strong> <a href="https://getsincor.com">getsincor.com</a></li>
         </ul>
 
+        <h2>19. Security Engagements (VENOM Reviews and PARAHELION)</h2>
+        <p>This section governs the security engagements sold by SINCOR under the VENOM name — the Pilot Review, the Flagship Review (Flagship BITE), and PARAHELION — and every statement of guarantee, insurance, coverage, or protection made in connection with them, including statements marked with an asterisk (*) on the offer pages at getsincor.com/venom, getsincor.com/store, and getsincor.com/scan. If a signed engagement scope document for a specific engagement differs from this section, the signed scope document controls for that engagement. For security engagements, this section controls over Sections 11, 12, and 13 to the extent of any conflict.</p>
+
+        <h3>19.1 Definitions</h3>
+        <ul>
+            <li><strong>"Engagement"</strong> means a Pilot Review, a Flagship Review, or a PARAHELION engagement.</li>
+            <li><strong>"Agreed Scope"</strong> means the systems, smart contracts, repositories, code versions, and surfaces enumerated in the written scope document for the Engagement, as fixed before work begins.</li>
+            <li><strong>"Submitted State"</strong> means the code and configuration exactly as provided to SINCOR for the Engagement, identified by commit hash, archive hash, or an equivalent pin recorded in the scope document.</li>
+            <li><strong>"Finding"</strong> means an issue documented in the Manual.</li>
+            <li><strong>"Manual"</strong> means the complete technical manual delivered for the Engagement, including its Proof Appendix.</li>
+            <li><strong>"Certification"</strong> means SINCOR's signed statement that the Manual accurately records the work performed and the findings demonstrated. SINCOR certification is SINCOR's own attestation. It is not an audit opinion under any professional auditing standard, not a certification by any third party or standards body, and not a representation that any code is free of defects outside the Agreed Scope.</li>
+            <li><strong>"Fix"</strong> means the remediation SINCOR writes or prescribes for a Finding, as documented in the Manual.</li>
+            <li><strong>"Remediated Code"</strong> means the code as it stands after the Client implements a Fix exactly as prescribed under Section 19.5 and SINCOR's re-test confirms, in writing, that the original proof-of-concept for the Finding no longer succeeds against it.</li>
+            <li><strong>"Coverage"</strong> means the post-fix exploit coverage described in Section 19.7. Coverage is referred to as "insurance" in marketing copy. Coverage is a contractual service commitment by SINCOR. It is not an insurance policy, SINCOR is not a licensed insurer, and no Coverage payment is an insurance indemnity payment.</li>
+            <li><strong>"Coverage Period"</strong> means, for a Flagship Review, the period beginning on SINCOR's written re-test confirmation and ending on the earlier of (a) twelve months from that confirmation and (b) any event described in Sections 19.5 or 19.6; and, for PARAHELION, the twelve-month term of the engagement, subject to the same events.</li>
+        </ul>
+
+        <h3>19.2 Scope and the Submitted State</h3>
+        <p>Every Engagement is performed against the Agreed Scope and the Submitted State only. Code, contracts, versions, systems, and environments that are not enumerated in the Agreed Scope — including code deployed from a different version than the pinned Submitted State, systems the Client did not disclose, and infrastructure SINCOR was not given access to — are outside the Engagement and outside every commitment in this section. The Client represents that the Submitted State is complete, is the code actually deployed or intended to be deployed, and that no in-scope system has been withheld. A commitment in this section that refers to the Agreed Scope or the Submitted State has no application to anything else.</p>
+
+        <h3>19.3 The Work and the Manual</h3>
+        <p>SINCOR performs Engagements by adversarial review: each Finding is demonstrated with a working proof-of-concept before it is ranked, severity follows demonstrated impact, and suspicions that could not be proven are labeled as suspicions in the Manual. Proofs and replays are run locally against the Submitted State; drain-scenario replays are simulations and are labeled as simulations. The Manual is the deliverable of record for the Engagement. Statements in summaries, emails, or marketing copy do not expand the Manual.</p>
+
+        <h3>19.4 The Completeness Guarantee</h3>
+        <p>SINCOR guarantees that, within the Agreed Scope and against the Submitted State, the deep scan applied the complete VENOM method documented in the Manual, and that the Manual records every Finding that method produced. If a vulnerability that (a) existed in the Submitted State, (b) sat inside the Agreed Scope, and (c) was discoverable by the method as documented is later demonstrated not to have been recorded in the Manual, SINCOR will — as the Client's exclusive remedy under this guarantee — perform the remediation work for that vulnerability at no additional charge, subject to Sections 19.5, 19.6, and 19.13. The completeness guarantee is a guarantee about the work performed on the Submitted State. It is not a warranty that any code is, or will remain, secure; it does not extend to code changed after the Submitted State, to systems outside the Agreed Scope, or to classes of analysis the Manual states were not performed.</p>
+
+        <h3>19.5 The Exact-Steps Condition</h3>
+        <p>Coverage, ongoing protection, and the remedy under the completeness guarantee apply only while every one of the following conditions is met for the Finding in question:</p>
+        <ol>
+            <li>The Client implements the prescribed Fix exactly as written in the Manual — the same change, in the same location, with the same parameters and values. A change that is equivalent in the Client's judgment but different in form is not the prescribed Fix.</li>
+            <li>Where the Manual specifies an order of steps, the Client follows that order.</li>
+            <li>The Client does not modify the Remediated Code, its configuration, its dependencies, its compiler or toolchain settings, or its deployment environment, except as documented in the Manual or in later written guidance from SINCOR.</li>
+            <li>The Client completes implementation within the window stated in the Manual, if one is stated, and submits the remediated code to SINCOR for re-test before relying on Coverage for that Finding.</li>
+            <li>Coverage for a Finding begins only on SINCOR's written confirmation that the re-test passed against the remediated code as submitted.</li>
+        </ol>
+        <p>Any deviation — including partial implementation of a Fix, substitution of a different change, deployment of a Fix to a version other than the one re-tested, or modification of shared components the Fix depends on — voids Coverage, ongoing protection, and the guarantee remedy for the affected Finding and, where the deviation touches components shared with other Findings, for the Engagement as a whole. SINCOR's re-test confirmation identifies the exact code state covered; Coverage follows that state, not any later state.</p>
+
+        <h3>19.6 Exclusions</h3>
+        <p>Neither Coverage, nor ongoing protection, nor the completeness guarantee applies to:</p>
+        <ul>
+            <li>Code changed, added, upgraded, patched, migrated, or redeployed after the Submitted State, including new contracts, new integrations, and new versions of in-scope contracts.</li>
+            <li>Third-party components, libraries, protocols, oracles, bridges, or infrastructure that were not part of the Agreed Scope, or that were added, upgraded, or reconfigured after the Engagement.</li>
+            <li>Client-side infrastructure and operations: private keys and key custody, wallet management, administrator and multisig operations, access-control administration, hosting, front-ends, domains and DNS, and personnel practices.</li>
+            <li>Systems, contracts, or environments not disclosed to SINCOR or not enumerated in the Agreed Scope.</li>
+            <li>Findings the Client declined to remediate, remediated in part, or remediated other than exactly as prescribed.</li>
+            <li>Economic and market conditions, oracle inputs and market data, governance decisions and votes, and the acts of users or third parties, except where an exploit is executed through a specific Finding as provided in Section 19.7.</li>
+            <li>Blockchain-level events, including reorganizations, forks, consensus failures, and base-layer or bridge failures outside the Agreed Scope.</li>
+            <li>Force majeure events and circumstances beyond either party's reasonable control.</li>
+            <li>Any period after the Coverage Period ends, after the Engagement terminates, or after a voiding event under Section 19.5.</li>
+        </ul>
+
+        <h3>19.7 Post-Fix Exploit Coverage ("Insurance")</h3>
+        <p><strong>Nature of Coverage.</strong> Coverage is SINCOR's contractual commitment to return and fix, as described in this section. It is a service remedy. Coverage does not reimburse, indemnify, or compensate the Client or any third party for lost funds, lost profits, or any other loss, and it does not make SINCOR an insurer of the Client's systems or assets.</p>
+        <p><strong>Trigger.</strong> Coverage applies to an exploit only if all of the following are true: (a) the exploit occurs during the Coverage Period; (b) the exploit is executed through the specific vulnerability recorded as a Finding in the Manual and certified as fixed; (c) the exploit succeeds against Remediated Code in the exact state SINCOR's re-test confirmed; and (d) no condition in Section 19.5 has failed and no exclusion in Section 19.6 applies.</p>
+        <p><strong>SINCOR's obligation.</strong> Where the trigger is met, SINCOR will investigate the exploit path, confirm whether it matches the certified Finding, and — where it does — write and deliver the remediation at no additional charge, with priority response. SINCOR's obligation under Coverage is limited to that investigation and remediation work.</p>
+        <p><strong>Notice and evidence.</strong> The Client must notify SINCOR at court@getsincor.com within 72 hours of discovering an exploit for which Coverage is claimed, and must preserve and provide the relevant transaction records, logs, and code states. Failure to give timely notice, or failure to preserve evidence reasonably necessary to evaluate the claim, voids Coverage for that exploit.</p>
+        <p><strong>One claim per Finding.</strong> Coverage for a Finding is exhausted once SINCOR has delivered a remediation for an exploit through that Finding and the remediated state has been re-confirmed in writing; further Coverage for that Finding requires a new written confirmation from SINCOR.</p>
+
+        <h3>19.8 Ongoing Protection</h3>
+        <p>Ongoing protection (a Flagship Review commitment, and a PARAHELION commitment for its term) is a monitoring and response service: SINCOR's defensive systems watch the remediated surface identified in the Agreed Scope and alert the Client to activity matching the classes of attack the Engagement addressed. Ongoing protection is not a promise that no exploit will occur, that every attack will be detected, or that detection will precede loss. Unless a signed scope document states response times, alerting and response are provided on a commercially reasonable efforts basis. Protection follows the Remediated Code in its re-tested state; it lapses for any system changed outside the documented steps in Section 19.5, and it ends at the end of the Coverage Period or on termination of the Engagement. PARAHELION quarterly deep re-scans are performed against the code the Client submits for each quarter; code not submitted for a quarter is not re-scanned that quarter, and the completeness guarantee applies to each re-scan against that quarter's submitted state as a new Submitted State.</p>
+
+        <h3>19.9 Client Obligations</h3>
+        <ul>
+            <li>Provide complete code, documentation, and access reasonably required for the Agreed Scope, and accurate information about the systems in scope.</li>
+            <li>Designate a technical contact able to receive findings and coordinate remediation and re-tests.</li>
+            <li>Implement Fixes exactly as prescribed (Section 19.5) and submit remediated code for re-test before relying on Coverage.</li>
+            <li>Notify SINCOR promptly of any change to in-scope systems during the Engagement or Coverage Period, and of any security incident touching them.</li>
+            <li>Maintain custody of the Client's own keys, credentials, and administrative access. SINCOR never takes custody of Client keys or funds.</li>
+        </ul>
+
+        <h3>19.10 Fees, Setup, and the Pilot Credit</h3>
+        <p>Engagement fees are the prices shown at checkout or stated in the signed scope document. Setup is included in every Engagement at no separate charge. The Pilot fee is credited in full toward a Flagship Review purchased within 30 days of the Pilot's delivery. For PARAHELION, the statement that there are no monthly limits and no additional costs during the year refers to the audit, coverage, protection, re-scans, suite access, and support included in the Engagement; work outside the Agreed Scope is separately scoped and priced in writing before it begins. Fees for an Engagement are earned on delivery of the Manual for that Engagement; Section 8 applies to Engagement fees only to the extent of an undelivered Engagement.</p>
+
+        <h3>19.11 SINCOR Intellectual Property</h3>
+        <p>The VENOM method, the swarm systems (including the nested swarm offense and defense matrix and the roving fixer agents), the scan engines and tooling, the Manual's format and templates, and all SINCOR software and documentation are and remain SINCOR's intellectual property. The Client receives the Manual for its internal use and may share it, under confidentiality, with its own auditors, insurers, and counsel. The Client acquires no right to resell SINCOR's services or deliverables, to publish or disclose SINCOR's methods or tooling beyond the Manual as delivered, or to reverse-engineer the swarm systems. Findings about the Client's own code, and the Client's code itself, remain the Client's property.</p>
+
+        <h3>19.12 Confidentiality</h3>
+        <p>SINCOR does not disclose a Client's Findings, code, or Manual except as the Client directs in writing or as required by law. The Client will not publish SINCOR's non-public methods, internal tooling details, or swarm configurations that may be described in engagement communications. Each party will protect the other's non-public information with at least reasonable care. Findings may be referenced by SINCOR in aggregate, anonymized program statistics (such as hunt and finding counts) that do not identify the Client or its systems.</p>
+
+        <h3>19.13 Liability for Security Engagements</h3>
+        <p>Section 12 applies to security engagements with the cap measured by the fees paid for the Engagement giving rise to the claim, instead of amounts paid in the preceding 12 months. Without limiting Section 12: SINCOR is not liable for funds lost in any exploit, including an exploit within Coverage — Coverage is a commitment to perform remediation work, not to restore losses — and the remedies in Sections 19.4 and 19.7 are the Client's exclusive remedies for the events they describe. Nothing in this section limits liability that cannot be limited by law.</p>
+
+        <h3>19.14 Term and Termination of Engagements</h3>
+        <p>A Pilot or Flagship Engagement begins on purchase or signed scope, and ends on delivery of the Manual and completion of any re-tests the Client submits within the window stated in the Manual, subject to the Coverage Period in Section 19.7. A PARAHELION engagement runs for twelve months from completion of setup. Either party may terminate an Engagement for material breach that is not cured within 14 days of written notice. Coverage and ongoing protection end on termination, except that a Coverage claim whose trigger occurred before termination and was timely noticed survives. Sections 19.11, 19.12, and 19.13 survive termination of any Engagement.</p>
+
         <div class="mt-12 pt-8 border-t border-gray-200">
-            <p class="text-xs text-gray-400">© 2026 SINCOR Business Solutions LLC. All rights reserved. These terms are effective as of November 29, 2026.</p>
+            <p class="text-xs text-gray-400">© 2026 SINCOR Business Solutions LLC. All rights reserved. These terms are effective as of December 3, 2026.</p>
         </div>
     </div>
 </body>
