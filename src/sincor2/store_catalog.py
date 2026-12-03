@@ -1177,18 +1177,18 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         "format": "Engagement + platform subscription",
         "who": "Operators in a specific industry who want a fleet built for their vertical, not a generic tool.",
         "price_display": "$50,000",
-        "price_qualifier": "USD · per-vertical engagement + $3,000/mo platform fee",
+        "price_qualifier": "USD · per-vertical engagement + monthly platform fee",
         "blurb": (
             "Vertical swarms are per-industry multi-agent deployments. "
             "Scaffolding exists for six verticals — healthcare, dental, "
             "compliance, lead gen, trading, and auto detailing — and each "
             "deployment is scoped per client sale. The price has two parts: "
-            "a $50,000 per-vertical engagement fee and a $3,000/mo platform "
+            "a $50,000 per-vertical engagement fee and a monthly platform "
             "fee while the swarm runs."
         ),
         "includes": (
             "Per-vertical deployment engagement — $50,000 one-time, scoped per client sale",
-            "Platform fee — $3,000/mo on an ACTIVE PayPal subscription plan while the swarm runs",
+            "Platform fee — monthly, on an active PayPal subscription plan while the swarm runs",
             "Six scaffolded verticals: healthcare, dental, compliance, lead gen, trading, auto detailing",
         ),
         "note": (
