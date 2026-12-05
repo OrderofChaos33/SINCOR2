@@ -10,8 +10,12 @@ Safety architecture (non-negotiable):
     EXECUTE_LIVE=1 (defaults OFF in source — a clone cannot spend)
     ONCHAIN_EXECUTOR_PRIVATE_KEY (or TREASURY_EXEC_PRIVATE_KEY)
     Kill switch NOT tripped
-- Hard daily capital cap (default $150)
+- Hard daily capital cap (default $150), counted by a durable store
+  with atomic reservation (treasury_spend_store, W-239 fix) — never by
+  scanning the audit log
 - Hard single-tx cap (default $110)
+- Audit events are SAL-1 hash-chained entries (sincor2.audit_chain);
+  the pre-chain JSONL is sealed by signed manifest, never rewritten
 - Contract whitelist only (SharedLiquidityVault + known Base USDC markets)
 - Every action append-only logged; realized inflow only after on-chain success
 - Never logs private key material
@@ -19,6 +23,7 @@ Safety architecture (non-negotiable):
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -52,6 +57,18 @@ HALT_FILE = Path(os.getenv("TREASURY_EXEC_HALT_FILE", "data/TREASURY_EXEC_HALT")
 HALT_ARMED = Path(os.getenv("TREASURY_EXEC_HALT_ARMED", str(HALT_FILE) + ".armed"))
 INTENT_QUEUE = Path(os.getenv("TREASURY_EXEC_INTENT_QUEUE", "data/treasury_intent_queue.jsonl"))
 AUDIT_LOG = Path(os.getenv("TREASURY_EXEC_AUDIT", "data/treasury_exec_audit.jsonl"))
+
+# W-239 fix: the daily cap is counted by a durable store with atomic
+# reservation, never by scanning the audit log. The default location
+# sits beside the audit log so TREASURY_EXEC_AUDIT relocates both.
+_spend_store_env = os.getenv("TREASURY_EXEC_SPEND_STORE", "").strip()
+SPEND_STORE: Optional[Path] = Path(_spend_store_env) if _spend_store_env else None
+
+# SAL-1 audit chain (audit-log-chain.md, migration step 1). The chain
+# lives beside the legacy log; the signing key, when configured, is a
+# PEM file named by env — key material never appears in code or logs.
+AUDIT_CHAIN_NAME = "treasury-exec"
+AUDIT_SIGNING_KEY_FILE = os.getenv("TREASURY_EXEC_AUDIT_KEY_FILE", "")
 
 # Tamper-evidence marker: every trip writes this first line. A halt file
 # WITHOUT the marker is treated as tampered (fail closed = tripped).
@@ -137,11 +154,102 @@ def clear_kill_switch() -> None:
     _audit("kill_switch_cleared", {})
 
 
+# -- SAL-1 audit chain (W4 migration step 1) --------------------------------
+#
+# Audit events are SAL-1 hash-chained entries in the `treasury-exec`
+# chain beside the legacy log. On first use the legacy JSONL is sealed
+# by signed file-hash manifest (never rewritten into chain entries) and
+# the chain's genesis entry carries the manifest hash, so deleting or
+# truncating the old log is evident instead of silently resetting the
+# record (the W-239 failure mode, applied to evidence).
+
+_ACTOR = {
+    "kind": "service",
+    "id": "service:treasury-execution-agent",
+    "job_id": None,
+    "run_id": None,
+    "parent": None,
+}
+
+_chain_cache: Dict[str, Any] = {}
+_signer_cache: Dict[str, Any] = {}
+
+
+def _writer_version() -> str:
+    try:
+        from sincor2.build_info import build_sha
+
+        return build_sha()
+    except Exception:
+        return "unknown"
+
+
+def _audit_signer():
+    if "signer" in _signer_cache:
+        return _signer_cache["signer"]
+    signer = None
+    if AUDIT_SIGNING_KEY_FILE:
+        try:
+            from sincor2.audit_chain import Ed25519Signer
+
+            signer = Ed25519Signer.from_key_file(
+                AUDIT_SIGNING_KEY_FILE, signer_id="treasury-exec"
+            )
+        except Exception as exc:
+            logger.critical(
+                "SAL-1 audit signing key unusable (%s) — chain continues "
+                "unsigned; signatures are absent, not forged", exc)
+    _signer_cache["signer"] = signer
+    return signer
+
+
+def _audit_chain():
+    from sincor2.audit_chain import Sal1Chain
+
+    directory = str(AUDIT_LOG.parent)
+    chain = _chain_cache.get(directory)
+    if chain is None:
+        chain = Sal1Chain(
+            AUDIT_LOG.parent,
+            AUDIT_CHAIN_NAME,
+            signer=_audit_signer(),
+            writer_name="treasury_execution_agent",
+            writer_version=_writer_version(),
+        )
+        _chain_cache[directory] = chain
+        chain.seal_legacy_log(AUDIT_LOG)
+    return chain
+
+
+_AMOUNT_KEY_PARTS = ("usd", "capital", "spent", "amount")
+
+
+def _sal_detail(value: Any, key: str = "") -> Any:
+    """SAL-1 detail form: amounts as decimal strings (spec §2.4)."""
+    if isinstance(value, dict):
+        return {k: _sal_detail(v, k) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_sal_detail(v, key) for v in value]
+    if isinstance(value, float) and any(p in key for p in _AMOUNT_KEY_PARTS):
+        return f"{value:.2f}"
+    return value
+
+
 def _audit(event: str, payload: Dict[str, Any]) -> None:
     _ensure_dirs()
-    line = json.dumps({"ts": _utc(), "event": event, **payload}, separators=(",", ":")) + "\n"
-    with AUDIT_LOG.open("a", encoding="utf-8") as fh:
-        fh.write(line)
+    input_hash = hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                   ensure_ascii=True, default=str).encode("utf-8")
+    ).hexdigest()
+    _audit_chain().append(
+        event=event,
+        actor=dict(_ACTOR),
+        model=None,
+        input_hash=input_hash,
+        input_ref=None,
+        data_class="L3",
+        detail=_sal_detail(payload),
+    )
 
 
 def _queue_intent(intent: Dict[str, Any]) -> None:
@@ -151,25 +259,40 @@ def _queue_intent(intent: Dict[str, Any]) -> None:
         fh.write(line)
 
 
+# -- Durable spend counter (W-239 fix) ---------------------------------------
+
+_store_cache: Dict[str, Any] = {}
+
+
+def _spend_store_path() -> Path:
+    if SPEND_STORE is not None:
+        return SPEND_STORE
+    return AUDIT_LOG.parent / "treasury_spend_store.json"
+
+
+def _spend_store():
+    from sincor2.agents.treasury_spend_store import TreasurySpendStore
+
+    key = str(_spend_store_path())
+    store = _store_cache.get(key)
+    if store is None:
+        store = TreasurySpendStore(key)
+        _store_cache[key] = store
+    return store
+
+
 def _daily_spent() -> float:
-    if not AUDIT_LOG.exists():
-        return 0.0
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    total = 0.0
-    try:
-        with AUDIT_LOG.open("r", encoding="utf-8") as fh:
-            for line in fh:
-                try:
-                    rec = json.loads(line)
-                    if not rec.get("ts", "").startswith(today):
-                        continue
-                    if rec.get("event") == "live_spend_success":
-                        total += float(rec.get("usd", 0))
-                except (json.JSONDecodeError, TypeError, ValueError):
-                    continue
-    except OSError:
-        pass
-    return total
+    """True counted spend for today, from the durable counter store.
+
+    W-239: this used to sum ``live_spend_success`` events from the
+    audit JSONL — an event name nothing writes — so armed live intents
+    counted as $0 and deleting the log silently reset the count. The
+    store counts armed-intent reservations from the moment they are
+    taken and survives audit-log deletion. Raises LockedStoreError
+    when the store cannot be read: money-path callers fail closed
+    rather than treating an unreadable counter as $0.
+    """
+    return _spend_store().spent_today_usd()
 
 
 def _import_yield_aggregator():
@@ -286,7 +409,22 @@ class TreasuryExecutionAgent:
             _audit("blocked_min_capital", {"capital": capital})
             return ExecutionResult(False, "blocked", capital_usd=capital, warnings=warnings, error=msg)
 
-        spent_today = _daily_spent()
+        try:
+            spent_today = _daily_spent()
+        except Exception as exc:
+            # Fail closed (control-plane spec §3.2): an unreadable
+            # counter is a refusal, never a silent $0.
+            msg = f"spend counter unavailable ({exc}) — failing closed"
+            logger.critical("TREASURY EXEC %s", msg)
+            warnings.append(msg)
+            try:
+                _audit("blocked_spend_store_unavailable", {"error": str(exc)})
+            except Exception:
+                logger.critical(
+                    "audit write failed while recording the spend-store "
+                    "outage", exc_info=True)
+            return ExecutionResult(False, "blocked", capital_usd=capital,
+                                   warnings=warnings, error=msg)
         remaining_daily = max(0.0, self.max_daily - spent_today)
         if remaining_daily < 1.0:
             msg = f"daily cap reached (${spent_today:.2f} / ${self.max_daily})"
@@ -406,6 +544,37 @@ class TreasuryExecutionAgent:
             return ExecutionResult(False, "blocked", capital_usd=capital,
                                    warnings=warnings, error=msg)
 
+        # W-239 fix: atomically reserve the batch total against the
+        # daily cap BEFORE any intent is armed. The reservation counts
+        # from this moment, so a second cycle (or process) sees the
+        # armed amount; the old code counted a success event nothing
+        # writes and let every cycle through at $0.
+        from sincor2.agents.treasury_spend_store import DailyCapExceeded
+        from sincor2.locked_store import LockedStoreError
+
+        batch_total = round(
+            sum(float(a["capital_usd"]) for a in actionable), 2)
+        try:
+            reservation = _spend_store().reserve(
+                batch_total,
+                daily_cap_usd=self.max_daily,
+                meta={"kind": "live_intent_batch",
+                      "allocations": len(actionable)},
+            )
+        except DailyCapExceeded as exc:
+            msg = f"daily cap exceeded at reservation: {exc}"
+            warnings.append(msg)
+            _audit("blocked_daily_cap",
+                   {"spent": spent_today, "attempted_usd": batch_total})
+            return ExecutionResult(False, "blocked", capital_usd=capital,
+                                   warnings=warnings, error=msg)
+        except LockedStoreError as exc:
+            msg = f"spend counter unavailable ({exc}) — failing closed"
+            logger.critical("TREASURY EXEC %s", msg)
+            warnings.append(msg)
+            return ExecutionResult(False, "blocked", capital_usd=capital,
+                                   warnings=warnings, error=msg)
+
         for a in actionable:
             intent = {
                 "action": "allocate_live",
@@ -417,7 +586,8 @@ class TreasuryExecutionAgent:
                 "requires_calldata": True,
             }
             _queue_intent(intent)
-            _audit("live_intent_armed", {"allocation": a})
+            _audit("live_intent_armed",
+                   {"allocation": a, "reservation_id": reservation["id"]})
 
         return ExecutionResult(
             True,
@@ -430,6 +600,14 @@ class TreasuryExecutionAgent:
         )
 
     def status(self) -> Dict[str, Any]:
+        try:
+            spent_today = _daily_spent()
+            spend_store_error = None
+        except Exception as exc:
+            # Honest reporting: an unreadable counter is shown as
+            # unknown (None) with the error, never as a fake $0.
+            spent_today = None
+            spend_store_error = str(exc)
         return {
             "ts": _utc(),
             "treasury": self.treasury,
@@ -439,9 +617,12 @@ class TreasuryExecutionAgent:
             "kill_switch": kill_switch_tripped(),
             "max_daily_usd": self.max_daily,
             "max_single_tx_usd": self.max_single,
-            "spent_today_usd": _daily_spent(),
+            "spent_today_usd": spent_today,
+            "spend_store": str(_spend_store_path()),
+            "spend_store_error": spend_store_error,
             "intent_queue": str(INTENT_QUEUE),
             "audit_log": str(AUDIT_LOG),
+            "audit_chain": AUDIT_CHAIN_NAME,
         }
 
 
