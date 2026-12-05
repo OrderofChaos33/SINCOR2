@@ -551,6 +551,11 @@ def venom_page():
     return render_template("venom.html")
 
 
+@bp.route("/shield")
+def shield_page():
+    return render_template("shield.html")
+
+
 @bp.route("/axiom")
 def axiom_page():
     return render_template("axiom.html")
@@ -579,7 +584,7 @@ _SITEMAP_XML_PATHS = (
     "/catalog", "/agent-card", "/register-agent", "/toa", "/webbuilder",
     "/sinc", "/axiom", "/sin-airdrop",
     "/x402-live", "/live", "/register", "/audit-express",
-    "/terms", "/privacy", "/security", "/sitemap",
+    "/terms", "/privacy", "/security", "/shield", "/sitemap",
 )
 
 
