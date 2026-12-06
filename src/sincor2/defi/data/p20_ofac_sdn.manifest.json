@@ -5,21 +5,21 @@
   "publication_date": "12/02/2026",
   "record_count": 19630,
   "entry_count": 19630,
-  "fetched_at": "2026-12-05T16:12:30.261371+00:00",
+  "fetched_at": "2026-12-06T16:10:52.539702+00:00",
   "encoding": "base64(gzip(utf-8 json))",
   "chunk_count": 3,
   "chunks": [
-    "p20_ofac_sdn.b64.9b65fe8c.000.txt",
-    "p20_ofac_sdn.b64.9b65fe8c.001.txt",
-    "p20_ofac_sdn.b64.9b65fe8c.002.txt"
+    "p20_ofac_sdn.b64.de17254f.000.txt",
+    "p20_ofac_sdn.b64.de17254f.001.txt",
+    "p20_ofac_sdn.b64.de17254f.002.txt"
   ],
   "chunk_bytes": [
     606000,
     606000,
     82425
   ],
-  "payload_bytes_gzip": 961204,
+  "payload_bytes_gzip": 961206,
   "payload_bytes_json": 7384172,
-  "sha256_gzip": "9b65fe8c749f44cd227524b529eb2f97b33a7953f606bce80759d23687d15076",
-  "sha256_json": "9302b5c0d834f77ecddba1194c7b4a43c5073cd179de5c2d611deee0479d929d"
+  "sha256_gzip": "de17254fad8ce2534da178ea772515ad7645c084f4ae080a77cc61f909366309",
+  "sha256_json": "45518b350d201f6ca3fa21543b2714a0b8c714497aad3e010abd0c30ac6f0621"
 }
