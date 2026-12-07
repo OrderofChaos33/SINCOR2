@@ -62,7 +62,7 @@ def axiom():
 
 @pages_bp.get("/operator")
 def operator_dashboard():
-    return render_template("operator_dashboard.html")
+    return redirect("/login?next=/operator")
 
 
 @pages_bp.get("/my-orders")

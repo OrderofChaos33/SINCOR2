@@ -688,6 +688,7 @@ def professional_dashboard():
 
 
 @app.route('/consciousness-transfer')
+@jwt_required()
 @limiter.exempt if limiter else lambda f: f
 def consciousness_transfer_dashboard():
     """Consciousness Transfer Dashboard - Monitoring"""
@@ -695,6 +696,7 @@ def consciousness_transfer_dashboard():
 
 
 @app.route('/admin-dashboard')
+@jwt_required()
 @limiter.exempt if limiter else lambda f: f
 def admin_dashboard():
     """Admin Dashboard - Full control panel with real data"""
