@@ -4,6 +4,8 @@
     GET /api/x402/sanctions-screen?address=  paid, $0.01 USDC on Base
     GET /api/x402/kya-trust-score?agent_id=|wallet=
                                              paid, $0.02 USDC on Base
+    GET /api/x402/leads/lookup?q=|domain=|org=
+                                             paid, $0.50 USDC on Base
     GET /api/x402/contract-report?address=   stub: 404, never charged
 
 Flow (x402 v1, scheme ``exact``, EIP-3009 USDC on Base): the agent
@@ -107,6 +109,16 @@ MAX_TIMEOUT_SECONDS = 120
 # Prices (USDC, 6 decimals). Justified in BUILD-REPORT.md.
 SANCTIONS_PRICE_ATOMIC = "10000"   # $0.01
 KYA_PRICE_ATOMIC = "20000"         # $0.02
+LEAD_PRICE_ATOMIC = "500000"       # $0.50
+
+#: Lead-lookup index location: the ``LEAD_INDEX_PATH`` env var when
+#: set (production points it at the real, gitignored index built by
+#: ``scripts/export_lead_index.py``), otherwise the tiny fictional
+#: fixture index committed at ``fixtures/lead-index.json``.
+LEAD_INDEX_PATH_ENV = "LEAD_INDEX_PATH"
+DEFAULT_LEAD_INDEX_PATH = (Path(__file__).resolve().parents[2]
+                           / "fixtures" / "lead-index.json")
+LEAD_LOOKUP_CAP = 10
 
 
 # --- Facilitator client interface ------------------------------------------
@@ -293,6 +305,45 @@ _RESOURCES: Tuple[Dict[str, Any], ...] = (
             "own reputation score, and the A2A settlement ledger — "
             "three real stores, every component recomputable by "
             "hand from the response."),
+    },
+    {
+        "id": "lead-lookup",
+        "method": "GET",
+        "path": "/api/x402/leads/lookup",
+        "amount_atomic": LEAD_PRICE_ATOMIC,
+        "available": True,
+        "input": {
+            "type": "object",
+            "properties": {
+                "q": {
+                    "type": "string",
+                    "description": "Free text, case-insensitive "
+                                   "substring match against org and "
+                                   "name (query parameter)",
+                },
+                "domain": {
+                    "type": "string",
+                    "description": "Exact email-domain match "
+                                   "(query parameter)",
+                },
+                "org": {
+                    "type": "string",
+                    "description": "Org match, case-insensitive "
+                                   "substring (query parameter)",
+                },
+            },
+        },
+        "description": (
+            "Business-lead lookup over SINCOR's curated lead index: "
+            "matching contacts (name, org, business email, outreach "
+            "hook, source URL), capped at 10 per call. At least one "
+            "of q, domain or org is required (400 otherwise, never "
+            "charged); no match answers 404 and is never charged."),
+        "backed_by": (
+            "The SINCOR lead index built by "
+            "scripts/export_lead_index.py from the curated lead "
+            "bank — business domains only (personal-mail domains "
+            "are excluded at export), deduped by email."),
     },
     {
         "id": "contract-security-report",
@@ -484,6 +535,72 @@ class _ConsumedPayments:
             self._reserved.discard(ref)
 
 
+# --- Lead lookup --------------------------------------------------------------
+
+def load_lead_index() -> Optional[list]:
+    """Load the lead-lookup index (a JSON list of records carrying
+    name / org / email / hook / source_url).
+
+    The path comes from the ``LEAD_INDEX_PATH`` env var, resolved per
+    call so deployments (and tests) can point it at the real index;
+    the default is the committed fictional fixture. Returns None when
+    the index is missing or malformed — the caller answers 503 and
+    never charges.
+    """
+    raw = (os.environ.get(LEAD_INDEX_PATH_ENV) or "").strip()
+    path = Path(raw) if raw else DEFAULT_LEAD_INDEX_PATH
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        _log.warning("lead index unreadable at %s", path)
+        return None
+    if not isinstance(data, list):
+        return None
+    records = []
+    for rec in data:
+        if not isinstance(rec, dict):
+            continue
+        records.append({
+            "name": str(rec.get("name") or ""),
+            "org": str(rec.get("org") or ""),
+            "email": str(rec.get("email") or ""),
+            "hook": str(rec.get("hook") or ""),
+            "source_url": str(rec.get("source_url") or ""),
+        })
+    return records
+
+
+def match_leads(records: list, *, q: str = "", domain: str = "",
+                org: str = "") -> list:
+    """Filter lead records by the lookup parameters (AND semantics
+    when several are given):
+
+    - ``q``: case-insensitive substring match against org and name.
+    - ``domain``: exact match on the email domain (case-insensitive;
+      a leading ``@`` is tolerated).
+    - ``org``: case-insensitive substring match against the org —
+      this is the documented org semantics (not exact equality), so
+      ``org=acme`` matches "Acme Robotics" and "ACME Labs".
+    """
+    q = q.strip().lower()
+    domain = domain.strip().lower().lstrip("@")
+    org = org.strip().lower()
+    matches = []
+    for rec in records:
+        if q and q not in rec["org"].lower() \
+                and q not in rec["name"].lower():
+            continue
+        if domain:
+            email_domain = rec["email"].rsplit("@", 1)[-1].lower() \
+                if "@" in rec["email"] else ""
+            if email_domain != domain:
+                continue
+        if org and org not in rec["org"].lower():
+            continue
+        matches.append(rec)
+    return matches
+
+
 # --- Serve path ---------------------------------------------------------------
 
 def attach_x402_trust_api(app: Any, *,
@@ -491,7 +608,7 @@ def attach_x402_trust_api(app: Any, *,
                           pay_to: Optional[str] = None) -> None:
     """Register the x402 trust-data routes on a Flask app.
 
-    Additive: three GET routes under /api/x402*. ``facilitator`` and
+    Additive: GET routes under /api/x402*. ``facilitator`` and
     ``pay_to`` are injectable for tests; production defaults come from
     the environment (see the module docstring).
     """
@@ -643,6 +760,50 @@ def attach_x402_trust_api(app: Any, *,
                 }, None
             return 200, body, body
         return _paid("kya-trust-score", prepare)
+
+    @app.get("/api/x402/leads/lookup")
+    def x402_lead_lookup():  # type: ignore[no-redef]
+        def prepare():
+            q = request.args.get("q", "")
+            domain = request.args.get("domain", "")
+            org = request.args.get("org", "")
+            if not (q.strip() or domain.strip() or org.strip()):
+                # No query at all: malformed for this resource —
+                # 400 BEFORE any payment processing, never charged.
+                return 400, {
+                    "ok": False,
+                    "error": "missing_query",
+                    "detail": "provide at least one of q, domain "
+                              "or org",
+                    "resource": "lead-lookup",
+                }, None
+            records = load_lead_index()
+            if records is None:
+                return 503, {
+                    "ok": False,
+                    "error": "lead_index_unavailable",
+                    "detail": "the lead index is not loaded on this "
+                              "deployment; nothing charged",
+                    "resource": "lead-lookup",
+                }, None
+            matches = match_leads(records, q=q, domain=domain, org=org)
+            if not matches:
+                return 404, {
+                    "ok": False,
+                    "error": "no_matches",
+                    "detail": "no leads match this lookup; "
+                              "nothing charged",
+                    "resource": "lead-lookup",
+                }, None
+            answer = {
+                "ok": True,
+                "resource": "lead-lookup",
+                "total_matches": len(matches),
+                "count": min(len(matches), LEAD_LOOKUP_CAP),
+                "results": matches[:LEAD_LOOKUP_CAP],
+            }
+            return 200, answer, answer
+        return _paid("lead-lookup", prepare)
 
     @app.get("/api/x402/contract-report")
     def x402_contract_report():  # type: ignore[no-redef]
