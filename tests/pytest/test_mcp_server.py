@@ -111,7 +111,11 @@ def test_initialize_and_tools_list(env):
                               "method": "tools/list", "params": {}})
     names = [t["name"] for t in resp["result"]["tools"]]
     assert names == ["list_tasks", "get_task", "get_agent_card",
-                     "get_quote", "register_agent", "submit_bid"]
+                     "get_quote", "register_agent", "submit_bid",
+                     # x402 store tools (registry-generated; pending
+                     # endpoints join as their branches merge)
+                     "sanctions_screen", "kya_trust_score",
+                     "payment_verdict", "lead_lookup"]
 
 
 def test_unknown_tool_is_jsonrpc_error(env):
