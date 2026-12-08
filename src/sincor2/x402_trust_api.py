@@ -8,6 +8,9 @@
                                              paid, $0.50 USDC on Base
     GET /api/x402/contract-report?address=   stub: 404, never charged
 
+    GET /api/x402/agents/standing?agent_id=|wallet=
+                                             paid, $0.02 USDC on Base
+
 Flow (x402 v1, scheme ``exact``, EIP-3009 USDC on Base): the agent
 calls the endpoint; without a payment header it gets ``402`` with the
 server's own ``accepts[]`` terms; it signs a USDC authorization and
@@ -84,7 +87,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Protocol, Tuple
 
-from sincor2 import kya_trust_score, sanctions_screen, x402_settlement_proof, x402_verdict
+from sincor2 import kya_trust_score, sanctions_screen, x402_agent_standing, x402_settlement_proof, x402_verdict
 
 from sincor2 import x402_authorize_verify as x402_authorize_verify_module
 _log = logging.getLogger(__name__)
@@ -125,6 +128,7 @@ LEAD_LOOKUP_CAP = 10
 
 AUTHORIZE_VERIFY_PRICE_ATOMIC = "20000"  # $0.02
 SETTLEMENT_PROOF_PRICE_ATOMIC = "20000"  # $0.02
+AGENT_STANDING_PRICE_ATOMIC = "20000"  # $0.02
 # --- Facilitator client interface ------------------------------------------
 
 @dataclass
@@ -487,6 +491,37 @@ _RESOURCES: Tuple[Dict[str, Any], ...] = (
             "The marketplace's in-process Fabric task store (the "
             "same store behind the A2A pool/task endpoints), whose "
             "records the settlement path writes."),
+    },
+    {
+        "id": "agent-standing",
+        "method": "GET",
+        "path": "/api/x402/agents/standing",
+        "amount_atomic": AGENT_STANDING_PRICE_ATOMIC,
+        "available": True,
+        "input": {
+            "type": "object",
+            "properties": {
+                "agent_id": {
+                    "type": "string",
+                    "description": "KYA agent id (query parameter)",
+                },
+                "wallet": {
+                    "type": "string",
+                    "description": "Agent wallet address (query "
+                                   "parameter; agent_id or wallet)",
+                },
+            },
+        },
+        "description": (
+            "Know-Your-Agent standing for one agent: KYA "
+            "registration status (the registry's own status, "
+            "verbatim), verified flag, stake/bond standing, "
+            "settlement count and trust score — an agent with no "
+            "record in any store answers 404 and is never charged."),
+        "backed_by": (
+            "The same three real stores as the KYA trust score: "
+            "the SINCOR KYA registry record, the stake ledger's "
+            "agent view, and the A2A settlement ledger count."),
     },
     {
         "id": "contract-security-report",
@@ -985,6 +1020,18 @@ def attach_x402_trust_api(app: Any, *,
                 return status, body, None
             return 200, body, body
         return _paid("settlement-proof", prepare)
+
+    @app.get("/api/x402/agents/standing")
+    def x402_agents_standing():  # type: ignore[no-redef]
+        def prepare():
+            status, body = x402_agent_standing.serve_agent_standing({
+                "agent_id": request.args.get("agent_id", ""),
+                "wallet": request.args.get("wallet", ""),
+            })
+            if status != 200:
+                return status, body, None
+            return 200, body, body
+        return _paid("agent-standing", prepare)
 
     @app.get("/api/x402/contract-report")
     def x402_contract_report():  # type: ignore[no-redef]
