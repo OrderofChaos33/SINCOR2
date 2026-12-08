@@ -87,7 +87,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Protocol, Tuple
 
-from sincor2 import kya_trust_score, sanctions_screen, x402_agent_standing, x402_settlement_proof, x402_verdict
+from sincor2 import kya_trust_score, sanctions_screen, x402_agent_standing, x402_contract_screen, x402_settlement_proof, x402_verdict
 
 from sincor2 import x402_authorize_verify as x402_authorize_verify_module
 _log = logging.getLogger(__name__)
@@ -129,6 +129,7 @@ LEAD_LOOKUP_CAP = 10
 AUTHORIZE_VERIFY_PRICE_ATOMIC = "20000"  # $0.02
 SETTLEMENT_PROOF_PRICE_ATOMIC = "20000"  # $0.02
 AGENT_STANDING_PRICE_ATOMIC = "20000"  # $0.02
+CONTRACT_SCREEN_PRICE_ATOMIC = "250000"  # $0.25
 # --- Facilitator client interface ------------------------------------------
 
 @dataclass
@@ -522,6 +523,36 @@ _RESOURCES: Tuple[Dict[str, Any], ...] = (
             "The same three real stores as the KYA trust score: "
             "the SINCOR KYA registry record, the stake ledger's "
             "agent view, and the A2A settlement ledger count."),
+    },
+    {
+        "id": "contract-screen",
+        "method": "GET",
+        "path": "/api/x402/contracts/screen",
+        "amount_atomic": CONTRACT_SCREEN_PRICE_ATOMIC,
+        "available": True,
+        "input": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "type": "string",
+                    "description": "Contract address to screen "
+                                   "(query parameter)",
+                },
+            },
+            "required": ["address"],
+        },
+        "description": (
+            "Quick contract SCREEN — not an audit: OFAC sanctions "
+            "screen of the address plus a live contract-code check "
+            "on Base, graded clear / caution / flagged with reasons. "
+            "The deployer is NOT checked (no deployer-resolution "
+            "utility exists server-side) and the payload says so."),
+        "backed_by": (
+            "The vendored OFAC SDN snapshot (same screen as the "
+            "sanctions resource) and eth_getCode over the repo's "
+            "Base JSON-RPC helper; when RPC is unavailable the "
+            "screen degrades to caution with chain checks marked "
+            "unavailable, never a fabricated grade."),
     },
     {
         "id": "contract-security-report",
@@ -1032,6 +1063,17 @@ def attach_x402_trust_api(app: Any, *,
                 return status, body, None
             return 200, body, body
         return _paid("agent-standing", prepare)
+
+    @app.get("/api/x402/contracts/screen")
+    def x402_contracts_screen():  # type: ignore[no-redef]
+        def prepare():
+            status, body = x402_contract_screen.serve_contract_screen({
+                "address": request.args.get("address", ""),
+            })
+            if status != 200:
+                return status, body, None
+            return 200, body, body
+        return _paid("contract-screen", prepare)
 
     @app.get("/api/x402/contract-report")
     def x402_contract_report():  # type: ignore[no-redef]
