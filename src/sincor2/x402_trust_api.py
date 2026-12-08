@@ -86,6 +86,7 @@ from typing import Any, Callable, Dict, Optional, Protocol, Tuple
 
 from sincor2 import kya_trust_score, sanctions_screen, x402_verdict
 
+from sincor2 import x402_authorize_verify as x402_authorize_verify_module
 _log = logging.getLogger(__name__)
 
 # --- Constants --------------------------------------------------------------
@@ -122,6 +123,7 @@ DEFAULT_LEAD_INDEX_PATH = (Path(__file__).resolve().parents[2]
 LEAD_LOOKUP_CAP = 10
 
 
+AUTHORIZE_VERIFY_PRICE_ATOMIC = "20000"  # $0.02
 # --- Facilitator client interface ------------------------------------------
 
 @dataclass
@@ -404,6 +406,51 @@ _RESOURCES: Tuple[Dict[str, Any], ...] = (
             "scripts/export_lead_index.py from the curated lead "
             "bank — business domains only (personal-mail domains "
             "are excluded at export), deduped by email."),
+    },
+    {
+        "id": "authorization-verify",
+        "method": "POST",
+        "path": "/api/x402/authorize/verify",
+        "amount_atomic": AUTHORIZE_VERIFY_PRICE_ATOMIC,
+        "available": True,
+        "input": {
+            "type": "object",
+            "properties": {
+                "record": {
+                    "type": "object",
+                    "description": "Authorization record in the "
+                                   "canonical fee_authorization shape "
+                                   "(canonical_dict fields) plus a "
+                                   "signatures list of approver "
+                                   "EIP-191 signatures (JSON body)",
+                },
+                "expected": {
+                    "type": "object",
+                    "description": "Optional scope expectations: "
+                                   "payee, amount, purpose (aliases "
+                                   "for treasury / amount_wei / "
+                                   "capability) or the native "
+                                   "check_plan_scope fields",
+                },
+            },
+            "required": ["record"],
+        },
+        "description": (
+            "Verification of one signed fee-conversion "
+            "authorization record: signature quorum, expiry and "
+            "(when expectations are supplied) plan scope, each "
+            "reported individually. A well-formed record with a "
+            "failing check is a computed answer and is charged; "
+            "a malformed record is a 400 and is never charged."),
+        "backed_by": (
+            "The canonical sincor2.onchain.fee_authorization "
+            "verification primitives (signer recovery over the "
+            "domain-separated record hash, check_plan_scope). "
+            "Single-use/revocation status is reported as "
+            "not_checked: fee_authorization has no server-side "
+            "consumed-nonce or revocation store (its only replay "
+            "protection is the caller-supplied used_nonces set), "
+            "and this endpoint never fabricates that pass."),
     },
     {
         "id": "contract-security-report",
@@ -877,6 +924,17 @@ def attach_x402_trust_api(app: Any, *,
             }
             return 200, answer, answer
         return _paid("lead-lookup", prepare)
+
+    @app.post("/api/x402/authorize/verify")
+    def x402_authorize_verify():  # type: ignore[no-redef]
+        def prepare():
+            status, body = (
+                x402_authorize_verify_module.serve_authorize_verify(
+                    request.get_json(silent=True) or {}))
+            if status == 200:
+                return 200, body, body
+            return status, body, None
+        return _paid("authorization-verify", prepare)
 
     @app.get("/api/x402/contract-report")
     def x402_contract_report():  # type: ignore[no-redef]
