@@ -208,6 +208,7 @@ class TestToolListing:
                             ("kya_trust_score", "0.02"),
                             ("payment_verdict", "0.05"),
                             ("authorization_verify", "0.02"),
+                            ("settlement_proof", "0.02"),
                             ("lead_lookup", "0.50")):
             assert name in tools
             ann = tools[name]["annotations"]
@@ -219,7 +220,7 @@ class TestToolListing:
         resp = ms.handle_message({"jsonrpc": "2.0", "id": 1,
                                   "method": "tools/list", "params": {}})
         names = [t["name"] for t in resp["result"]["tools"]]
-        for pending in ("settlement_proof", "agent_standing",
+        for pending in ("agent_standing",
                         "contract_screen", "threat_intel"):
             assert pending not in names
 

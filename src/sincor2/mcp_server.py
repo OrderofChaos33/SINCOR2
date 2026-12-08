@@ -422,8 +422,8 @@ STORE_TOOLS: Dict[str, Dict[str, Any]] = {
     },
     "settlement_proof": {
         "method": "GET", "path": "/api/x402/settlements/proof",
-        "price": "0.02", "pending_merge": True,
-        "branch": "xioix/x402-settlement-proof",
+        "price": "0.02", "pending_merge": False,
+        "branch": "main",
         "title": "Settlement proof (x402, $0.02)",
         "description": "The marketplace settlement record for one "
                        "task id or settlement (proof) id.",
