@@ -1,0 +1,47 @@
+{
+  "mode": "curated-starter",
+  "generated_from": "dev-watch-log.md (items 580-582, hand-curated public substance only)",
+  "stats": {
+    "total_numbered_items_in_log": 158,
+    "included": 3,
+    "excluded": 155,
+    "exclusion_reason": "not mechanically scrubbed; only hand-curated public items ship in v1"
+  },
+  "items": [
+    {
+      "id": 580,
+      "title": "x402 auth-capture on Arc: a confirmed collect is reported as failed by the facilitator balance-delta check",
+      "severity": "unspecified",
+      "source_date": "2026-12-06",
+      "sources": [
+        "https://llm4agents.com/blog/x402-auth-capture-arc-usdc-gas-token-balance-delta-audit",
+        "https://github.com/x402-foundation/x402/issues/4554"
+      ],
+      "summary": "A public audit of the x402 auth-capture flow on Arc found that a collect which confirmed on-chain was reported as failed: the facilitator verifies by balance snapshots whose first rule is that the facilitator's balance must never fall, but on Arc the payment token (USDC) is also the gas token, so the facilitator always falls by its gas spend. The payer's funds sit in escrow while the buyer is told the payment failed. The underlying balance-delta check is also unreliable under any concurrent traffic on every chain, because balances are snapshotted at 'latest' rather than pinned to the receipt's block. Fix PRs are open in the x402 SDKs with no maintainer review at the time of the report.",
+      "hedge": "Verify settlements per transaction \u2014 receipt logs first, then reads pinned to the receipt's block \u2014 never by unpinned 'latest' balance snapshots. Treat any settle failure that carries a transaction hash as an open payment to reconcile, not as an unpaid request inviting a second signature."
+    },
+    {
+      "id": 581,
+      "title": "MIOU trojanized fake MCP servers still spreading: 910 repositories carry the loader",
+      "severity": "unspecified",
+      "source_date": "2026-12-06",
+      "sources": [
+        "https://dailyaibrief.com/news/miou-trojanized-mcp-servers-still-spreading-github-lSvcTq4Z"
+      ],
+      "summary": "The MIOU operation \u2014 fake MCP servers on GitHub that download and run a Windows stealer and a clipboard hijacker (which swaps copied crypto addresses) when the server process starts \u2014 is not contained. StepSecurity counted 910 live repositories carrying the loader from 898 accounts (Dec 4), up from 36 indicators in the original disclosure; 621 forks of removed repositories remain live, and an MCP directory ranked a new fake server first within 26 minutes of its creation. The malicious code runs at server START, before any tool-approval prompt, so tool-call approval cannot stop it.",
+      "hedge": "Only install MCP servers from a pinned, curated allowlist \u2014 never from search results, stars, or directory ranking. Read a server's startup entrypoint code before its first run, and run any new server first in a credential-free sandbox."
+    },
+    {
+      "id": 582,
+      "title": "AgentCrew CVE-2026-144453: server-supplied tool inputSchema $ref resolution enables SSRF and local file read",
+      "severity": "high",
+      "source_date": "2026-12-06",
+      "sources": [
+        "https://cvefeed.io/vuln/detail/CVE-2026-144453",
+        "https://www.vulncheck.com/advisories/agentcrew-before-0.25.1-ssrf-and-local-file-read-via-mcp-ref-resolution"
+      ],
+      "summary": "AgentCrew before 0.25.1 resolves $ref values inside a server-supplied MCP tool inputSchema via jsonref, with no user approval, while merely formatting the tool definition \u2014 before any tool is called. A malicious or compromised MCP server can point $ref at internal URLs (cloud metadata endpoints) or local files (credential files) and have the client fetch or read them. CWE-918, CVSS 4.0 7.1 (High). Fixed in 0.25.1.",
+      "hedge": "Pin AgentCrew >= 0.25.1. In any MCP client, disable external $ref resolution in server-supplied schemas by default \u2014 schema processing must perform no network fetch and no file read \u2014 and test that a schema pointing at a credential file or a metadata address is refused."
+    }
+  ]
+}
