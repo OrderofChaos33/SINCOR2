@@ -332,6 +332,295 @@ def _sealed_commitment(price_wei: int, salt: bytes,
 
 
 # ---------------------------------------------------------------------------
+# x402 store tools (paid; thin proxies over the HTTP trust-data API)
+# ---------------------------------------------------------------------------
+#
+# One paid MCP tool per x402 store endpoint. The tools carry NO
+# business logic: a call is proxied to the HTTP endpoint (same base
+# URL as every other tool), forwarding the caller's payment payload
+# (the ``x402_payment`` argument — the base64 x402 payload, or its
+# JSON object form) as the X-PAYMENT header. An unpaid or
+# under-paid call surfaces the HTTP 402 payment-requirements body
+# VERBATIM as the challenge (StorePaymentRequired, returned per the
+# item-80 convention: a successful result with isError=True), so the
+# MCP flow and the HTTP flow present the identical requirements
+# shape. A paid call returns the endpoint's JSON unchanged.
+#
+# Registry pattern: an endpoint joins tools/list by flipping its
+# entry's ``pending_merge`` to False once its branch merges — the
+# tool definition is generated from the entry. Entries ship
+# pending_merge=True while their endpoint lives on an unmerged
+# branch, so tools/list never advertises an endpoint this build
+# cannot reach.
+
+STORE_TOOLS: Dict[str, Dict[str, Any]] = {
+    "sanctions_screen": {
+        "method": "GET", "path": "/api/x402/sanctions-screen",
+        "price": "0.01", "pending_merge": False, "branch": "main",
+        "title": "Sanctions screen (x402, $0.01)",
+        "description": "OFAC SDN sanctions screen of one wallet "
+                       "address against the vendored snapshot.",
+        "params": ["address"],
+        "properties": {
+            "address": {"type": "string",
+                        "description": "EVM wallet address to screen."},
+        },
+        "required": ["address"],
+    },
+    "kya_trust_score": {
+        "method": "GET", "path": "/api/x402/kya-trust-score",
+        "price": "0.02", "pending_merge": False, "branch": "main",
+        "title": "KYA trust score (x402, $0.02)",
+        "description": "KYA trust score for an agent id or wallet, "
+                       "computed from the registry, stake ledger and "
+                       "settlement history.",
+        "params": ["agent_id", "wallet"],
+        "properties": {
+            "agent_id": {"type": "string"},
+            "wallet": {"type": "string"},
+        },
+        "required": [],
+    },
+    "payment_verdict": {
+        "method": "POST", "path": "/api/x402/verdict",
+        "price": "0.05", "pending_merge": False,
+        "branch": "main",
+        "title": "Pre-payment verdict (x402, $0.05)",
+        "description": "Pre-payment verdict (allow / hold / block "
+                       "with a structured reason_code) over real "
+                       "checks: OFAC sanctions on both parties, "
+                       "payer KYA standing, and a supplied "
+                       "authorization record's validity.",
+        "params": ["payer_wallet", "payer_agent_id", "payee_wallet",
+                   "amount", "purpose", "authorization_record"],
+        "properties": {
+            "payer_wallet": {"type": "string"},
+            "payer_agent_id": {"type": "string"},
+            "payee_wallet": {"type": "string"},
+            "amount": {"type": "number"},
+            "purpose": {"type": "string"},
+            "authorization_record": {"type": "object"},
+        },
+        "required": ["payee_wallet", "amount"],
+    },
+    "authorization_verify": {
+        "method": "POST", "path": "/api/x402/authorize/verify",
+        "price": "0.02", "pending_merge": True,
+        "branch": "xioix/x402-authorize-verify",
+        "title": "Authorization verify (x402, $0.02)",
+        "description": "Verify a fee-authorization record: "
+                       "signatures, quorum, window, scope. "
+                       "Single-use/revocation reported not_checked.",
+        "params": ["record", "signatures", "expected"],
+        "properties": {
+            "record": {"type": "object"},
+            "signatures": {"type": "array",
+                           "items": {"type": "string"}},
+            "expected": {"type": "object"},
+        },
+        "required": ["record", "signatures"],
+    },
+    "settlement_proof": {
+        "method": "GET", "path": "/api/x402/settlements/proof",
+        "price": "0.02", "pending_merge": True,
+        "branch": "xioix/x402-settlement-proof",
+        "title": "Settlement proof (x402, $0.02)",
+        "description": "The marketplace settlement record for one "
+                       "task id or settlement (proof) id.",
+        "params": ["task_id", "settlement_id"],
+        "properties": {
+            "task_id": {"type": "string"},
+            "settlement_id": {"type": "string"},
+        },
+        "required": [],
+    },
+    "agent_standing": {
+        "method": "GET", "path": "/api/x402/agents/standing",
+        "price": "0.02", "pending_merge": True,
+        "branch": "xioix/x402-agent-standing",
+        "title": "Agent standing (x402, $0.02)",
+        "description": "KYA registration status, stake standing "
+                       "and trust score for an agent id or wallet.",
+        "params": ["agent_id", "wallet"],
+        "properties": {
+            "agent_id": {"type": "string"},
+            "wallet": {"type": "string"},
+        },
+        "required": [],
+    },
+    "contract_screen": {
+        "method": "GET", "path": "/api/x402/contracts/screen",
+        "price": "0.25", "pending_merge": True,
+        "branch": "xioix/x402-contract-screen",
+        "title": "Contract screen (x402, $0.25)",
+        "description": "Quick contract SCREEN (not an audit): "
+                       "sanctions screen plus contract-code check, "
+                       "graded clear / caution / flagged.",
+        "params": ["address"],
+        "properties": {
+            "address": {"type": "string"},
+        },
+        "required": ["address"],
+    },
+    "threat_intel": {
+        "method": "GET", "path": "/api/x402/intel",
+        "price": "0.10", "pending_merge": True,
+        "branch": "xioix/x402-intel",
+        "title": "Threat intel (x402, $0.10)",
+        "description": "Public threat-intel items (public CVEs, "
+                       "publicly reported campaigns, public "
+                       "advisories) by keyword or latest-N.",
+        "params": ["q", "limit"],
+        "properties": {
+            "q": {"type": "string"},
+            "limit": {"type": "integer"},
+        },
+        "required": [],
+    },
+    "lead_lookup": {
+        "method": "GET", "path": "/api/x402/leads/lookup",
+        "price": "0.50", "pending_merge": False,
+        "branch": "main",
+        "title": "Lead lookup (x402, $0.50)",
+        "description": "One verified business contact by company, "
+                       "name, or email domain from the lead index.",
+        "params": ["company", "name", "domain"],
+        "properties": {
+            "company": {"type": "string"},
+            "name": {"type": "string"},
+            "domain": {"type": "string"},
+        },
+        "required": [],
+    },
+}
+
+
+class StorePaymentRequired(Exception):
+    """The proxied store endpoint answered 402.
+
+    Carries the endpoint's payment-requirements body verbatim so the
+    dispatcher can return it unchanged (item-80 convention) — the
+    MCP challenge IS the HTTP 402 payload, same shape by construction.
+    """
+
+    def __init__(self, challenge: Dict[str, Any]) -> None:
+        super().__init__("store payment required")
+        self.challenge = challenge
+
+
+def _store_request(method: str, path: str, *,
+                   query: Optional[Dict[str, Any]] = None,
+                   json_body: Optional[Dict[str, Any]] = None,
+                   payment: Optional[str] = None) -> Dict[str, Any]:
+    """One HTTP call to a store endpoint; same return shape as
+    ``_request`` plus the X-PAYMENT header when a payment payload is
+    supplied. Module-level so tests can substitute a Flask test
+    client (the full in-process stack) instead of a live socket."""
+    url = _base_url() + path
+    if query:
+        url += "?" + urllib.parse.urlencode(
+            {k: v for k, v in query.items() if v is not None})
+    payload = (json.dumps(json_body).encode("utf-8")
+               if json_body is not None else None)
+    headers = {
+        "User-Agent": USER_AGENT,
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+    }
+    if payment:
+        headers["X-PAYMENT"] = payment
+    req = urllib.request.Request(
+        url, data=payload, method=method.upper(), headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT_S) as resp:
+            status = resp.status
+            raw = resp.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        status = exc.code
+        raw = exc.read().decode("utf-8", "replace")
+    except Exception as exc:
+        return {"ok": False, "status": 0, "data": None,
+                "transport_error": f"{type(exc).__name__}: {exc}"}
+    try:
+        data = json.loads(raw) if raw.strip() else None
+    except ValueError:
+        data = {"_raw": raw[:2000]}
+    return {"ok": 200 <= status < 300, "status": status, "data": data}
+
+
+def _tool_store_call(name: str, arguments: Dict[str, Any]) -> Any:
+    """Execute one x402 store tool by proxying its HTTP endpoint."""
+    import base64
+
+    entry = STORE_TOOLS[name]
+    payment = arguments.get("x402_payment")
+    if isinstance(payment, dict):
+        payment = base64.b64encode(
+            json.dumps(payment).encode("utf-8")).decode("ascii")
+    forward = {k: arguments[k] for k in entry["params"]
+               if arguments.get(k) is not None}
+    if entry["method"] == "GET":
+        resp = _store_request("GET", entry["path"], query=forward,
+                              payment=payment)
+    else:
+        resp = _store_request("POST", entry["path"], json_body=forward,
+                              payment=payment)
+    status = resp.get("status") or 0
+    data = resp.get("data")
+    if status == 402 and isinstance(data, dict):
+        raise StorePaymentRequired(data)
+    if status == 0:
+        raise RuntimeError(
+            f"store endpoint unreachable: "
+            f"{resp.get('transport_error') or 'no response'}")
+    if status == 200 and isinstance(data, dict):
+        return data
+    if not isinstance(data, dict):
+        data = {"ok": False, "error": "non_json_response",
+                "detail": "store endpoint did not return JSON"}
+    return {"upstream": data, "http_status": status}
+
+
+def _store_tool_definitions() -> List[Dict[str, Any]]:
+    """tools/list entries generated from the registry — only for
+    endpoints live in this build (pending_merge False)."""
+    definitions = []
+    for name, entry in STORE_TOOLS.items():
+        if entry.get("pending_merge"):
+            continue
+        # NOTE: the payment argument (``x402_payment``) is
+        # deliberately NOT declared in the inputSchema — the repo's
+        # convention (dev-watch 316 lint + mcp_schema_guard) is that
+        # payment/confirmation flows attach their own undeclared
+        # argument names, and a declared payment-adjacent field
+        # would have to be schema-required, which would break the
+        # unpaid -> challenge -> paid retry flow. The description
+        # documents it instead.
+        definitions.append({
+            "name": name,
+            "description": (
+                f"{entry['description']} Paid tool: "
+                f"{entry['price']} USDC on Base via x402. Call "
+                "without payment to receive the payment "
+                "requirements, then retry with the base64 payment "
+                "payload attached as the 'x402_payment' argument."),
+            "inputSchema": {
+                "type": "object",
+                "properties": dict(entry["properties"]),
+                "required": list(entry["required"]),
+            },
+            "annotations": {
+                "title": entry["title"],
+                "read_only_hint": True,
+                "x402_price_usd": entry["price"],
+                "x402_network": "base",
+                "x402_asset": "USDC",
+            },
+        })
+    return definitions
+
+
+# ---------------------------------------------------------------------------
 # Tool definitions
 # ---------------------------------------------------------------------------
 
@@ -503,6 +792,8 @@ TOOLS: List[Dict[str, Any]] = [
         },
     },
 ]
+
+TOOLS.extend(_store_tool_definitions())
 
 _TOOL_NAMES = {t["name"] for t in TOOLS}
 
@@ -832,8 +1123,14 @@ def _handle_tools_call(rpc_id: Any, params: Dict[str, Any]) -> Dict[str, Any]:
         elif name == "submit_bid":
             confirmed = bool(arguments.get("confirmation_token"))
             result = _tool_submit_bid(arguments, confirmed)
+        elif name in STORE_TOOLS:
+            result = _tool_store_call(name, arguments)
         else:  # pragma: no cover — guarded by _TOOL_NAMES
             return _rpc_error(rpc_id, -32601, f"unknown tool '{name}'")
+    except StorePaymentRequired as exc:
+        # The store endpoint's own 402 body, verbatim, under the
+        # item-80 convention (successful result, isError:true).
+        return _rpc_ok(rpc_id, _mcp_content(exc.challenge, is_error=True))
     except PaymentRequired as exc:
         # Item 80: return the challenge as a SUCCESSFUL result with
         # isError:true — a JSON-RPC -32000 error would be swallowed by MCP
