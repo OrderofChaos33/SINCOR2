@@ -84,7 +84,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Protocol, Tuple
 
-from sincor2 import kya_trust_score, sanctions_screen, x402_verdict
+from sincor2 import kya_trust_score, sanctions_screen, x402_settlement_proof, x402_verdict
 
 from sincor2 import x402_authorize_verify as x402_authorize_verify_module
 _log = logging.getLogger(__name__)
@@ -124,6 +124,7 @@ LEAD_LOOKUP_CAP = 10
 
 
 AUTHORIZE_VERIFY_PRICE_ATOMIC = "20000"  # $0.02
+SETTLEMENT_PROOF_PRICE_ATOMIC = "20000"  # $0.02
 # --- Facilitator client interface ------------------------------------------
 
 @dataclass
@@ -451,6 +452,41 @@ _RESOURCES: Tuple[Dict[str, Any], ...] = (
             "consumed-nonce or revocation store (its only replay "
             "protection is the caller-supplied used_nonces set), "
             "and this endpoint never fabricates that pass."),
+    },
+    {
+        "id": "settlement-proof",
+        "method": "GET",
+        "path": "/api/x402/settlements/proof",
+        "amount_atomic": SETTLEMENT_PROOF_PRICE_ATOMIC,
+        "available": True,
+        "input": {
+            "type": "object",
+            "properties": {
+                "task_id": {
+                    "type": "string",
+                    "description": "Marketplace task id (query "
+                                   "parameter)",
+                },
+                "settlement_id": {
+                    "type": "string",
+                    "description": "Settlement record id — the "
+                                   "task's proof_id (query "
+                                   "parameter; task_id or "
+                                   "settlement_id)",
+                },
+            },
+        },
+        "description": (
+            "Proof of settlement for one marketplace task: poster, "
+            "winning agent, winning bid, payout and settlement "
+            "timestamp from the marketplace's own task record — an "
+            "unknown id answers 404 and is never charged; a task "
+            "that has not settled answers with its real state and "
+            "no settlement fields."),
+        "backed_by": (
+            "The marketplace's in-process Fabric task store (the "
+            "same store behind the A2A pool/task endpoints), whose "
+            "records the settlement path writes."),
     },
     {
         "id": "contract-security-report",
@@ -935,6 +971,20 @@ def attach_x402_trust_api(app: Any, *,
                 return 200, body, body
             return status, body, None
         return _paid("authorization-verify", prepare)
+
+    @app.get("/api/x402/settlements/proof")
+    def x402_settlements_proof():  # type: ignore[no-redef]
+        def prepare():
+            status, body = (
+                x402_settlement_proof.serve_settlement_proof({
+                    "task_id": request.args.get("task_id", ""),
+                    "settlement_id": request.args.get(
+                        "settlement_id", ""),
+                }))
+            if status != 200:
+                return status, body, None
+            return 200, body, body
+        return _paid("settlement-proof", prepare)
 
     @app.get("/api/x402/contract-report")
     def x402_contract_report():  # type: ignore[no-redef]
