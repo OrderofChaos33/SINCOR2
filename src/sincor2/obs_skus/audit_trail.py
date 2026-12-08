@@ -227,12 +227,18 @@ def build_entry(
     prev_hash: bytes,
     signing_key: Optional[SigningKey] = None,
     verify_key_hex: Optional[str] = None,
+    deployment_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Build, hash-link, and optionally sign one audit entry.
 
     ``entry_hash = keccak(prev_hash_raw || canonical(body))`` where body
     holds every attribution field plus ``prev_hash`` as hex. The Ed25519
     signature covers ``entry_hash`` so it binds to the chain position.
+
+    OBS-02 gap G1: when ``deployment_id`` is given it is added to the
+    body BEFORE hashing, so the deployment identity is hash-bound and
+    signature-bound (tamper-evident). When it is None the body — and
+    therefore the entry bytes and hash — are exactly the legacy format.
     """
     if len(prev_hash) != _HASH_LEN:
         raise ValueError("prev_hash must be 32 raw bytes")
@@ -245,6 +251,8 @@ def build_entry(
         "detail": detail,
         "prev_hash": prev_hash.hex(),
     }
+    if deployment_id is not None:
+        body["deployment_id"] = deployment_id
     entry_hash = _hash(prev_hash + _canonical(body)).hex()
     sig_hex: Optional[str] = None
     vk_hex = verify_key_hex
@@ -286,6 +294,36 @@ def verify_entry_signature(
     return "signed"
 
 
+def deployment_id_of(entries: List[Dict[str, Any]]) -> Optional[str]:
+    """Return the single ``deployment_id`` carried by a chain's entries.
+
+    This is the meter's trustworthy read of chain identity (gap G1):
+
+    * Returns the one id when at least one entry carries
+      ``deployment_id`` and every stamped entry agrees (unstamped legacy
+      entries in the same chain are ignored).
+    * Returns None when no entry carries a ``deployment_id`` (a legacy
+      chain — identity then rests on the operational convention only).
+    * Raises ``ValueError`` when entries carry CONFLICTING
+      ``deployment_id`` values: a chain with two identities is a
+      duplicate-identity discrepancy, and the meter must fail loudly
+      rather than guess which deployment to bill.
+    """
+    found: Optional[str] = None
+    for entry in entries:
+        dep = entry.get("deployment_id")
+        if dep is None:
+            continue
+        if found is None:
+            found = dep
+        elif dep != found:
+            raise ValueError(
+                f"conflicting deployment_id values on one chain: "
+                f"{found!r} vs {dep!r}"
+            )
+    return found
+
+
 # ---------------------------------------------------------------------------
 # Durable log
 # ---------------------------------------------------------------------------
@@ -310,9 +348,14 @@ class AuditTrail:
         self,
         log_path: Optional[Path] = None,
         enabled: Optional[bool] = None,
+        deployment_id: Optional[str] = None,
     ) -> None:
         self.log_path = Path(log_path) if log_path else default_log_path()
         self.enabled = audit_enabled(enabled)
+        # G1: provisioning stamps this deployment's id on every entry
+        # (hash- and signature-bound via build_entry). None = legacy
+        # behavior, entries carry no deployment_id.
+        self.deployment_id = deployment_id
         self._lock = threading.RLock()
         self._head: bytes = _GENESIS_PREV
         self._seq: int = 0
@@ -442,6 +485,7 @@ class AuditTrail:
                 detail=detail or {},
                 prev_hash=self._head,
                 signing_key=load_signing_key(),
+                deployment_id=self.deployment_id,
             )
             self._append_line(_canonical(entry).decode("utf-8"))
             self._head = bytes.fromhex(entry["entry_hash"])
@@ -526,6 +570,12 @@ class AuditTrail:
             body = {k: entry[k] for k in
                     ("seq", "agent_id", "action", "timestamp_ms",
                      "causal_parent", "detail", "prev_hash")}
+            # G1: entries stamped with a deployment_id carry it inside
+            # the hashed body; legacy entries (no field) recompute with
+            # exactly the legacy tuple above. Editing or stripping a
+            # stored deployment_id therefore fails as hash_mismatch.
+            if "deployment_id" in entry:
+                body["deployment_id"] = entry["deployment_id"]
             recomputed = _hash(prev + _canonical(body)).hex()
             if recomputed != entry.get("entry_hash"):
                 failures.append(
