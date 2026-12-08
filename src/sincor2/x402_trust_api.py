@@ -84,7 +84,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Protocol, Tuple
 
-from sincor2 import kya_trust_score, sanctions_screen
+from sincor2 import kya_trust_score, sanctions_screen, x402_verdict
 
 _log = logging.getLogger(__name__)
 
@@ -109,6 +109,7 @@ MAX_TIMEOUT_SECONDS = 120
 # Prices (USDC, 6 decimals). Justified in BUILD-REPORT.md.
 SANCTIONS_PRICE_ATOMIC = "10000"   # $0.01
 KYA_PRICE_ATOMIC = "20000"         # $0.02
+VERDICT_PRICE_ATOMIC = "50000"     # $0.05
 LEAD_PRICE_ATOMIC = "500000"       # $0.50
 
 #: Lead-lookup index location: the ``LEAD_INDEX_PATH`` env var when
@@ -305,6 +306,65 @@ _RESOURCES: Tuple[Dict[str, Any], ...] = (
             "own reputation score, and the A2A settlement ledger — "
             "three real stores, every component recomputable by "
             "hand from the response."),
+    },
+    {
+        "id": "payment-verdict",
+        "method": "POST",
+        "path": "/api/x402/verdict",
+        "amount_atomic": VERDICT_PRICE_ATOMIC,
+        "available": True,
+        "input": {
+            "type": "object",
+            "properties": {
+                "payer_wallet": {
+                    "type": "string",
+                    "description": "Payer EVM wallet address (JSON "
+                                   "body; or payer_agent_id)",
+                },
+                "payer_agent_id": {
+                    "type": "string",
+                    "description": "Payer KYA agent id (JSON body; "
+                                   "or payer_wallet)",
+                },
+                "payee_wallet": {
+                    "type": "string",
+                    "description": "Payee EVM wallet address "
+                                   "(JSON body)",
+                },
+                "amount": {
+                    "type": "number",
+                    "description": "Proposed payment amount "
+                                   "(JSON body, positive number)",
+                },
+                "purpose": {
+                    "type": "string",
+                    "description": "Optional payment purpose "
+                                   "(JSON body)",
+                },
+                "authorization_record": {
+                    "type": "object",
+                    "description": "Optional fee-authorization "
+                                   "record + signatures (JSON body)",
+                },
+            },
+            "required": ["payee_wallet", "amount"],
+        },
+        "description": (
+            "Pre-payment verdict (allow / hold / block) for one "
+            "proposed payment: both parties sanctions-screened, "
+            "payer KYA standing checked, and a supplied "
+            "authorization record verified as far as server-side "
+            "data allows — rule-based, no numeric risk score."),
+        "backed_by": (
+            "The same vendored OFAC SDN snapshot as the sanctions "
+            "screen (fail-closed past 48h — a stale snapshot "
+            "answers 503 and is never charged), the SINCOR KYA "
+            "registry, and the fee-authorization verifier "
+            "(sincor2.onchain.fee_authorization). Single-use status "
+            "of a supplied authorization record is NOT checked — "
+            "no server-side record store exists — so a supplied "
+            "record caps the verdict at hold and the response "
+            "says so."),
     },
     {
         "id": "lead-lookup",
@@ -608,7 +668,7 @@ def attach_x402_trust_api(app: Any, *,
                           pay_to: Optional[str] = None) -> None:
     """Register the x402 trust-data routes on a Flask app.
 
-    Additive: GET routes under /api/x402*. ``facilitator`` and
+    Additive: routes under /api/x402*. ``facilitator`` and
     ``pay_to`` are injectable for tests; production defaults come from
     the environment (see the module docstring).
     """
@@ -760,6 +820,19 @@ def attach_x402_trust_api(app: Any, *,
                 }, None
             return 200, body, body
         return _paid("kya-trust-score", prepare)
+
+    @app.post("/api/x402/verdict")
+    def x402_verdict_route():  # type: ignore[no-redef]
+        def prepare():
+            # Non-JSON body -> {} -> the serve function's own 400
+            # validation (uncharged), never a framework error.
+            payload = request.get_json(silent=True)
+            status, body = x402_verdict.serve_verdict(
+                payload if isinstance(payload, dict) else {})
+            if status == 200:
+                return 200, body, body
+            return status, body, None
+        return _paid("payment-verdict", prepare)
 
     @app.get("/api/x402/leads/lookup")
     def x402_lead_lookup():  # type: ignore[no-redef]
