@@ -464,8 +464,8 @@ STORE_TOOLS: Dict[str, Dict[str, Any]] = {
     },
     "threat_intel": {
         "method": "GET", "path": "/api/x402/intel",
-        "price": "0.10", "pending_merge": True,
-        "branch": "xioix/x402-intel",
+        "price": "0.10", "pending_merge": False,
+        "branch": "main",
         "title": "Threat intel (x402, $0.10)",
         "description": "Public threat-intel items (public CVEs, "
                        "publicly reported campaigns, public "
