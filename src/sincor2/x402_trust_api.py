@@ -87,7 +87,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Protocol, Tuple
 
-from sincor2 import kya_trust_score, sanctions_screen, x402_agent_standing, x402_contract_screen, x402_settlement_proof, x402_verdict
+from sincor2 import kya_trust_score, sanctions_screen, x402_agent_standing, x402_contract_screen, x402_intel, x402_settlement_proof, x402_verdict
 
 from sincor2 import x402_authorize_verify as x402_authorize_verify_module
 _log = logging.getLogger(__name__)
@@ -130,6 +130,7 @@ AUTHORIZE_VERIFY_PRICE_ATOMIC = "20000"  # $0.02
 SETTLEMENT_PROOF_PRICE_ATOMIC = "20000"  # $0.02
 AGENT_STANDING_PRICE_ATOMIC = "20000"  # $0.02
 CONTRACT_SCREEN_PRICE_ATOMIC = "250000"  # $0.25
+INTEL_PRICE_ATOMIC = "100000"      # $0.10
 # --- Facilitator client interface ------------------------------------------
 
 @dataclass
@@ -553,6 +554,41 @@ _RESOURCES: Tuple[Dict[str, Any], ...] = (
             "Base JSON-RPC helper; when RPC is unavailable the "
             "screen degrades to caution with chain checks marked "
             "unavailable, never a fabricated grade."),
+    },
+    {
+        "id": "threat-intel",
+        "method": "GET",
+        "path": "/api/x402/intel",
+        "amount_atomic": INTEL_PRICE_ATOMIC,
+        "available": True,
+        "input": {
+            "type": "object",
+            "properties": {
+                "q": {
+                    "type": "string",
+                    "description": "Keyword matched case-insensitively "
+                                   "over title and summary (query "
+                                   "parameter)",
+                },
+                "limit": {
+                    "type": "integer",
+                    "description": "Max items, default 10, clamped "
+                                   "1..50 (query parameter)",
+                },
+            },
+        },
+        "description": (
+            "Threat-intel items: public CVEs, publicly reported "
+            "campaigns and public protocol advisories ONLY — never "
+            "undisclosed findings. Ships a hand-curated starter set "
+            "(the response's mode field says so); query by keyword "
+            "or take the latest items newest-first."),
+        "backed_by": (
+            "A packaged data snapshot "
+            "(src/sincor2/data/x402_intel_items.json) exported by "
+            "scripts/export_x402_intel.py from the dev-watch log "
+            "under the public-only content rule; the snapshot "
+            "carries its included/excluded counts."),
     },
     {
         "id": "contract-security-report",
@@ -1074,6 +1110,18 @@ def attach_x402_trust_api(app: Any, *,
                 return status, body, None
             return 200, body, body
         return _paid("contract-screen", prepare)
+
+    @app.get("/api/x402/intel")
+    def x402_intel_feed():  # type: ignore[no-redef]
+        def prepare():
+            status, body = x402_intel.serve_intel({
+                "q": request.args.get("q", ""),
+                "limit": request.args.get("limit"),
+            })
+            if status != 200:
+                return status, body, None
+            return 200, body, body
+        return _paid("threat-intel", prepare)
 
     @app.get("/api/x402/contract-report")
     def x402_contract_report():  # type: ignore[no-redef]
