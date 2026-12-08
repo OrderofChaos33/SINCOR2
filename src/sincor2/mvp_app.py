@@ -1429,6 +1429,18 @@ register_mvp_blueprints(app)
 def not_found(error):
     if request.path.startswith('/api/'):
         return jsonify({'error': 'Not found', 'status': 404}), 404
+    lowered = request.path.lower()
+    if lowered != request.path:
+        try:
+            adapter = app.url_map.bind('')
+            endpoint, _args = adapter.match(lowered)
+            if endpoint:
+                target = lowered
+                if request.query_string:
+                    target += '?' + request.query_string.decode('utf-8', 'ignore')
+                return redirect(target, code=301)
+        except Exception:
+            pass
     return render_template('error.html', code=404, title='Page Not Found',
                            message="The page you're looking for doesn't exist or has been moved."), 404
 
