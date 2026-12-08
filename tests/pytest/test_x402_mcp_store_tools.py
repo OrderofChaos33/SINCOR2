@@ -211,6 +211,7 @@ class TestToolListing:
                             ("settlement_proof", "0.02"),
                             ("agent_standing", "0.02"),
                             ("contract_screen", "0.25"),
+                            ("threat_intel", "0.10"),
                             ("lead_lookup", "0.50")):
             assert name in tools
             ann = tools[name]["annotations"]
@@ -222,8 +223,11 @@ class TestToolListing:
         resp = ms.handle_message({"jsonrpc": "2.0", "id": 1,
                                   "method": "tools/list", "params": {}})
         names = [t["name"] for t in resp["result"]["tools"]]
-        for pending in ("threat_intel",):
+        for pending in ():
             assert pending not in names
+        # All nine store tools are live now: none may be pending.
+        assert not [n for n, e in ms.STORE_TOOLS.items()
+                    if e["pending_merge"]]
 
     def test_registry_holds_all_nine_with_pending_flags(self):
         assert set(ms.STORE_TOOLS) == {
@@ -235,9 +239,11 @@ class TestToolListing:
         assert ms.STORE_TOOLS["lead_lookup"]["branch"] == "main"
 
     def test_pending_tool_call_is_unknown_tool(self, stack):
+        # Every store tool is live now, so the unknown-tool path is
+        # exercised with a name that is not in the registry at all.
         resp = ms.handle_message({
             "jsonrpc": "2.0", "id": 5, "method": "tools/call",
-            "params": {"name": "threat_intel",
+            "params": {"name": "no_such_store_tool",
                        "arguments": {"q": "Acme"}}})
         assert resp["error"]["code"] == -32601
 
