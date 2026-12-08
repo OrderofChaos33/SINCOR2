@@ -115,7 +115,8 @@ def test_initialize_and_tools_list(env):
                      # x402 store tools (registry-generated; pending
                      # endpoints join as their branches merge)
                      "sanctions_screen", "kya_trust_score",
-                     "payment_verdict", "lead_lookup"]
+                     "payment_verdict", "authorization_verify",
+                     "lead_lookup"]
 
 
 def test_unknown_tool_is_jsonrpc_error(env):
