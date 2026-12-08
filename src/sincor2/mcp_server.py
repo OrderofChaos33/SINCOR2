@@ -405,8 +405,8 @@ STORE_TOOLS: Dict[str, Dict[str, Any]] = {
     },
     "authorization_verify": {
         "method": "POST", "path": "/api/x402/authorize/verify",
-        "price": "0.02", "pending_merge": True,
-        "branch": "xioix/x402-authorize-verify",
+        "price": "0.02", "pending_merge": False,
+        "branch": "main",
         "title": "Authorization verify (x402, $0.02)",
         "description": "Verify a fee-authorization record: "
                        "signatures, quorum, window, scope. "
