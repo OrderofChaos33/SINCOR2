@@ -141,7 +141,7 @@ def test_scanner_covers_both_real_registries():
     assert "mcp_server" in names, "mcp_server TOOLS must be scanned"
     assert "swarm_command_mcp" in names, "swarm_command_mcp tools must be scanned"
     total = sum(len(r[1]) for r in registries)
-    assert total == 22, "expected 6 discovery + 10 swarm-command + 6 x402 store tools, got %d" % total
+    assert total == 23, "expected 6 discovery + 10 swarm-command + 7 x402 store tools, got %d" % total
 
 
 def test_real_registries_pass_scan():
