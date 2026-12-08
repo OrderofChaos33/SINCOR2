@@ -436,8 +436,8 @@ STORE_TOOLS: Dict[str, Dict[str, Any]] = {
     },
     "agent_standing": {
         "method": "GET", "path": "/api/x402/agents/standing",
-        "price": "0.02", "pending_merge": True,
-        "branch": "xioix/x402-agent-standing",
+        "price": "0.02", "pending_merge": False,
+        "branch": "main",
         "title": "Agent standing (x402, $0.02)",
         "description": "KYA registration status, stake standing "
                        "and trust score for an agent id or wallet.",
