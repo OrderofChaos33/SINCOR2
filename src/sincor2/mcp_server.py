@@ -450,8 +450,8 @@ STORE_TOOLS: Dict[str, Dict[str, Any]] = {
     },
     "contract_screen": {
         "method": "GET", "path": "/api/x402/contracts/screen",
-        "price": "0.25", "pending_merge": True,
-        "branch": "xioix/x402-contract-screen",
+        "price": "0.25", "pending_merge": False,
+        "branch": "main",
         "title": "Contract screen (x402, $0.25)",
         "description": "Quick contract SCREEN (not an audit): "
                        "sanctions screen plus contract-code check, "
