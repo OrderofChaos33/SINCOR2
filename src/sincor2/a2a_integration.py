@@ -3903,13 +3903,26 @@ class A2ARouter:
         # ── Discovery — A2A v1.0.1 canonical path ────────────────────────────
         @bp.route("/.well-known/agent-card.json", methods=["GET"])
         def agent_card_v1():
-            from flask import jsonify
+            from flask import Response, jsonify, request
 
+            from sincor2.a2a_human_views import prefers_html, render_agent_card_html
             from sincor2.agent_card_signing import sign_card
             # Audit fix 1d: signed (ES256 JWS over the JCS-canonicalized
             # card) whenever the dedicated signing key is configured;
             # unsigned exactly as before when it is not.
-            return jsonify(sign_card(build_agent_card().to_dict()))
+            payload = sign_card(build_agent_card().to_dict())
+            # Human view (founder-directed 2026-12-09): a browser
+            # navigation (Accept prefers text/html) gets a readable page
+            # at this same URL; every other caller gets the exact JSON
+            # above. Negotiation in place — never a redirect.
+            if prefers_html(request):
+                resp = Response(
+                    render_agent_card_html(payload), mimetype="text/html")
+                resp.headers["Vary"] = "Accept"
+                return resp
+            resp = jsonify(payload)
+            resp.headers["Vary"] = "Accept"
+            return resp
 
         # ── Discovery — card signing public key (RFC 7517 JWKS) ─────────────
         @bp.route("/.well-known/jwks.json", methods=["GET"])
@@ -4282,7 +4295,7 @@ class A2ARouter:
                         or src.get("payloadDigest") or ""),
                 )
 
-            return jsonify({
+            payload = {
                 "skill_id":                 skill_id,
                 "skill_name":               skill.name,
                 # Paid A2A quotes are AXM-only (audit fix 1d: the
@@ -4324,7 +4337,26 @@ class A2ARouter:
                     free_remaining=free_remaining,
                     current_axm_price=current_axm_price,
                 ),
-            })
+            }
+            # Human view (founder-directed 2026-12-09): a browser
+            # navigation (GET with Accept preferring text/html) gets a
+            # readable page at this same URL; every other request —
+            # including every POST — gets the exact JSON above.
+            # Negotiation in place — never a redirect.
+            if request.method == "GET":
+                from sincor2.a2a_human_views import prefers_html, render_quote_html
+
+                if prefers_html(request):
+                    from flask import Response
+
+                    resp = Response(
+                        render_quote_html(payload, skill=skill),
+                        mimetype="text/html")
+                    resp.headers["Vary"] = "Accept"
+                    return resp
+            resp = jsonify(payload)
+            resp.headers["Vary"] = "Accept"
+            return resp
 
         # ── Proof-of-settlement endpoint ──────────────────────────────────────
         @bp.route("/api/a2a/settle", methods=["POST"])

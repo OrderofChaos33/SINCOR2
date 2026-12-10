@@ -4,15 +4,23 @@ from __future__ import annotations
 from flask import Flask
 
 
-# NOTE (machine surfaces, 2026-10-28): there used to be a before_request
-# hook here that redirected browser-Accept GETs away from machine URLs
-# (/.well-known/agent-card.json -> /agent-card, /api/a2a/quote?skill_id=
-# toa-decision -> /toa, /docs/a2a -> /register-agent). It was removed on
-# purpose: those URLs are machine surfaces whose audience is agents and
-# integrators, so they must serve JSON regardless of Accept headers.
-# The human explainers live at /agent-card, /toa and /register-agent and
-# link TO the machine URLs; the machine URLs never bounce back to HTML.
-# Pinned by tests/pytest/test_machine_surfaces.py.
+# NOTE (machine surfaces, 2026-10-28; updated 2026-12-09): there used
+# to be a before_request hook here that redirected browser-Accept GETs
+# away from machine URLs (/.well-known/agent-card.json -> /agent-card,
+# /api/a2a/quote?skill_id=toa-decision -> /toa, /docs/a2a ->
+# /register-agent). The redirect hook stays removed on purpose: machine
+# URLs never bounce. What changed on 2026-12-09 (founder-directed — the
+# homepage buttons land humans on these URLs, and raw JSON read as
+# broken) is representation, not routing: /.well-known/agent-card.json
+# and /api/a2a/quote now negotiate in place (see
+# sincor2/a2a_human_views.py). A GET whose Accept header prefers
+# text/html receives an HTML rendering of the same payload at the same
+# URL; every other request receives the identical JSON as before. The
+# legacy card (/.well-known/agent.json) and /docs/a2a were not part of
+# the directive and still serve JSON for every Accept header. The human
+# explainers live at /agent-card, /toa and /register-agent and link TO
+# the machine URLs. Pinned by tests/pytest/test_machine_surfaces.py
+# and tests/pytest/test_human_readable_cards.py.
 
 
 def register_mvp_blueprints(app: Flask) -> None:
