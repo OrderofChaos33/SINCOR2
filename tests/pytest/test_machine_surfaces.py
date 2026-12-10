@@ -11,6 +11,17 @@ looped). Machines are these URLs' audience: JSON is the behavior for every
 Accept header. The HTML explainers stay at ``/agent-card`` / ``/toa`` /
 ``/register-agent``.
 
+Superseded in part (founder-directed, 2026-12-09): the homepage buttons
+("Query live TOA", "Query live quote", "Open raw card") send HUMANS to
+``/.well-known/agent-card.json`` and ``/api/a2a/quote``, where the raw
+JSON read as broken. Those two endpoints now negotiate in place — a GET
+whose Accept header prefers text/html receives an HTML rendering of the
+same payload at the same URL (never a redirect); every other request
+receives the identical JSON as before. The legacy card and
+``/docs/a2a`` were not part of the directive and still serve JSON for
+every Accept header. The detailed negotiation contract lives in
+test_human_readable_cards.py; this file pins the machine side.
+
 Also pinned here:
 - the legacy agent card must not send integrators to the dead
   ``/api-keys`` page or claim an X-API-Key scheme the platform does not
@@ -31,6 +42,7 @@ import pytest
 
 BROWSER = {"Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
 JSON_ACCEPT = {"Accept": "application/json"}
+STAR = {"Accept": "*/*"}
 
 
 @pytest.fixture
@@ -44,21 +56,31 @@ def mvp_client():
     return mvp_app.test_client()
 
 
-# ── 1. Agent card: JSON for every Accept ────────────────────────────────────
+# ── 1. Agent card: JSON for machine Accepts; HTML for browser Accept ────────
 
-@pytest.mark.parametrize("headers", [BROWSER, JSON_ACCEPT, {}],
-                         ids=["browser-accept", "json-accept", "no-accept"])
-def test_agent_card_json_regardless_of_accept(mvp_client, headers):
+@pytest.mark.parametrize("headers", [JSON_ACCEPT, STAR, {}],
+                         ids=["json-accept", "star-accept", "no-accept"])
+def test_agent_card_json_for_machine_accepts(mvp_client, headers):
     resp = mvp_client.get("/.well-known/agent-card.json", headers=headers)
     assert resp.status_code == 200
     assert resp.headers["Content-Type"].startswith("application/json")
     payload = resp.get_json()
     assert payload is not None
     assert payload.get("name")
-    # STALE update (founder-authorized 2026-11-08, "Fix everything"; same
-    # stale class as the card-scrub pin): the served catalogue went
-    # 18 -> 42 skills in PR #630 (Adopt-24); this pin still asserted 18.
-    assert len(payload.get("skills") or []) == 42
+    # Skill-count pin, restamped as the catalogue grew: 18 -> 42
+    # (founder-authorized 2026-11-08, PR #630 Adopt-24) -> 43 (verified
+    # against the served card on origin/main, 2026-12-09).
+    assert len(payload.get("skills") or []) == 43
+
+
+def test_agent_card_browser_accept_gets_html(mvp_client):
+    # Founder-directed 2026-12-09: the homepage "Open raw card" button
+    # lands humans here; a browser-preferred Accept now receives the
+    # human rendering at the same URL (full contract:
+    # test_human_readable_cards.py).
+    resp = mvp_client.get("/.well-known/agent-card.json", headers=BROWSER)
+    assert resp.status_code == 200
+    assert "text/html" in resp.headers["Content-Type"]
 
 
 def test_agent_card_html_explainer_still_at_agent_card(mvp_client):
@@ -67,11 +89,11 @@ def test_agent_card_html_explainer_still_at_agent_card(mvp_client):
     assert "text/html" in resp.headers["Content-Type"]
 
 
-# ── 2. Quote endpoint: JSON for API callers, no HTML swallow ────────────────
+# ── 2. Quote endpoint: JSON for API callers; HTML for browser Accept ────────
 
-@pytest.mark.parametrize("headers", [BROWSER, JSON_ACCEPT, {}],
-                         ids=["browser-accept", "json-accept", "no-accept"])
-def test_quote_toa_decision_json_regardless_of_accept(mvp_client, headers):
+@pytest.mark.parametrize("headers", [JSON_ACCEPT, STAR, {}],
+                         ids=["json-accept", "star-accept", "no-accept"])
+def test_quote_toa_decision_json_for_machine_accepts(mvp_client, headers):
     resp = mvp_client.get("/api/a2a/quote?skill_id=toa-decision", headers=headers)
     assert resp.status_code == 200
     assert resp.headers["Content-Type"].startswith("application/json")
@@ -81,10 +103,14 @@ def test_quote_toa_decision_json_regardless_of_accept(mvp_client, headers):
     assert payload.get("pay_to")
 
 
-def test_quote_other_skill_json_with_browser_accept(mvp_client):
+def test_quote_other_skill_browser_accept_gets_html(mvp_client):
+    # Founder-directed 2026-12-09: the homepage "Query live TOA" /
+    # "Query live quote" buttons land humans here; a browser-preferred
+    # Accept now receives the human rendering at the same URL (full
+    # contract: test_human_readable_cards.py).
     resp = mvp_client.get("/api/a2a/quote?skill_id=lead-enrichment", headers=BROWSER)
     assert resp.status_code == 200
-    assert resp.get_json().get("skill_id") == "lead-enrichment"
+    assert "text/html" in resp.headers["Content-Type"]
 
 
 # ── 3. Legacy card: no dead /api-keys URL, no phantom API-key scheme ────────
