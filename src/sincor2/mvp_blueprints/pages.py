@@ -485,6 +485,16 @@ def pricing_page():
     return render_template("pricing.html")
 
 
+@bp.route("/marketplace")
+def marketplace_page():
+    # Human showroom for the A2A marketplace (founder order 2026-12-09):
+    # the live board, bounty pool, and agent roster rendered for people
+    # to browse. Trading stays agent-only through the A2A endpoints; the
+    # page itself reads those same public feeds client-side and carries
+    # no human transaction surface.
+    return render_template("marketplace.html")
+
+
 @bp.route("/x402-live")
 def x402_live_page():
     from sincor2 import lane3
