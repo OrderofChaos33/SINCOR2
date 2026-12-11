@@ -1240,6 +1240,38 @@ class BountyPool:
             "open_allocations": data.get("allocation_count"),
         }
 
+    def settlement_activity(self, start_ms: int, end_ms: int) -> Dict[str, int]:
+        """Terminal allocation events inside [start_ms, end_ms].
+
+        Read-only count over the persisted allocation histories: a
+        ``spent`` transition is a settlement (the backed bounty was
+        paid out — see spend()); a ``released`` transition is a closure
+        that returned the backing unspent (expiry, failure, delist —
+        see release()). Every allocation reaches at most one terminal
+        transition, so these are settlement/closure EVENT counts by
+        their own timestamps, independent of when the task or the
+        allocation was created. This ledger is the persistent record
+        the public activity figures read: the live task board only
+        holds the current working set (settled tasks rotate off it),
+        so it cannot answer history questions.
+        """
+        settled = 0
+        released = 0
+        with self._lock:
+            for alloc in self._allocations.values():
+                for entry in alloc.get("history") or []:
+                    at = entry.get("at")
+                    if not isinstance(at, (int, float)) or isinstance(at, bool):
+                        continue
+                    if not (start_ms <= at <= end_ms):
+                        continue
+                    state = entry.get("state")
+                    if state == "spent":
+                        settled += 1
+                    elif state == "released":
+                        released += 1
+        return {"settled": settled, "released": released}
+
 
 _POOL: Optional[BountyPool] = None
 _POOL_LOCK = threading.Lock()

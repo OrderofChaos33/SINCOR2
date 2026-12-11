@@ -1,9 +1,18 @@
 """Honest activity metrics (stream C): seeded ground-truth tests.
 
-Seeds the auction store with a known scenario (N auctions, known bids, known
-settlements, known 5% fee-ledger entries), hits GET /v1/a2a/activity, and
-asserts every returned figure matches the seeded ground truth exactly.
-Also covers the empty state (all zeros, correct labels, disclaimer).
+Seeds the auction store, the bounty-pool ledger, and the fee ledger with
+a known scenario, hits GET /v1/a2a/activity, and asserts every returned
+figure matches the seeded ground truth exactly. Also covers the empty
+state (all zeros, correct labels, disclaimer).
+
+Settlement semantics (founder fix 2026-12-11): settlements are counted
+from the PERSISTENT bounty-pool ledger by settlement time — a pool
+allocation's terminal "spent" transition is a settlement (the backed
+bounty was paid out), a "released" transition is a closure that returned
+the backing unspent. The old board-cohort definition (tasks CREATED in
+the window that are now settled) read ~0 on the public page because the
+board is a live working set: settled tasks rotate off it, and a task
+created before the window but settled inside it was invisible.
 """
 
 from __future__ import annotations
@@ -26,18 +35,18 @@ if str(ROOT / "src") not in sys.path:
 # ---------------------------------------------------------------------------
 # Ground-truth scenario (all values hand-computed below).
 #
-# In-window tasks (created ~30 min ago):
-#   t1 settled  winning_bid 10.0  agent-a wins, posted by poster-x
-#   t2 settled  winning_bid 20.0  agent-b wins, posted by poster-x
-#   t3 expired                        posted by poster-y
-#   t4 open                           posted by poster-y   (not closed)
-#   t6 failed                         posted by poster-z
-# Out-of-window task: t5 settled (100 min ago), posted by poster-old.
+# Board tasks (fabric store — drives auctions, bids, active agents):
+#   In-window (created ~30 min ago): t1 settled, t2 settled, t3 expired,
+#   t4 open, t6 failed. Out-of-window: t5 settled (100 min ago).
+#   In-window bids: t1: 10/9/8, t2: 20/18, t3: 5. Out: t5: 50.
 #
-# In-window bids: t1: agent-a 10.0, agent-b 9.0, agent-c 8.0
-#                 t2: agent-b 20.0, agent-a 18.0
-#                 t3: agent-d 5.0
-# Out-of-window:  t5: agent-e 50.0
+# Pool ledger (drives settlement_rate by EVENT time):
+#   t1 spent at now-5m, t2 spent at now-10m,
+#   t7 spent at now-5m — created 100 min ago and NOT on the board at
+#       all: the regression case for the cohort bug.
+#   t3 released at now-15m, t6 released at now-20m (closures, unspent),
+#   t5 spent at now-100m (outside 1h, inside 2h),
+#   t4 still allocated (no closure in any window).
 #
 # Fee ledger (5% of settlements): 0.5 AXM (t1) + 1.0 AXM (t2), in window.
 # Decoys (must be EXCLUDED): projected fee, non-AXM fee, non-fee inflow,
@@ -46,13 +55,13 @@ if str(ROOT / "src") not in sys.path:
 # Ground truth, 1h window:
 #   auctions_opened = 5          -> auctions_per_hour = 5.0
 #   bid_volume_axm  = 70.0       (6 bids)
-#   settlement_rate = 2/4 = 0.5  (settled 2, closed 4)
+#   settlement_rate = 3/5 = 0.6  (settled 3: t1,t2,t7; closed 5: +t3,t6)
 #   fees            = 1.5 AXM    (2 events)
 #   active_agents   = 7 (agent-a..d, poster-x, poster-y, poster-z)
 #
 # Ground truth, 2h window:
-#   auctions_opened = 6, rate = 3/5 = 0.6, volume = 120.0,
-#   fees = 4.0 (3 events), active = 9 (+agent-e, +poster-old)
+#   auctions_opened = 6, volume = 120.0, fees = 4.0 (3 events),
+#   settlement_rate = 4/6 = 0.6667 (t5's spend enters), active = 9.
 # ---------------------------------------------------------------------------
 
 MIN = 60_000
@@ -107,6 +116,60 @@ def _seed_store(now_ms: int):
     bid("b7", "t5", "agent-e", 50.0, old)
 
 
+def _seed_pool(now_ms: int, tmp_path: Path):
+    """Seed the persistent pool ledger with terminal events at known times.
+
+    The endpoint must count these by their terminal-transition
+    timestamps. History timestamps are rewritten after the real
+    spend/release calls so the scenario clock is exact.
+    """
+    from sincor2.a2a_bounty_pool import reset_bounty_pool
+
+    pool = reset_bounty_pool(path=str(tmp_path / "pool.json"),
+                             reserve_axm=10_000.0)
+    pool.fund()
+    t = now_ms - 30 * MIN
+    old = now_ms - 100 * MIN
+
+    # NOTE: every pool mutator reloads the ledger from disk (W-193),
+    # wiping in-memory restamps — so all mutations run first and every
+    # timestamp is restamped as the final step.
+    def alloc(task_id, terminal=None):
+        rec = pool.allocate(task_id, 1.0, reason="activity test seed")
+        if terminal == "spent":
+            pool.spend(rec["allocation_id"])
+        elif terminal == "released":
+            pool.release(rec["allocation_id"])
+        return rec["allocation_id"]
+
+    ids = {
+        "t1": alloc("t1", "spent"),
+        "t2": alloc("t2", "spent"),
+        # Settled inside the window, created outside it, absent from
+        # the board: invisible under the old cohort definition.
+        "t7": alloc("t7", "spent"),
+        "t3": alloc("t3", "released"),
+        "t6": alloc("t6", "released"),
+        "t5": alloc("t5", "spent"),
+        "t4": alloc("t4"),  # still allocated: not a closure in any window
+    }
+    terminal_at = {
+        "t1": now_ms - 5 * MIN, "t2": now_ms - 10 * MIN,
+        "t7": now_ms - 5 * MIN, "t3": now_ms - 15 * MIN,
+        "t6": now_ms - 20 * MIN, "t5": old,
+    }
+    created_at = {
+        "t1": t, "t2": t, "t7": old, "t3": t, "t6": t, "t5": old, "t4": t,
+    }
+    for task_id, alloc_id in ids.items():
+        record = pool._allocations[alloc_id]
+        record["created_at"] = created_at[task_id]
+        record["history"][0]["at"] = created_at[task_id]
+        if task_id in terminal_at:
+            record["history"][-1]["at"] = terminal_at[task_id]
+    return pool
+
+
 def _seed_fees(ledger_path: Path):
     from sincor2.treasury_settlement import record_platform_fee_inflow
 
@@ -149,6 +212,7 @@ def app(tmp_path, monkeypatch):
 
     now_ms = _now_ms()
     _seed_store(now_ms)
+    _seed_pool(now_ms, tmp_path)
     _seed_fees(ledger)
 
     from flask import Flask
@@ -188,10 +252,10 @@ def test_activity_matches_seeded_ground_truth(app):
     assert vol["bids"] == 6
 
     rate = data["settlement_rate"]
-    assert rate["value"] == 0.5
+    assert rate["value"] == 0.6
     assert rate["source"] == "ledger"
-    assert rate["settled"] == 2
-    assert rate["closed"] == 4
+    assert rate["settled"] == 3
+    assert rate["closed"] == 5
 
     fees = data["fees_to_treasury_axm"]
     assert fees["value"] == 1.5
@@ -208,12 +272,87 @@ def test_activity_rolling_window_2h(app):
     assert data["auctions_per_hour"]["value"] == 3.0  # 6 opened / 2h
     assert data["auctions_per_hour"]["auctions_opened"] == 6
     assert data["bid_volume_axm"]["value"] == 120.0
-    assert data["settlement_rate"]["value"] == 0.6  # 3 settled / 5 closed
-    assert data["settlement_rate"]["settled"] == 3
-    assert data["settlement_rate"]["closed"] == 5
+    assert data["settlement_rate"]["value"] == 0.6667  # 4 settled / 6 closed
+    assert data["settlement_rate"]["settled"] == 4
+    assert data["settlement_rate"]["closed"] == 6
     assert data["fees_to_treasury_axm"]["value"] == 4.0
     assert data["fees_to_treasury_axm"]["fee_events"] == 3
     assert data["active_agents"]["value"] == 9
+
+
+def test_activity_settlement_uses_settlement_time_not_cohort(app):
+    """Regression for the 2026-12-11 public-page zero.
+
+    t7 settled inside the window but was created outside it and is not
+    on the board at all. The old cohort definition (tasks created in
+    the window that are now settled) could never count it — and read
+    ~0 in production because the board only holds the live working
+    set. The ledger count must include it.
+    """
+    from sincor2.a2a_inbound import get_fabric
+
+    assert "t7" not in get_fabric().tasks
+    data = _get(app, "/v1/a2a/activity?window_hours=1")
+    assert data["settlement_rate"]["settled"] == 3
+    assert data["settlement_rate"]["closed"] == 5
+
+
+def _seed_pool_24h(now_ms: int, tmp_path: Path):
+    from sincor2.a2a_bounty_pool import reset_bounty_pool
+
+    pool = reset_bounty_pool(path=str(tmp_path / "pool24.json"),
+                             reserve_axm=10_000.0)
+    pool.fund()
+    hour = 60 * MIN
+
+    def alloc(task_id, terminal):
+        rec = pool.allocate(task_id, 1.0, reason="activity 24h seed")
+        if terminal == "spent":
+            pool.spend(rec["allocation_id"])
+        elif terminal == "released":
+            pool.release(rec["allocation_id"])
+        return rec["allocation_id"]
+
+    # Mutations first, restamps last (pool mutators reload from disk).
+    w1 = alloc("w1", "spent")
+    w2 = alloc("w2", "released")
+    w3 = alloc("w3", "spent")
+    pool._allocations[w1]["history"][-1]["at"] = now_ms - 23 * hour  # in 24h
+    pool._allocations[w2]["history"][-1]["at"] = now_ms - 23 * hour  # in 24h
+    pool._allocations[w3]["history"][-1]["at"] = now_ms - 25 * hour  # in 48h
+    return pool
+
+
+def test_activity_settlement_window_24h(tmp_path, monkeypatch):
+    """The 24h window the public pages request, honored end to end."""
+    ledger = tmp_path / "fees24.jsonl"
+    ledger.write_text("", encoding="utf-8")
+    import sincor2.treasury_inflow as inflow_mod
+
+    monkeypatch.setattr(inflow_mod, "_LEDGER_PATH", ledger)
+
+    from flask import Flask
+    from sincor2.a2a_inbound import _now_ms, reset_fabric
+    from sincor2.a2a_inbound_ext import mount
+
+    flask_app = Flask("activity_24h_test")
+    flask_app.config["TESTING"] = True
+    mount(flask_app)
+    reset_fabric()  # drop mount()'s seed listings; figures below are pool-only
+
+    now_ms = _now_ms()
+    _seed_pool_24h(now_ms, tmp_path)
+
+    data = _get(flask_app, "/v1/a2a/activity?window_hours=24")
+    assert data["window"]["hours"] == 24.0
+    assert data["settlement_rate"]["settled"] == 1
+    assert data["settlement_rate"]["closed"] == 2
+    assert data["settlement_rate"]["value"] == 0.5
+
+    data = _get(flask_app, "/v1/a2a/activity?window_hours=48")
+    assert data["settlement_rate"]["settled"] == 2
+    assert data["settlement_rate"]["closed"] == 3
+    assert data["settlement_rate"]["value"] == 0.6667
 
 
 def test_activity_empty_state(tmp_path, monkeypatch):
@@ -238,6 +377,9 @@ def test_activity_empty_state(tmp_path, monkeypatch):
     from sincor2.a2a_inbound import reset_fabric
 
     reset_fabric()
+    from sincor2.a2a_bounty_pool import reset_bounty_pool
+
+    reset_bounty_pool(path=str(tmp_path / "empty-pool.json"))
     data = _get(flask_app, "/v1/a2a/activity")
 
     assert data["disclaimer"] == (

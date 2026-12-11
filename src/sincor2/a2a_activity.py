@@ -12,8 +12,15 @@ Nothing here is presented or labeled as trading volume; the disclaimer says so.
 Definitions (all anchored to a trailing rolling window, default 1 hour):
 - auctions_per_hour: tasks created in the window, divided by window hours.
 - bid_volume_axm: sum of bid_axm for bids received in the window.
-- settlement_rate: of tasks created in the window that reached a terminal
-  state (settled/failed/expired), the fraction in "settled".
+- settlement_rate: settlement events in the window, counted from the
+  persistent bounty-pool ledger by settlement time: an allocation's
+  terminal "spent" transition is a settlement (the backed bounty was
+  paid out); "closed" adds the "released" transitions (backing
+  returned unspent on expiry, failure, or delist), so the rate is
+  settled / closed over one ledger with one event-time semantics.
+  (The board store is a live working set — settled tasks rotate off
+  it — so a creation-cohort count over the board read ~0 publicly;
+  the ledger is the persistent record. Founder fix 2026-12-11.)
 - fees_to_treasury_axm: realized (projected=False) AXM platform-fee entries
   in the 5% fee ledger (treasury_inflow.jsonl, source=a2a_settlement or a
   "platform fee" note) timestamped inside the window.
@@ -31,8 +38,6 @@ from flask import Blueprint, jsonify, request
 SOURCE_LEDGER = "ledger"
 DISCLAIMER = "Marketplace ledger activity; not onchain trading volume."
 
-# Auction-close lifecycle states. "settled" is the success subset.
-_TERMINAL_STATES = ("settled", "failed", "expired")
 _MAX_WINDOW_HOURS = 168.0
 _MIN_WINDOW_HOURS = 1.0 / 3600.0  # 1 second
 
@@ -109,12 +114,21 @@ def compute_activity(window_hours: float = 1.0) -> Dict[str, Any]:
         tasks = [dict(t) for t in fabric.tasks.values()]
         bids = [dict(b) for b in fabric.bids.values()]
 
-    # Cohort: auctions opened inside the window.
+    # Cohort: auctions opened inside the window (board store).
     cohort = [t for t in tasks if _in_window(t.get("created_at"), start_ms, now_ms)]
-    closed = [t for t in cohort if t.get("state") in _TERMINAL_STATES]
-    settled = [t for t in closed if t.get("state") == "settled"]
-    closed_n = len(closed)
-    settled_n = len(settled)
+
+    # Settlements: counted from the persistent bounty-pool ledger by
+    # settlement time, NOT from the board cohort. The board is a live
+    # working set (settled tasks rotate off it), and a task created
+    # before the window but settled inside it is a settlement of this
+    # window. Numerator and denominator come from the same ledger:
+    # settled = "spent" transitions in the window; closed = settled +
+    # "released" transitions in the window.
+    from sincor2.a2a_bounty_pool import bounty_pool
+
+    pool_activity = bounty_pool().settlement_activity(start_ms, now_ms)
+    settled_n = pool_activity["settled"]
+    closed_n = settled_n + pool_activity["released"]
     rate = round(settled_n / closed_n, 4) if closed_n else 0.0
 
     # Bid volume: bids actually received inside the window.
