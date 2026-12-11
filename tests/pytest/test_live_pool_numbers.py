@@ -107,10 +107,16 @@ def test_shield_page_renders_live_counts(client, fixture_pool):
     assert "20,000" not in html
 
 
-def test_home_page_renders_live_pool_figure(client, fixture_pool):
+def test_home_page_renders_founder_bounty_pool_figure(client, fixture_pool):
+    # Founder order 2026-12-11: the homepage bounty-pool displays carry
+    # the 1,500,000 AXM bounty pool (the ops-wallet pool), NOT the pool
+    # ledger's funded_axm — crediting the ledger is a separate
+    # founder-gated step. The fixture ledger's funded figure must not
+    # leak onto the homepage's bounty pool displays.
     # /?inner=1 always renders the real homepage (launch-gate bypass).
     html = client.get("/?inner=1").get_data(as_text=True)
-    assert "12,345" in html
+    assert "1,500,000" in html
+    assert "12,345" not in html
     assert "20,000 AXM" not in html
 
 

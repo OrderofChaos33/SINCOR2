@@ -217,10 +217,14 @@ def test_authenticated_treasury_still_gated_on_mvp(mvp_client, canned_public):
 # #1 — homepage strip wiring (template source)
 # --------------------------------------------------------------------------
 
-def test_home_fetches_public_treasury_not_gated_route():
+def test_home_does_not_fetch_treasury_metrics():
+    # Founder order 2026-12-11: no treasury figures on the homepage.
+    # The live panel used to read /api/metrics/treasury/public and
+    # overwrite the bounty-pool tile with treasury/ledger values; the
+    # tile now carries the founder-directed bounty pool figure.
     src = (REPO_ROOT / "templates" / "home.html").read_text(encoding="utf-8")
-    assert "fetchJson('/api/metrics/treasury/public')" in src
-    assert "fetchJson('/api/metrics/treasury')" not in src
+    assert "metrics/treasury" not in src
+    assert "live-treasury" not in src
 
 
 def test_home_reads_reference_price_and_never_renders_unavailable():
@@ -236,7 +240,7 @@ def test_home_reads_reference_price_and_never_renders_unavailable():
     assert "unavailable" not in src
     # static honest defaults are server-rendered, so the strip never
     # shows a bare dash even before (or without) the JS fetch completing.
-    assert 'id="live-treasury-val">20,000 AXM<' in src
+    assert 'id="live-pool-val">1,500,000 AXM<' in src
 
 
 # --------------------------------------------------------------------------

@@ -218,10 +218,10 @@ def test_home_stats_strip_never_reads_broken(client):
     # What must never regress: honest server-rendered defaults, no bare
     # placeholder, and the two surviving live-fed tiles.
     assert specs.count('class="v live-v"') == 2
-    for tile_id in ("live-agent-count", "live-treasury-val"):
+    for tile_id in ("live-agent-count", "live-pool-val"):
         assert f'id="{tile_id}"' in specs, tile_id
     assert "live-spot-val" not in specs
-    assert "20,000 AXM" in specs  # treasury tile default, not a placeholder
+    assert "1,500,000 AXM" in specs  # bounty pool tile default, not a placeholder
 
 
 def test_home_hero_has_structured_visual_and_grid(client):

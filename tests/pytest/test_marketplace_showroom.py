@@ -127,3 +127,27 @@ def test_copy_has_no_em_dashes(template_src):
     # is about prose punctuation, so strip those placeholders first.
     body = body.replace(">—<", "><").replace("'—'", "''")
     assert "—" not in body
+
+
+# ---------------------------------------------------------------------------
+# Founder display rules, 2026-12-11 (after the page showed 0 settled /
+# 0.00 fees): the pages display the 1,500,000 AXM bounty pool (the
+# ops-wallet pool) and real settlement activity; no treasury figures,
+# and the fees-to-treasury card is gone.
+# ---------------------------------------------------------------------------
+
+def test_marketplace_pool_figure_is_the_founder_bounty_pool(template_src,
+                                                            page_html):
+    assert "BOUNTY_POOL_AXM = 1500000" in template_src
+    assert 'data-pool="bounty"' in template_src
+    assert "set('pool', fmt(BOUNTY_POOL_AXM), 'AXM')" in template_src
+    # server-rendered, so the figure is right before any JS runs
+    assert "1,500,000" in page_html
+
+
+def test_homepage_tower_has_no_fees_to_treasury_card():
+    home = (TEMPLATES / "home.html").read_text()
+    assert 'data-stat="fees24"' not in home
+    assert "Fees to treasury" not in home
+    assert "fees_to_treasury" not in home
+    assert "1,500,000 AXM" in home
