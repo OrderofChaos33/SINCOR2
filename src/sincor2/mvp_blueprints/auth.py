@@ -120,6 +120,248 @@ def oauth_status():
     }), 200
 
 
+def _validated_provider_redirect(response):
+    """Return a FRESH redirect built from a provider start response, or None.
+
+    Re-check 2026-12-11 seat 2 LOW: the previous guard read the overridable
+    ``status_code`` property and returned the provider Response verbatim, so
+    a Response subclass spoofing ``status_code`` to 302 while its real
+    status was 500 passed the guard and emitted the 500 with its body.
+    Never trust the object: require an exact-int status_code, cross-check
+    it against the parsed ``status`` string, require a Location header,
+    and emit our own redirect (own status line, own empty body) to that
+    Location. A spoofed object can then at most supply a Location — the
+    same provider-trust bound as a genuine 3xx — never a status or a body.
+
+    Re-check 2026-12-11 ~04:09 CST seat 1 LOW-1: the range check also
+    passed non-redirect 3xx codes (300/304/305), which browsers do not
+    follow as redirects (304 is a cache response) and would strand the
+    user. Only genuine redirect codes are accepted.
+    """
+    if not isinstance(response, _HttpResponse):
+        return None
+    code = response.status_code
+    if type(code) is not int or code not in (301, 302, 303, 307, 308):
+        return None
+    try:
+        status_code = int(str(response.status).split(' ', 1)[0])
+    except Exception:
+        return None
+    if status_code != code:
+        return None
+    location = response.headers.get('Location') if response.headers else None
+    if not location:
+        return None
+    # Whitespace-only Location is truthy but Werkzeug strips it to an
+    # empty header, which browsers treat as a self-redirect (re-check
+    # 2026-12-11 ~06:09 CST seat 2 LOW-1). Fail closed instead.
+    # Re-check 2026-12-11 ~10:09 CST seat 3 LOW-1: str.strip() does not
+    # remove NUL / zero-width / BOM characters, so an invisible-only
+    # Location slipped that check the same way. Reject a Location with
+    # no visible character at all.
+    _invisible = frozenset('\x00​‌‍⁠﻿')
+    # Named blank fillers whose Unicode category is Lo/So, so the
+    # category test below cannot catch them (re-check 2026-12-11
+    # ~11:09 CST seat 2 LOW-1): Hangul choseong/jungseong fillers,
+    # Hangul filler, halfwidth Hangul filler, Braille pattern blank.
+    _blank_fillers = frozenset('\u115f\u1160\u3164\uffa0\u2800\ufffc\U0001d159')
+    import unicodedata
+
+    def _no_visible(c):
+        # Whitespace, the enumerated invisibles, control/format chars
+        # (Cc/Cf/Zl/Zp), and combining-only marks (Mn/Me) render nothing
+        # on their own (re-check 2026-12-11 ~10:17 CST seat 4 LOW-2: an
+        # enumerated list alone missed LRM/RLM/ALM, soft hyphen, CGJ,
+        # variation selectors, ...).
+        # Re-check 2026-12-11 ~12:09 CST seats 1+2 LOW-1: unassigned and
+        # private-use codepoints (Cn/Co) and spacing combining marks (Mc)
+        # also render as blank/.notdef on their own, and the So blanks
+        # U+FFFC / U+1D159 slipped the category test — all are now in the
+        # no-visible set (Cn/Co/Mc by category, the So pair enumerated).
+        return (
+            c.isspace()
+            or c in _invisible
+            or c in _blank_fillers
+            or unicodedata.category(c)
+            in ('Cc', 'Cf', 'Cn', 'Co', 'Mc', 'Mn', 'Me', 'Zl', 'Zp')
+        )
+
+    if all(_no_visible(c) for c in str(location)):
+        return None
+    # A Location that STARTS with an invisible character is mangled by
+    # Werkzeug into a percent-encoded relative path even when a real URL
+    # follows it (re-check 2026-12-11 ~12:09 CST seat 1 LOW-2) — a genuine
+    # provider redirect never begins with an invisible. Fail closed.
+    if _no_visible(str(location)[0]):
+        return None
+    fresh = redirect(location, code=code)
+    # Validate the EMITTED Location, not only the input string
+    # (re-check 2026-12-11 ~11:09 CST seat 2 LOW-2): punctuation-only
+    # Locations such as "?", "#" and "//" contain visible characters
+    # but Werkzeug normalizes them to an EMPTY Location header — the
+    # self-redirect stranding this guard exists to prevent.
+    emitted = fresh.headers.get('Location') if fresh.headers else None
+    if not emitted or not str(emitted).strip():
+        return None
+    # "?", "#" and "//" survive the header check above as non-empty
+    # strings, but carry no scheme, host or path — there is nowhere to
+    # go, and the WSGI layer drops them to an empty Location. Require
+    # at least one real destination component.
+    # Re-check 2026-12-11 ~12:09 CST seats 1+2 LOW-2/LOW-3: a path of
+    # pure punctuation or dot-segments (".", "..", "%", "\\", ...) also
+    # satisfied that test, and non-http(s) schemes (javascript:, data:,
+    # file:, ftp:), scheme-relative "//host" targets and userinfo host
+    # spoofs passed verbatim. A genuine provider start redirect is an
+    # absolute http(s) URL with a host and no userinfo, or a relative
+    # reference whose decoded path names something (an alphanumeric, or
+    # the root "/" itself). Everything else fails closed.
+    from urllib.parse import unquote, urlsplit
+
+    try:
+        _parts = urlsplit(str(emitted))
+    except Exception:
+        return None
+    if _parts.scheme:
+        if _parts.scheme not in ('http', 'https') or not _parts.netloc:
+            return None
+        if '@' in _parts.netloc:
+            return None
+        # Re-check 2026-12-11 ~15:09 CST seat B LOW: an invalid port
+        # (non-numeric or out of range) passes urlsplit but makes
+        # Werkzeug raise ValueError at WSGI send time — after the view
+        # returns, outside the routes' try/except — crashing the
+        # response instead of failing closed. Force the parse here.
+        try:
+            _parts.port
+        except Exception:
+            return None
+        # Re-check 2026-12-11 ~15:16 CST seats C+D LOW: the hostname
+        # side of the same bug — empty hosts ("https://:443/x"),
+        # empty or over-long IDNA labels ("https://./x",
+        # "https://provider..example/x", a 64-char label) pass
+        # urlsplit, then Werkzeug's iri_to_uri raises UnicodeError at
+        # send time; and a percent-encoded netloc
+        # ("https://evil.example%2f/x") is not a valid WHATWG host at
+        # all, stranding the browser. Require a real hostname, no
+        # percent-encoding in the netloc (no genuine provider host
+        # needs it), and force the IDNA encoding here.
+        if '%' in _parts.netloc or not _parts.hostname:
+            return None
+        try:
+            _parts.hostname.encode('idna')
+        except Exception:
+            return None
+        # Re-check 2026-12-11 ~15:21 CST seat E LOW-1/LOW-2: Python's
+        # idna codec passes pure-ASCII labels unchecked, so hosts with
+        # WHATWG-forbidden domain code points (C0 controls, space,
+        # # % / : < > ? @ [ \ ] ^ |, DEL) or all-numeric dotted forms
+        # that fail WHATWG IPv4 parsing ("999.999.999.999",
+        # "example.123") passed verbatim and stranded the browser on
+        # an invalid URL; and a backslash in the netloc is a parser
+        # differential (WHATWG treats "\" as an authority delimiter,
+        # so the browser lands on a different host than the one
+        # validated). Reject all three shapes.
+        _host = _parts.hostname
+        if '\\' in _parts.netloc:
+            return None
+        # IPv6 literals are exempt from the domain checks below (their
+        # hostname form legitimately contains ':'); urlsplit's bracket
+        # parsing plus the port check above bound them. Every other
+        # host is checked in its IDNA-encoded wire form, because
+        # nameprep mapping at send time can INSERT forbidden ASCII
+        # into the emitted host (U+3000 -> space, U+FF3B -> "[",
+        # U+FF05 -> "%") that the raw hostname does not contain
+        # (re-check 2026-12-11 ~15:24 CST seat F LOW-3).
+        if ':' not in _host:
+            try:
+                _wire_host = _host.encode('idna').decode('ascii')
+            except Exception:
+                return None
+            if any(
+                ord(c) <= 0x1F or ord(c) == 0x7F or c in ' #%/:<>?@[\\]^|'
+                for c in _wire_host
+            ):
+                return None
+
+            def _ipv4_number(s):
+                # WHATWG IPv4 number: hex (0x.., empty rest = 0),
+                # octal (leading 0, digits 0-7 only), or decimal.
+                # Returns the value, or None if not a valid number.
+                if not s:
+                    return None
+                if s.lower().startswith('0x'):
+                    rest = s[2:]
+                    if rest == '':
+                        return 0
+                    # Explicit charset first: Python int() also
+                    # accepts a leading +/- and PEP 515 underscores,
+                    # none of which are WHATWG hex digits
+                    # (re-check 2026-12-11 ~15:27 CST seat G LOW-1).
+                    if not all(c in '0123456789abcdefABCDEF' for c in rest):
+                        return None
+                    return int(rest, 16)
+                if len(s) > 1 and s[0] == '0':
+                    rest = s[1:]
+                    if all(c in '01234567' for c in rest):
+                        return int(rest, 8) if rest else 0
+                    return None
+                if s.isdigit():
+                    return int(s, 10)
+                return None
+
+            def _looks_numeric(s):
+                # WHATWG "ends in a number" test: all-decimal, or a
+                # 0x prefix followed only by hex digits (or nothing).
+                # "08"/"09" ARE numeric by this test (all digits) even
+                # though they then FAIL octal parsing — both shapes
+                # must route into IPv4 validation, which rejects them
+                # (re-check 2026-12-11 ~15:24 CST seat F LOW-2).
+                if s.isdigit():
+                    return True
+                if s.lower().startswith('0x'):
+                    return all(c in '0123456789abcdefABCDEF' for c in s[2:])
+                return False
+
+            _labels = _wire_host.split('.')
+            if _labels and _labels[-1] == '':
+                _labels.pop()
+            if _labels and _looks_numeric(_labels[-1]):
+                # Ends in a number: WHATWG forces IPv4 validation on
+                # the whole host. Only a valid 1-4 piece IPv4 form
+                # may pass.
+                if not 1 <= len(_labels) <= 4:
+                    return None
+                _nums = [_ipv4_number(p) for p in _labels]
+                if any(n is None for n in _nums):
+                    return None
+                if any(n > 255 for n in _nums[:-1]):
+                    return None
+                if _nums[-1] >= 256 ** (5 - len(_nums)):
+                    return None
+    elif _parts.netloc:
+        return None
+    else:
+        _path = unquote(_parts.path)
+        if _path != '/' and not any(c.isalnum() for c in _path):
+            return None
+        # Re-check 2026-12-11 ~15:09 CST seat B HIGH / seat A LOW-1:
+        # a leading run of slashes or backslashes is scheme-relative
+        # in disguise. urlsplit puts "////evil.example/phish" in the
+        # path (netloc empty), and Werkzeug's iri_to_uri collapses the
+        # slash run by two at send time, so the WIRE Location becomes
+        # "//evil.example/phish" — a cross-origin open redirect.
+        # Browsers likewise treat backslashes as slashes for special
+        # schemes. A genuine relative reference never starts with two
+        # separator characters. Fail closed.
+        if _path.replace('\\', '/').startswith('//'):
+            return None
+    # Belt-and-braces on the emitted value itself: no accepted
+    # Location may begin with a scheme-relative separator run.
+    if str(emitted).replace('\\', '/').startswith('//'):
+        return None
+    return fresh
+
+
 @bp.route('/auth/google')
 def auth_google():
     """Redirect to Google OAuth."""
@@ -128,9 +370,8 @@ def auth_google():
             return redirect('/signup?error=oauth_unavailable')
         redirect_uri = _oauth_redirect_uri('mvp_auth.auth_google_callback')
         response = oauth.google.authorize_redirect(redirect_uri)
-        if not isinstance(response, _HttpResponse) or not (
-            300 <= response.status_code < 400
-        ):
+        validated = _validated_provider_redirect(response)
+        if validated is None:
             # A provider returning None/bool/int instead of raising would
             # escape this guard: Flask rejects an invalid view return with
             # a 500 raised outside the try. A Response carrying a non-3xx
@@ -145,7 +386,7 @@ def auth_google():
                 getattr(response, 'status_code', None),
             )
             return redirect('/signup?error=oauth_failed')
-        return response
+        return validated
     except Exception as e:
         logger.error('[OAUTH] Google start error: %s', e, exc_info=True)
         return redirect('/signup?error=oauth_failed')
@@ -182,9 +423,8 @@ def auth_github():
             return redirect('/signup?error=oauth_unavailable')
         redirect_uri = _oauth_redirect_uri('mvp_auth.auth_github_callback')
         response = oauth.github.authorize_redirect(redirect_uri)
-        if not isinstance(response, _HttpResponse) or not (
-            300 <= response.status_code < 400
-        ):
+        validated = _validated_provider_redirect(response)
+        if validated is None:
             # See auth_google: an invalid return escapes the guard and
             # Flask turns it into a 500 outside the try; a non-3xx Response
             # is likewise a start failure, not a provider redirect.
@@ -194,7 +434,7 @@ def auth_github():
                 getattr(response, 'status_code', None),
             )
             return redirect('/signup?error=oauth_failed')
-        return response
+        return validated
     except Exception as e:
         logger.error('[OAUTH] GitHub start error: %s', e, exc_info=True)
         return redirect('/signup?error=oauth_failed')
