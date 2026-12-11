@@ -21,13 +21,21 @@ def _fee_config_path() -> Path:
 
 
 def _load_fee_config() -> Dict[str, Any]:
+    # verify_fee_axm is deliberately NOT taken from defaults or from the
+    # config file: it is the KYA verify fee, and PRICE_BOOK
+    # (sincor2.kya.pricing) is its single source of truth (D-04). It is
+    # set from the book after the config merge below, so no independent
+    # copy — in code or in config/underwriting_fees.json — can desync
+    # from the book. (Function-level import, mirroring the cycle caution
+    # in sincor2.kya_registry.)
+    from sincor2.kya.pricing import PRICE_BOOK
+
     defaults: Dict[str, Any] = {
         "chain_id": 8453,
         "asset": "AXM",
         "axm": "0x4c3fb66f14fbaa2088c9ae91017ba770da53715a",
         "treasury": "0x09E2891432827D8835d2E9b83B25e2a5ba9612Ac",
         "erc8004_identity": "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432",
-        "verify_fee_axm": 2,
         "underwrite_bps": 50,
         "burn_share": 0.5,
     }
@@ -38,6 +46,7 @@ def _load_fee_config() -> Dict[str, Any]:
             defaults.update(raw)
     except Exception:
         pass
+    defaults["verify_fee_axm"] = int(PRICE_BOOK["kya_verify"]["axm"])
     return defaults
 
 

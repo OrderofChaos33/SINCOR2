@@ -1215,6 +1215,31 @@ class BountyPool:
         with self._lock:
             return self._status_locked()
 
+    def summary(self) -> Dict[str, Any]:
+        """Live public counters, computed from the ledger at call time.
+
+        Read-only aggregation over ``status()``: a settlement is an
+        allocation in the terminal ``spent`` state (the backed bounty
+        was paid out), and ``allocations_total`` counts every
+        allocation record the pool has ever created. Public pages and
+        the /v1/a2a/pool/summary route render these instead of
+        hardcoding figures, so the numbers climb on their own as the
+        marketplace settles tasks.
+        """
+        data = self.status()
+        allocations = data.get("allocations") or []
+        return {
+            "ledger": data.get("ledger") or "offchain-axm",
+            "settlements_executed": sum(
+                1 for a in allocations if a.get("state") == "spent"),
+            "allocations_total": len(allocations),
+            "paid_out_axm": data.get("spent_axm"),
+            "funded_axm": data.get("funded_axm"),
+            "allocated_axm": data.get("allocated_axm"),
+            "available_axm": data.get("available_axm"),
+            "open_allocations": data.get("allocation_count"),
+        }
+
 
 _POOL: Optional[BountyPool] = None
 _POOL_LOCK = threading.Lock()

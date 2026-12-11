@@ -47,7 +47,7 @@ class MerkleQuestTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             q.claim(wallets[0], "bot-1")
         reg.bind("bot-1", wallets[0])
-        reg.apply_stake(listed["kya_id"], str(10 * 10**18), "0xstake")
+        reg.apply_stake(listed["kya_id"], str(regmod.MIN_STAKE_WEI), "0xstake")
         verified = reg.verify(listed["kya_id"])
         self.assertTrue(verified["verified"])
         rec = q.claim(wallets[0], "bot-1")
@@ -69,7 +69,7 @@ class MerkleQuestTests(unittest.TestCase):
         regmod._REG = reg
         listed = reg.list_agent({"agent_id": "bot-replica", "wallet": wallets[0]})
         reg.bind("bot-replica", wallets[0])
-        reg.apply_stake(listed["kya_id"], str(10 * 10**18), "0xstake")
+        reg.apply_stake(listed["kya_id"], str(regmod.MIN_STAKE_WEI), "0xstake")
         reg.verify(listed["kya_id"])
         with self.assertRaises(PermissionError) as ctx:
             q.claim(wallets[0], "bot-replica")

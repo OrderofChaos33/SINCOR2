@@ -22,11 +22,22 @@ stores): a corrupt file degrades to the default and a missing ``fcntl``
 degrades loudly (warning log) to the per-instance lock only — mirroring
 ``EscalationStore`` on non-POSIX platforms. Where ``fcntl`` exists, a lock
 file that cannot be opened always raises: there is no safe unlocked path.
+
+Deletion anchor (W-242): every successful write also records an
+existence anchor in a SEPARATE sidecar file (``<path>.anchor``,
+holding the SHA-256 of the written payload). A missing store file is
+only a fresh install when no anchor exists; when an anchor exists but
+the store file is gone, the state was deleted out from under the
+store — a ``fail_closed`` store raises instead of silently returning
+its default (which, for the x402 spent-proof store, reset the daily
+spend cap to zero and erased the unreconciled re-pay guard), and a
+non-fail-closed store degrades to the default with a loud warning.
 """
 
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import logging
 import os
@@ -67,6 +78,7 @@ class LockedJsonStore:
     ) -> None:
         self._path = Path(path)
         self._lock_path = str(self._path) + ".lock"
+        self._anchor_path = Path(str(self._path) + ".anchor")
         self._default = default
         self._fail_closed = fail_closed
         self._serialize = serializer or _serialize
@@ -76,6 +88,10 @@ class LockedJsonStore:
     @property
     def path(self) -> Path:
         return self._path
+
+    @property
+    def anchor_path(self) -> Path:
+        return self._anchor_path
 
     # -- locking -----------------------------------------------------------
 
@@ -112,10 +128,39 @@ class LockedJsonStore:
 
     # -- disk primitives (caller holds the lock) ----------------------------
 
+    @staticmethod
+    def _fsync_dir(path: Path) -> None:
+        dir_fd = os.open(os.path.dirname(os.path.abspath(path)), os.O_RDONLY)
+        try:
+            os.fsync(dir_fd)
+        finally:
+            os.close(dir_fd)
+
+    def _anchor_exists(self) -> bool:
+        return self._anchor_path.exists()
+
     def _read_unlocked(self) -> Any:
         try:
             raw = self._path.read_text(encoding="utf-8")
         except FileNotFoundError:
+            if self._anchor_exists():
+                # W-242: the store existed (an anchor was written by a
+                # previous successful write) but the file is gone —
+                # deletion, not a fresh install. Never silently reset
+                # a fail-closed store to its default.
+                if self._fail_closed:
+                    raise LockedStoreError(
+                        f"{self._path} is missing but its existence "
+                        f"anchor {self._anchor_path} is present: the "
+                        "store file was deleted after writes were "
+                        "recorded (fail-closed store refuses to reset "
+                        "to the default)"
+                    )
+                log.warning(
+                    "%s is missing but its anchor %s exists (store "
+                    "deleted after writes); using default",
+                    self._path, self._anchor_path,
+                )
             return copy.deepcopy(self._default)
         except OSError as exc:
             if self._fail_closed:
@@ -143,17 +188,40 @@ class LockedJsonStore:
                 fh.flush()
                 os.fsync(fh.fileno())
             os.replace(tmp_path, self._path)
-            dir_fd = os.open(
-                os.path.dirname(os.path.abspath(self._path)), os.O_RDONLY
-            )
-            try:
-                os.fsync(dir_fd)
-            finally:
-                os.close(dir_fd)
+            self._fsync_dir(self._path)
+            self._write_anchor_unlocked(text)
         except OSError as exc:
             raise LockedStoreError(
                 f"cannot persist {self._path}: {exc}"
             ) from exc
+        finally:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass  # already replaced (or never created)
+
+    def _write_anchor_unlocked(self, written_text: str) -> None:
+        """Record the existence anchor for a just-persisted payload.
+
+        The anchor lives OUTSIDE the store file (W-242): it proves the
+        store existed and carries the SHA-256 head of the last written
+        payload, so deleting the store file alone cannot make the
+        store look like a fresh install. Written with the same
+        tmp + fsync + replace discipline as the store itself. Caller
+        holds the lock.
+        """
+        digest = hashlib.sha256(written_text.encode("utf-8")).hexdigest()
+        tmp_path = (
+            f"{self._anchor_path}.tmp.{os.getpid()}."
+            f"{threading.get_ident()}"
+        )
+        try:
+            with open(tmp_path, "w", encoding="utf-8") as fh:
+                fh.write(digest + "\n")
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp_path, self._anchor_path)
+            self._fsync_dir(self._anchor_path)
         finally:
             try:
                 os.unlink(tmp_path)

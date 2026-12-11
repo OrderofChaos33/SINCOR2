@@ -273,7 +273,7 @@ def platform_checkout():
 
 
 @bp.route('/api/platform/verify', methods=['POST'])
-@limiter.limit("120 per hour")
+@limiter.limit("60 per hour")
 def platform_verify():
     """Verify ERC-20 payment to treasury and trigger fulfillment (post-finality).
 
@@ -430,7 +430,12 @@ def platform_verify():
             logger.warning('[BILLING] agent_billing log failed: %s', e)
 
     if result.get('billing') == 'month' and payer:
-        sub = activate_subscription(
+        # MP-13 (outside review 2026-12-10): the journaled idempotent
+        # entry point — a re-drive of this payment_id returns the
+        # journaled result instead of extending a second time. The
+        # plain activate_subscription stays for first-party callers
+        # that journal elsewhere (rail path has its own wrapper).
+        sub = activate_subscription_idempotent(
             wallet=payer,
             plan_id=result.get('plan_id', ''),
             product_name=product_name,

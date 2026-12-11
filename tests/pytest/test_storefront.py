@@ -461,7 +461,7 @@ def test_parahelion_price_never_renders(client):
         assert "33000" not in body, path
     # The price exists in the catalog data only — internal record.
     record = _storefront.get_product("parahelion")
-    assert record["price_usd"] == 33000
+    assert record["price_usd"] == 15000
     assert record["price_hidden"] is True
 
 

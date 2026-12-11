@@ -1115,6 +1115,19 @@ def verify_treasury_transfer(
     }
 
 
+def _require_payment_id(payment_id: str) -> None:
+    """Reject a missing/blank payment_id before any activation work.
+
+    The activation journal keys on payment_id (TEXT PRIMARY KEY):
+    an empty string would create one global poison row shared by
+    every empty-ID caller, and None is not deduped by SQLite at all
+    (NULLs are distinct in a PRIMARY KEY). Either silently breaks
+    the idempotency guarantee, so both entry points fail fast.
+    """
+    if not isinstance(payment_id, str) or not payment_id.strip():
+        raise ValueError("payment_id_required")
+
+
 def activate_subscription(
     *,
     wallet: str,
@@ -1130,12 +1143,31 @@ def activate_subscription(
     import secrets
     from datetime import timedelta
 
+    _require_payment_id(payment_id)
     wallet = wallet.lower()
     now = datetime.now(timezone.utc)
     period_start = now.isoformat()
     period_end = (now + timedelta(days=period_days)).isoformat()
 
     with _conn() as conn:
+        # Dedupe of its own (loop re-review LOW-2, 2026-12-11): a
+        # plain re-drive of an already-journaled payment must not
+        # extend again — return the journaled result untouched.
+        journaled = conn.execute(
+            "SELECT * FROM platform_activation_journal "
+            "WHERE payment_id=?",
+            (payment_id,),
+        ).fetchone()
+        if journaled is not None:
+            return {
+                "subscription_id": journaled["subscription_id"],
+                "wallet": journaled["wallet"],
+                "plan_id": journaled["plan_id"],
+                "period_end": journaled["period_end"],
+                "status": "active",
+                "already_applied": True,
+            }
+
         existing = conn.execute(
             "SELECT id, period_end FROM platform_subscriptions WHERE wallet=? AND plan_id=? AND status='active'",
             (wallet, plan_id),
@@ -1168,6 +1200,19 @@ def activate_subscription(
                     now.isoformat(), now.isoformat(),
                 ),
             )
+        # Journal this payment in the same transaction: without a
+        # journal row, a later idempotent re-drive of this payment
+        # can only be recognized via the row's last_payment_id slot,
+        # which the next legitimate purchase overwrites — the
+        # re-drive would then extend a second time (re-review B
+        # MEDIUM, 2026-12-10).
+        conn.execute(
+            "INSERT OR IGNORE INTO platform_activation_journal "
+            "(payment_id, wallet, plan_id, subscription_id, "
+            " period_end, applied_at) VALUES (?,?,?,?,?,?)",
+            (payment_id, wallet, plan_id, sub_id, period_end,
+             now.isoformat()),
+        )
         conn.commit()
 
     return {
@@ -1193,9 +1238,8 @@ def activate_subscription_idempotent(
 ) -> dict[str, Any]:
     """Idempotent subscription activation, journaled per payment (R3-2).
 
-    ``activate_subscription`` has no payment_id dedupe of its own, and
-    the subscription row's single ``last_payment_id`` slot cannot serve
-    as one: a later legitimate purchase overwrites the slot, so a
+    The subscription row's single ``last_payment_id`` slot cannot serve
+    as a dedupe on its own: a later legitimate purchase overwrites the slot, so a
     delayed re-drive of an earlier payment (crash post-activation,
     pre-done) no longer matches it and would extend AGAIN.
 
@@ -1223,6 +1267,7 @@ def activate_subscription_idempotent(
     import secrets
     from datetime import timedelta
 
+    _require_payment_id(payment_id)
     wallet = wallet.lower()
     now = datetime.now(timezone.utc)
     period_start = now.isoformat()

@@ -17,29 +17,29 @@
     "display": "$199/mo per deployment"
   },
   "tagline": "Every action attributable. Signed. Tamper-evident.",
-  "summary": "Ed25519-signed execution logs with per-event SHA-512 integrity hashes, attribution fields, and a forensic archive. The existing enterprise_infrastructure logger is the product.",
-  "description": "Agent Audit Trail sells the signed audit evidence already implemented in `enterprise_infrastructure/comprehensive_audit_logging.py`. Each event gets its own SHA-512 integrity hash and, when signing is enabled, an Ed25519 signature over the event identifier, timestamp, and hash. That is tamper-evident audit evidence, not a blockchain-style predecessor-linked chain. The value is attributable records, signature verification, and exportable audit context.",
-  "buyer": "A team that has to prove what an agent did \u2014 to itself, to counsel, or to an auditor \u2014 and cannot rely on mutable application logs alone.",
+  "summary": "Ed25519-signed, hash-chained execution logs with Keccak-256 entry hashes, attribution fields, and a forensic archive. src/sincor2/obs_skus/audit_trail.py is the product.",
+  "description": "Agent Audit Trail sells the signed audit evidence implemented in `src/sincor2/obs_skus/audit_trail.py`. Each entry is linked to its predecessor: entry_hash is Keccak-256 over the raw previous hash concatenated with the canonical JSON bytes of the entry body, and the Ed25519 signature covers the entry_hash. When a deployment is stamped, deployment_id sits inside the hashed and signed body. Entries appended with no signing key configured are stored unsigned and carry hash-chain tamper evidence only. The value is attributable records, signature verification, and exportable audit context.",
+  "buyer": "A team that has to prove what an agent did — to itself, to counsel, or to an auditor — and cannot rely on mutable application logs alone.",
   "features": [
     {
-      "name": "Per-event integrity hash",
-      "detail": "Each record stores an `immutable_hash` derived from core event fields."
+      "name": "Hash-chained integrity",
+      "detail": "Each record stores an entry_hash: Keccak-256 over the raw previous hash concatenated with the canonical JSON bytes of the entry body, so editing, reordering, or deleting an entry breaks the chain on verification."
     },
     {
       "name": "Ed25519 signing",
-      "detail": "When signing is enabled, the logger signs event identity and integrity material at write time."
+      "detail": "When a signing key is configured, each entry carries an Ed25519 signature over its entry_hash, binding the signature to the entry's exact chain position. Entries appended without a key are stored unsigned."
     },
     {
       "name": "Attributable actions",
-      "detail": "Actor, session, tool, source component, and outcome metadata travel with each record."
+      "detail": "agent_id, action, millisecond timestamp, causal parent, and the detail payload travel with each record; a stamped deployment_id sits inside the hashed and signed body."
     },
     {
       "name": "Tamper evidence",
-      "detail": "Changed hashed identity fields or missing signature material are detectable during verification/export review."
+      "detail": "Chain verification recomputes every entry hash and checks every present signature; an edited, reordered, deleted, or truncated entry is reported as a verification failure."
     },
     {
       "name": "Forensic archive",
-      "detail": "SQLite-backed event storage and alert storage support investigation and retention workflows."
+      "detail": "Export writes the entries as JSONL plus a manifest pinning the chain head hash, entry count, and verify key, with an Ed25519 signature over the manifest when a signing key is configured."
     },
     {
       "name": "Compliance export foundation",
@@ -49,8 +49,8 @@
   "includes": [],
   "source_components": [
     {
-      "id": "enterprise_infrastructure",
-      "maps_to": "comprehensive_audit_logging.py \u2014 event hashing, Ed25519 signatures, attribution, storage, and compliance reporting."
+      "id": "obs_skus_audit_trail",
+      "maps_to": "audit_trail.py — Keccak-256 hash chain, Ed25519 entry signatures, deployment_id stamping, attribution, JSONL storage, and signed archive export."
     }
   ],
   "readiness": {

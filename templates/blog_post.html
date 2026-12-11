@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{ post.headline }} — SINCOR</title>
+<meta name="description" content="{{ post.summary }}">
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<link rel="shortcut icon" href="/static/sincor_favicon.png">
+<meta property="og:title" content="{{ post.headline }}">
+<meta property="og:description" content="{{ post.summary }}">
+<meta property="og:url" content="https://getsincor.com/blog/{{ post.slug }}">
+<meta name="theme-color" content="#0a0c10">
+<link rel="canonical" href="https://getsincor.com/blog/{{ post.slug }}">
+<link rel="stylesheet" href="/static/sincor-pro.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Sora:wght@600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Blog post extras on top of the shared sincor-pro.css design system. */
+.blog-body { max-width: 72ch; }
+.blog-body p { margin: 0 0 20px; line-height: 1.75; }
+.blog-body h2 { margin: 40px 0 16px; }
+.blog-body ol { margin: 0 0 20px; padding-left: 24px; line-height: 1.75; }
+.blog-body li { margin-bottom: 12px; }
+.blog-body .sources { font-size: 13.5px; line-height: 1.65; opacity: .75; }
+.blog-meta { font-family: "JetBrains Mono", monospace; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 14px; }
+.blog-byline { margin-top: 14px; }
+.blog-back { display: inline-block; margin-bottom: 8px; }
+</style>
+</head>
+<body>
+{% include "_pro_nav.html" %}
+
+<header class="sp-hero">
+  <div class="sp-wrap">
+    <a class="blog-back" href="/blog">&larr; All posts</a>
+    <p class="blog-meta">{{ post.kind }} &middot; {{ post.date_display }}</p>
+    <h1 class="sp-h1">{{ post.headline }}</h1>
+    <p class="sp-lede blog-byline">By {{ post.author }}</p>
+  </div>
+</header>
+
+<section class="sp-section">
+  <div class="sp-wrap">
+    <article class="blog-body">
+      {% for kind, payload in post.body %}
+        {% if kind == "h2" %}
+      <h2 class="sp-h2">{{ payload }}</h2>
+        {% elif kind == "ol" %}
+      <ol>
+          {% for item in payload %}
+        <li>{{ item }}</li>
+          {% endfor %}
+      </ol>
+        {% elif kind == "link" %}
+      <p><a href="{{ payload }}">{{ payload }}</a></p>
+        {% elif kind == "sources" %}
+      <p class="sources">{{ payload }}</p>
+        {% else %}
+      <p>{{ payload }}</p>
+        {% endif %}
+      {% endfor %}
+    </article>
+  </div>
+</section>
+
+{% include "_pro_footer.html" %}
+</body>
+</html>

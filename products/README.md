@@ -6,7 +6,8 @@ It packages existing audit, monitoring, quality-scoring, and compliance surfaces
 
 | Component | What it already is | What it sells as |
 | --- | --- | --- |
-| `enterprise_infrastructure` | Ed25519-signed, tamper-evident audit events, compliance reporting | OBS-02, AUD-01, AUD-02, OBS-ENT foundation |
+| `src/sincor2/obs_skus/audit_trail.py` | Keccak-256 hash-chained, Ed25519-signed audit trail with attribution and signed archive export | OBS-02 |
+| `enterprise_infrastructure` | Ed25519-signed, tamper-evident audit events, compliance reporting (legacy logger; per-event SHA-512 hashes, not the OBS-02 chain) | AUD-01, AUD-02, OBS-ENT foundation |
 | `monitoring_dashboard` | Internal status, metrics, security, and log-summary endpoints | OBS-01 foundation, OBS-ENT foundation |
 | `src/sincor2/quality_scoring_engine.py` | Nine-dimension quality scoring, benchmarks, and agent profiles | OBS-03 foundation, AUD-01 |
 | `verticals/healthcare` + `verticals/compliance` | Existing regulated workflows and guardrails | AUD-02, OBS-ENT foundation |

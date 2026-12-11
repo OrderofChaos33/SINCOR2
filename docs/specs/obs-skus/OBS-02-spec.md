@@ -14,9 +14,14 @@ the publish gate in §7 passes on verified end-to-end evidence.
 - `src/sincor2/defi/proof_ledger.py` — the append-only evidence pattern
   this SKU mirrors: entries are never edited or deleted; a correction is a
   new entry; atomic tmp+replace writes.
-- The agent-audit module (`audit_trail.py`) does **not** exist yet — it is
-  sibling builder B3's build. The Ed25519/hash-chained audit stack is also
-  in sibling hands. Nothing below claims either exists.
+- The agent-audit module (`src/sincor2/obs_skus/audit_trail.py`) exists
+  and is the OBS-02 implementation (corrected 2026-12-09; the earlier
+  version of this grounding note, dated 2026-09-29, said the module did
+  not exist yet). It implements the predecessor-linked Keccak-256 hash
+  chain and per-entry Ed25519 signatures described in §1, plus the
+  metering modules (`meter_registry.py`, `signing_policy.py`,
+  `provisioning.py`, `metering.py`) merged with it. The exact mechanism
+  is stated from the code in Exhibit B — OBS-02.
 - Dispute/adjudication evidence exists on-platform (auction close
   tombstones ghosts; disputes halve reputation — PR #266), which is the
   kind of event stream an audit trail must record faithfully.
@@ -34,12 +39,19 @@ window, with exportable evidence for reviews and disputes.
 1. **Capture.** `audit_trail.py` records lifecycle events for a
    deployment: task posted/completed, bid committed/revealed, auction
    closed, stake slashed, dispute opened/ruled, KYA status changed. Each
-   entry carries: deployment id, agent id, event type, timestamp, and an
-   event payload hash.
-2. **Chain.** Each entry commits to the previous entry's hash (hash chain),
-   so deletion or reordering is detectable by re-verification. (The
-   Ed25519 signing layer lands with the sibling stack; v1 ships the chain
-   with verification tooling.)
+   entry carries: `seq`, `agent_id`, `action`, a millisecond timestamp
+   (`timestamp_ms`), `causal_parent`, the `detail` payload, `prev_hash`,
+   and, when the trail is stamped for a deployment, `deployment_id`.
+2. **Chain.** Each entry commits to the previous entry's hash:
+   `entry_hash = keccak256(prev_hash_raw || canonical(body))`, where the
+   body is the canonical JSON encoding (sorted keys, no whitespace,
+   UTF-8) of the entry fields above, including `prev_hash` as hex and
+   `deployment_id` when stamped. The genesis entry's previous hash is
+   32 zero bytes. Deletion or reordering is detectable by
+   re-verification. The Ed25519 signing layer is part of the same
+   module: when a signing key is configured, each entry carries an
+   Ed25519 signature over its `entry_hash`; entries appended without a
+   key are stored unsigned and carry hash-chain tamper evidence only.
 3. **Query.** `query(deployment_id, agent_id=None, event_type=None,
    since=None, until=None)` returns matching entries in chain order with
    pagination. Reads are scoped to the requesting customer's deployments.
@@ -55,7 +67,7 @@ window, with exportable evidence for reviews and disputes.
 |---|---|---|
 | `audit_trail.py` | `src/sincor2/obs_skus/` (new, B3) | capture, chain, query, verify, export |
 | proof ledger pattern | `src/sincor2/defi/proof_ledger.py` (exists) | append-only precedent |
-| signing layer | sibling stack (not yet) | Ed25519 entry signatures |
+| signing layer | `src/sincor2/obs_skus/audit_trail.py` (same module) | Ed25519 entry signatures over `entry_hash` |
 
 ### Numeric parameter table
 
@@ -83,7 +95,9 @@ deployment under audit.
 
 - Python; JSON-lines or SQLite-backed chain store under the durable data
   dir (`sincor2.data_paths.data_dir()`, per PR #295).
-- Hash chain: SHA-256 over canonical entry encoding (stdlib `hashlib`).
+- Hash chain: Keccak-256 (`eth_hash.keccak`) over the raw previous hash
+  concatenated with the canonical entry encoding. Entry signatures are
+  Ed25519 (libsodium via `pynacl`) over the entry hash.
 - Tests in `tests/pytest/` (B3's suite) + this registry's gate tests.
 
 ---
@@ -101,9 +115,11 @@ deployment under audit.
    mixed events).
 4. Per-deployment scoping: `query()` for another customer's deployment
    returns empty; a cross-customer fixture test asserts zero leakage.
-5. Every recorded entry carries deployment id, agent id, event type,
-   timestamp, payload hash, and prev-hash; a schema test rejects entries
-   missing any field.
+5. Every recorded entry carries agent id, action, timestamp, detail,
+   prev-hash, and entry hash; a stamped deployment's entries also carry
+   deployment id inside the hashed body (legacy unstamped entries carry
+   no deployment id, and their identity rests on the meter registry);
+   a schema test rejects entries missing any required field.
 6. Export: `export()` produces a bundle whose verification report
    independently re-verifies (replay the exported JSON through
    `verify_chain` logic → intact).
@@ -133,9 +149,11 @@ Gate checks (see `src/sincor2/obs_skus/gates.py`):
 
 ## 6. What we do not claim
 
-- The Ed25519/hash-chained audit stack is being built by sibling builders;
-  until it lands, entries are hash-chained but not signed — the spec and
-  the draft page say so plainly.
+- The Ed25519/hash-chained audit stack has landed in
+  `src/sincor2/obs_skus/audit_trail.py`: entries are hash-chained with
+  Keccak-256 and, when a signing key is configured, Ed25519-signed over
+  the entry hash. Entries appended without a configured key are
+  unsigned; no material may describe an unsigned chain as signed.
 - No real-time streaming export, no SIEM integration in v1.
 - No legal evidentiary guarantees; the trail is evidence, not a ruling.
 
@@ -169,8 +187,9 @@ The draft page may be linked from nav/pricing/sitemap and the SKU sold
 - [ ] Click every CTA on the draft page; each resolves to a working
       destination (`/signup?plan=obs-02-agent-audit-trail` pre-fills).
 - [ ] Read the draft page copy aloud; confirm zero banned claims and
-      positive framing throughout — especially: no claim that entries are
-      signed until the sibling signing stack lands.
+      positive framing throughout — especially: any claim that entries
+      are signed matches the signing-key configuration of the deployment
+      being walked through (entries appended without a key are unsigned).
 - [ ] Record the walkthrough in the proof ledger
       (`kind: walkthrough`, `details: {all_boxes_ticked: true,
       conducted_by: <name>, date: <iso>}`).

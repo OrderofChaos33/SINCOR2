@@ -7,6 +7,7 @@ after that module has finished constructing the application object.
 from __future__ import annotations
 
 from flask import Blueprint
+from werkzeug.wrappers import Response as _HttpResponse
 
 bp = Blueprint("mvp_auth", __name__)
 
@@ -122,10 +123,32 @@ def oauth_status():
 @bp.route('/auth/google')
 def auth_google():
     """Redirect to Google OAuth."""
-    if not _oauth_provider_ready('google'):
-        return redirect('/signup?error=oauth_unavailable')
-    redirect_uri = _oauth_redirect_uri('auth_google_callback')
-    return oauth.google.authorize_redirect(redirect_uri)
+    try:
+        if not _oauth_provider_ready('google'):
+            return redirect('/signup?error=oauth_unavailable')
+        redirect_uri = _oauth_redirect_uri('mvp_auth.auth_google_callback')
+        response = oauth.google.authorize_redirect(redirect_uri)
+        if not isinstance(response, _HttpResponse) or not (
+            300 <= response.status_code < 400
+        ):
+            # A provider returning None/bool/int instead of raising would
+            # escape this guard: Flask rejects an invalid view return with
+            # a 500 raised outside the try. A Response carrying a non-3xx
+            # status (e.g. a 500 with a provider-controlled body) is just
+            # as much a start failure — authorize_redirect's contract is a
+            # redirect to the provider. Treat both as a start failure.
+            # (flask.Response subclasses werkzeug's Response, so this one
+            # check covers both.) Log type/status only, never the body.
+            logger.error(
+                '[OAUTH] Google start error: provider returned invalid response %r status %r',
+                type(response),
+                getattr(response, 'status_code', None),
+            )
+            return redirect('/signup?error=oauth_failed')
+        return response
+    except Exception as e:
+        logger.error('[OAUTH] Google start error: %s', e, exc_info=True)
+        return redirect('/signup?error=oauth_failed')
 
 
 @bp.route('/auth/google/callback')
@@ -154,10 +177,27 @@ def auth_google_callback():
 @bp.route('/auth/github')
 def auth_github():
     """Redirect to GitHub OAuth."""
-    if not _oauth_provider_ready('github'):
-        return redirect('/signup?error=oauth_unavailable')
-    redirect_uri = _oauth_redirect_uri('auth_github_callback')
-    return oauth.github.authorize_redirect(redirect_uri)
+    try:
+        if not _oauth_provider_ready('github'):
+            return redirect('/signup?error=oauth_unavailable')
+        redirect_uri = _oauth_redirect_uri('mvp_auth.auth_github_callback')
+        response = oauth.github.authorize_redirect(redirect_uri)
+        if not isinstance(response, _HttpResponse) or not (
+            300 <= response.status_code < 400
+        ):
+            # See auth_google: an invalid return escapes the guard and
+            # Flask turns it into a 500 outside the try; a non-3xx Response
+            # is likewise a start failure, not a provider redirect.
+            logger.error(
+                '[OAUTH] GitHub start error: provider returned invalid response %r status %r',
+                type(response),
+                getattr(response, 'status_code', None),
+            )
+            return redirect('/signup?error=oauth_failed')
+        return response
+    except Exception as e:
+        logger.error('[OAUTH] GitHub start error: %s', e, exc_info=True)
+        return redirect('/signup?error=oauth_failed')
 
 
 @bp.route('/auth/github/callback')

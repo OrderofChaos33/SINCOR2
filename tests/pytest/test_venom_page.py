@@ -171,7 +171,11 @@ def test_venom_page_panel_copy_fixes(venom_html):
     assert "twelve months of nested defensive swarms" in venom_html
     assert "every ranked finding PoC-tested" in venom_html
     assert "every one PoC-tested" not in venom_html
-    assert "Every finding logged and ranked by demonstrated impact" in venom_html
+    # Claims-truth pass (2026-12-09): the unverifiable 76/226/100% record
+    # numbers are gone; the stats bar carries only figures the repo backs.
+    assert "Settlements executed on SINCOR's own A2A marketplace" in venom_html
+    assert "76 hunts" not in venom_html
+    assert "226 findings" not in venom_html
 
 
 def test_venom_page_terms_markers_render_quietly(venom_html):

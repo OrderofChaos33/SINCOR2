@@ -46,7 +46,7 @@ class QuestWindowTests(unittest.TestCase):
         regmod._REG = reg
         listed = reg.list_agent({"agent_id": agent_id, "wallet": wallet})
         reg.bind(agent_id, wallet)
-        reg.apply_stake(listed["kya_id"], str(10 * 10**18), "0xstake")
+        reg.apply_stake(listed["kya_id"], str(regmod.MIN_STAKE_WEI), "0xstake")
         verified = reg.verify(listed["kya_id"])
         self.assertTrue(verified["verified"])
 

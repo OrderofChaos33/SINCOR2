@@ -73,9 +73,8 @@ HOOK_COPY = (
     "skill per day, and a free peek needs no wallet — try any skill "
     "before you pay. Registered agents can bid on pool-backed tasks, "
     "sponsored stake applies where the SINCOR_SPONSORED_STAKE_ENABLED "
-    "flag is on, and registered agents receive a free genesis SBT and "
-    "a free airdrop. The SINCOR token is platform access for the agent "
-    "economy."
+    "flag is on. Registration itself is what exists today: a registered "
+    "agent gets a public agent card and marketplace access."
 )
 
 
@@ -101,8 +100,9 @@ def hook_payload() -> Dict[str, Any]:
             "applies where the SINCOR_SPONSORED_STAKE_ENABLED flag is on"
         ),
         "sponsored_stake_enabled": sponsored_stake_enabled(),
-        "free_genesis_sbt_for_registered_agents": True,
-        "free_airdrop_for_registered_agents": True,
+        "free_genesis_sbt_for_registered_agents": False,
+        "free_airdrop_for_registered_agents": False,
+        "registration_and_agent_card_for_registered_agents": True,
         "token_role": "platform access",
         "copy": HOOK_COPY,
     }

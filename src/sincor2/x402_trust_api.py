@@ -82,6 +82,7 @@ import json
 import logging
 import os
 import threading
+import time
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -279,7 +280,7 @@ _RESOURCES: Tuple[Dict[str, Any], ...] = (
             "address: flagged with the matching SDN entry metadata, "
             "or clean — with the snapshot provenance on every answer."),
         "backed_by": (
-            "SINCOR's vendored OFAC SDN snapshot (19,471 entries, "
+            "SINCOR's vendored OFAC SDN snapshot (19,600 entries, "
             "publication-dated, refreshed daily; the same snapshot "
             "the production compliance screen enforces, fail-closed "
             "past 48h — a stale snapshot answers 503 and is never "
@@ -678,6 +679,61 @@ def _load_payment_ref_fn() -> Callable[..., str]:
     return _stable_payment_ref
 
 
+def _load_normalize_authorization_fn() -> Callable[..., Dict[str, Any]]:
+    """The vendored sincor-x402 EIP-3009 authorization normalizer.
+
+    Reused (not reinvented) for the W-246 local validation: it parses
+    exactly the six EIP-3009 fields into canonical typed values
+    (addresses lowercased, amounts as ints, nonce as 32-byte hex) and
+    fails closed on anything missing or malformed.
+    """
+    vendored = (Path(__file__).resolve().parents[2]
+                / "packages" / "sincor-x402" / "src")
+    import sys
+    if vendored.is_dir() and str(vendored) not in sys.path:
+        sys.path.insert(0, str(vendored))
+    from sincor_x402.facilitator import _normalize_authorization
+    return _normalize_authorization
+
+
+def _local_authorization_error(
+        payload: Dict[str, Any], requirement: Dict[str, Any],
+        normalize_authorization: Callable[..., Dict[str, Any]],
+        *, now: Optional[int] = None) -> Optional[str]:
+    """W-246: validate the payment authorization LOCALLY against the
+    server's own requirement, before the facilitator is consulted.
+
+    The facilitator is a third party (its URL is env-overridable); a
+    compromised, misconfigured or redirected facilitator must not be
+    the only validation layer. Returns a refusal reason, or None when
+    the authorization covers the requirement: value >= the resource
+    price, ``to`` == the configured payTo, network matches, ``now``
+    inside [validAfter, validBefore], and a present, well-formed
+    nonce (the normalizer requires all six EIP-3009 fields, the nonce
+    as exactly 32 bytes).
+    """
+    network = payload.get("network")
+    if network is not None and str(network) != str(requirement["network"]):
+        return "network_mismatch"
+    inner = payload.get("payload")
+    if not isinstance(inner, dict):
+        return "malformed_authorization"
+    try:
+        normalized = normalize_authorization(inner.get("authorization"))
+    except Exception as exc:
+        return f"malformed_authorization: {exc}"
+    if normalized["value"] < int(requirement["maxAmountRequired"]):
+        return "insufficient_value"
+    if normalized["to"] != str(requirement["payTo"]).lower():
+        return "payto_mismatch"
+    current = int(time.time()) if now is None else now
+    if current < normalized["validAfter"]:
+        return "authorization_not_yet_valid"
+    if current > normalized["validBefore"]:
+        return "authorization_expired"
+    return None
+
+
 def _decode_payment_header(raw: str) -> Dict[str, Any]:
     """X-PAYMENT header: raw JSON or base64(JSON) (x402 uses both)."""
     raw = (raw or "").strip()
@@ -864,6 +920,7 @@ def attach_x402_trust_api(app: Any, *,
     facilitator = facilitator or facilitator_from_env()
     consumed = _ConsumedPayments()
     payment_ref_fn = _load_payment_ref_fn()
+    normalize_authorization = _load_normalize_authorization_fn()
 
     requirements = {
         res["id"]: _requirement(
@@ -910,6 +967,19 @@ def attach_x402_trust_api(app: Any, *,
                 return jsonify({
                     "ok": False,
                     "error": "accepts_mismatch",
+                    "accepts": [requirement],
+                }), 402
+            # W-246: local validation BEFORE the facilitator — a
+            # locally-invalid authorization is refused here and the
+            # facilitator is never consulted (see
+            # _local_authorization_error).
+            local_error = _local_authorization_error(
+                payload, requirement, normalize_authorization)
+            if local_error is not None:
+                return jsonify({
+                    "ok": False,
+                    "error": "payment_validation_failed",
+                    "detail": local_error,
                     "accepts": [requirement],
                 }), 402
             inner = payload.get("payload") or {}

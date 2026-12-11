@@ -1,0 +1,92 @@
+"""Blog posts: articles, updates, and press releases, as data.
+
+The /blog index and /blog/<slug> pages render from POSTS below.
+To publish a new post, append one dict here (newest first). No
+template changes are needed: the body is a list of blocks.
+
+Block shapes:
+    ("h2", text)          section heading
+    ("p", text)           paragraph
+    ("ol", [text, ...])   numbered list
+    ("link", url)         paragraph holding one bare link
+    ("sources", text)     small-print sources paragraph
+
+View-only by design: no comments, no forms, no posting UI.
+"""
+from __future__ import annotations
+
+POSTS: list[dict] = [
+    {
+        "slug": "memory-protection",
+        "date": "2026-12-10",
+        "date_display": "December 10, 2026",
+        "kind": "Article",
+        "headline": (
+            "The industry standard, and the absolute maximum anyone has "
+            "ever built.. for keeping memory from being rewritten"
+        ),
+        "summary": (
+            "Tamper-proof does not exist. What the industry runs, what "
+            "Estonia and the IANA key ceremony do at the extreme, and a "
+            "one-person setup that captures roughly 90 percent of the "
+            "guarantee for about $150."
+        ),
+        "author": "Court Paul Jansma, SINCOR Business Solutions",
+        "body": [
+            ("p", """Here is the honest headline first: there is no tamper-proof system. Not for a bank, not for a government, not for you. The highest assurance anyone has ever achieved is tamper-evidence held outside the reach of whoever keeps the records. Add tamper-resistance that makes rewriting hard, and separation.. so no one person and no one system can both rewrite a record and cover it up."""),
+            ("p", """I run my operation on records. Decisions, authorizations, settlements, logs. If a record can be quietly rewritten after the fact, the record is worthless and everything built on it is worthless. So I had the question researched properly: what do banks, governments, and regulated firms actually run today to keep records from being rewritten.. and what is the most extreme protection anyone has ever built, no matter the cost?"""),
+            ("p", """The answer surprised me. The cryptography is cheap and identical at both ends. What separates the two is how many independent hands, places, and physical barriers stand between a record and anyone who would rewrite it."""),
+            ("h2", """The five layers"""),
+            ("p", """Both benchmarks are built from the same five layers. Remove any one of them and the guarantee collapses."""),
+            ("ol", [
+                """Append-only structure. Every record chained to the one before it with hashes, so editing, deleting, inserting, or reordering breaks a verifiable link.""",
+                """External anchoring. The chain's root hash published somewhere the record keeper does not control. A hash chain alone is worthless against whoever holds the whole log, because they can recompute it. The anchor is what stops that.""",
+                """WORM storage. Write once, read many. A copy that cannot be overwritten or deleted during its retention period, even by the account root.""",
+                """Hardware-held keys. The signing key never leaves a TPM, a secure enclave, or an HSM. At the maximum, it takes a quorum of people to use it.""",
+                """Offline copy. Air-gapped, different place, different media. Unreachable by any network attacker, ransomware crew, or cloud account takeover.""",
+            ]),
+            ("h2", """Two different jobs"""),
+            ("p", """Stopping a rewrite and proving one happened are different jobs, done by different mechanisms, and a serious design needs both. Prevention is the append-only log, the WORM retention, the hardware key, the offline master copy. Detection is the hash chain, the signatures, the external anchor, and automatic checking that only alerts you when something tries to change an old entry."""),
+            ("p", """And no, nobody approves writes by hand. Thousands of records a second is exactly why manual approval cannot be the mechanism. In these designs it is not. The system writes automatically. What a human key signs is the batch root. One hash summarizing everything written in a period. Human involvement is reserved for one event: an attempt to alter history."""),
+            ("h2", """The industry standard"""),
+            ("p", """What a serious professional or regulated firm runs now is assembled from named, purchasable products. One person can run it for roughly the cost of a hardware key plus a few dollars a month."""),
+            ("p", """Hash chains in production: AWS CloudTrail signs digest files hourly. Azure SQL Ledger hashes rows into blocks and fails verification out loud if a block has been tampered with. Merkle trees and transparency logs are standardized in RFC 9162 and run in Sigstore Rekor and the Go checksum database."""),
+            ("p", """WORM storage is the workhorse. Amazon S3 Object Lock in Compliance mode means no user, including the account root, can overwrite, delete, or shorten retention until it expires. It has been assessed for SEC Rule 17a-4(f), FINRA 4511, and CFTC 1.31. Azure Immutable Blobs is the equivalent on the other cloud."""),
+            ("p", """Anchoring comes three ways: an RFC 3161 timestamp authority, OpenTimestamps committing your root hash into the Bitcoin blockchain for free, or Guardtime's KSI, which is hash-only and has no key to steal. Signing is Ed25519, verifiable offline by anyone with your public key using a tool like minisign."""),
+            ("p", """Total cost at small scale: about $0 to $25 a month, plus $50 to $150 one time for hardware. Glacier Deep Archive runs about $1.01 per terabyte per month at published AWS rates."""),
+            ("p", """One warning from the research: Amazon QLDB, the purpose-built ledger database, reached end of support on July 31, 2025. Vendors die. Proofs you can verify offline, plain hashes and signatures and timestamp files, outlive any vendor."""),
+            ("h2", """The absolute maximum"""),
+            ("p", """Estonia runs a nation's integrity on this. Guardtime's KSI has been in production for the Estonian government since 2008, and since 2016 it secures over one million patient health records. Every record change is hashed into one global hash tree, and the design goal is stated plainly: even system administrators cannot alter a record and hide it. Citizens can see who accessed their health data. Because the cryptography is hash-only, there is no private key to steal, expire, or coerce."""),
+            ("p", """Georgia anchored its land registry to Bitcoin in 2016 and 2017 with Bitfury, over 100,000 land titles reported on the system by April 2017. A registry official, or a corrupt successor regime, cannot backdate or quietly substitute a title without the Bitcoin anchor contradicting them. The anchor sits entirely outside Georgia's control."""),
+            ("p", """The IANA root key ceremony is the human maximum. The private half of the DNS root key exists only inside hardware security modules costing roughly €30,000 to €100,000 each. Activating one takes 3 of 7 crypto officers, each with activation material from a personal safe deposit box. Recovery takes 5 of 7. Ceremonies are scripted, filmed, audited, and published. No single person, not an executive, not a sysadmin, not one government, can use or replace that key alone."""),
+            ("p", """At the physical end sits the Arctic World Archive in Svalbard: GitHub's 21 terabytes of public code written to film reels that cannot be edited once written, stored 150 to 300 meters inside a mountain, under permafrost. Rewriting that means physically entering an Arctic mine and swapping film without anyone noticing."""),
+            ("p", """And then there is the case that caps every claim. The NSA wrote much of modern information assurance practice and had effectively unlimited budget. In 2013 one contractor sysadmin walked out with a very large volume of classified material over months, undetected while it happened, partly using other employees' credentials. The exact document count is disputed. The lesson is not about theft. It is this: any design where one person holds admin rights, keys, and log access sits below the ceiling, no matter how strong the cryptography is. Anchored logs the insider cannot rewrite, shipped off the system before the insider acts, are the layer that survives that failure."""),
+            ("h2", """What does not work"""),
+            ("p", """Four claims sound like protection and are not."""),
+            ("p", """"It is encrypted." Encryption gives confidentiality. Whoever holds the key can rewrite the file, re-encrypt it, and nothing anywhere records that it happened. No history, no proof."""),
+            ("p", """"I have a backup." One backup in the same account, same building, or same ransomware blast radius is one event away from zero backups. Sync tools faithfully copy deletions and tampering into the backup. A backup without hashes proves nothing about which version is genuine."""),
+            ("p", """"It is in a hash chain, on a blockchain." Without an external anchor, the chain holder edits a record and recomputes the chain. It verifies perfectly. Detection requires a root held where the editor cannot reach it."""),
+            ("p", """"I told the AI, the admin, the employee never to change it." This is the one that matters most for records held by a system instead of a person. An instruction is policy, not a mechanism. It binds only an actor who received it, obeys it, and is the same actor who shows up later. It creates no evidence. The first compromise, personnel change, context loss, or model swap kills it. And after the fact, there is no way to verify it was ever followed. Nuclear surety learned this in 1961 and moved its guarantees out of checklists and into physical hardware. That is the general lesson."""),
+            ("p", """The opposite extreme fails too. Collecting nothing removes the rewrite risk for data that does not exist. It also removes the record itself. Nothing to verify. Nothing to recover. Nothing to prove later, including proof in your favor. Everything serious lives in the middle. Keep the record. Make any change to it visible."""),
+            ("h2", """What one person can actually run"""),
+            ("p", """The research assembled the industry standard at personal scale. Its estimate: roughly 90 percent of the cryptographic guarantee of the maximum systems. The same hashes, signatures, and anchoring, for under about $150 up front. What it cannot buy is the physical and organizational guarantee: guarded facilities, vetted quorums, continuous auditing."""),
+            ("p", """The setup is three copies. A working copy, the only one you edit, on an encrypted disk. A personal copy you hold: a nightly or weekly export, an append-only log plus a signed hash manifest, on a disconnected drive at home and in S3 Object Lock Compliance mode in a separate cloud account. A cold copy: a quarterly snapshot on write-once media or a second drive, in a different building."""),
+            ("p", """The ritual takes about 15 minutes a week. Append, never rewrite. Corrections are new entries that reference the old one. Rebuild and sign the manifest. Anchor it with OpenTimestamps, so backdating a rewrite now requires rewriting Bitcoin's history. Copy, then verify before you disconnect. Spot check one old record a month, end to end. Publish your public key in two independent places and give a trusted person a one-page sheet on how to verify. They are your independent witness, the personal-scale version of IANA's external witnesses. Unverified tamper-evidence is decoration."""),
+            ("p", """Realistic total: roughly $150 to $350 up front, under $5 a month running. The scarce input is the weekly discipline, not the money."""),
+            ("h2", """Honest limits"""),
+            ("p", """No system here proves truth at entry. Every one of them proves this is the record as it stood at a given time. A false record, faithfully signed and anchored and vaulted, is false forever, and arguably worse, because it now carries cryptographic credibility."""),
+            ("p", """Detection is not prevention, and detection only works if somebody actually verifies. The quorum is always the ceiling: systems fall to collusion or coercion at or above their threshold, whether that threshold is 1 of 1, 3 of 7, or 2 of 2. Keys are the single point. Lose the signing key and anyone can forge new records. Lose the only decryption key and the archive is intact and unreadable."""),
+            ("p", """There is no tamper-proof. There is only this: a record, a chain, an anchor held by hands that are not yours, and a verifier who actually checks. Build that, and a rewrite stops being invisible. In my line of work, invisible is the whole problem."""),
+            ("p", """The full study has the interactive hash-chain lab and the complete source list."""),
+            ("link", "https://muse.ai/s/memory-protection-industry-d6919669-lxh72xqhxcqxir5/4mXP-r5GjGQsAEQet0eNXOLpyablS4faQLQGhq0YcEY"),
+            ("sources", """Sources (selected). AWS S3 Object Lock and S3 pricing, aws.amazon.com. Microsoft Learn, Azure immutable storage and SQL Ledger verification. RFC 9162, Certificate Transparency v2. OpenTimestamps and RFC 3161 timestamping. Guardtime KSI and the Estonian eHealth deployment, 1M records (2016). Nasdaq and New America, Georgia land titling with Bitfury (2017). IANA, Root KSK Ceremony 63 script, Culpeper VA, Nov 12, 2026. DoD Manual 5210.42, Personnel Reliability Program. Nextgov, NSA insider-threat watchdog report (2017). Wikipedia and Computer Weekly, Arctic World Archive and GitHub Arctic Code Vault. Research dated December 10, 2026. Prices are published list prices or reported ranges, not live-verified quotes. No published total price exists for Estonia's KSI, IANA's facilities, or nuclear command and control, and any single figure for those would be unverified."""),
+        ],
+    },
+]
+
+
+def get_post(slug: str) -> dict | None:
+    for post in POSTS:
+        if post["slug"] == slug:
+            return post
+    return None

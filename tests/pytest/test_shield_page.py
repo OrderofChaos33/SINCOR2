@@ -65,7 +65,14 @@ def test_shield_page_honesty_pins(shield_html):
     assert "shadow mode" in shield_html
     assert "FIPS 203" in shield_html
     assert "13 passing tests" in shield_html
-    assert "302 verified settlements" in shield_html
+    # Founder order 2026-12-10: the settlement count is computed live
+    # from the bounty pool ledger, never hardcoded — this pin used to
+    # assert the stale literal "302 verified settlements". The exact
+    # value against a known pool state is pinned in
+    # test_live_pool_numbers.py.
+    assert re.search(
+        r'data-pool-stat="settlements_executed">[\d,]*</span>'
+        r" verified settlements", shield_html)
 
 
 def test_shield_page_has_no_em_or_en_dash(shield_html):

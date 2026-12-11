@@ -325,7 +325,7 @@ def _bind_and_stake(kya, rec, victim_acct):
     """Bring the victim record to bound + staked + live (verify() preconditions)."""
     msg = "kya-bind victim-agent-01"
     kya.bind(rec["agent_id"], victim_acct.address, _sign(victim_acct, msg), msg)
-    kya.apply_stake(rec["kya_id"], str(10 * 10**18), "0x" + "cd" * 32)
+    kya.apply_stake(rec["kya_id"], str(kya.MIN_STAKE_WEI), "0x" + "cd" * 32)
     kya.heartbeat(rec["agent_id"])  # registry-level: heartbeat precondition
 
 

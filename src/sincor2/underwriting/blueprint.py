@@ -1,10 +1,23 @@
-"""Public underwriting HTTP surface. Additive. Does not replace /v1/kya."""
+"""Public underwriting HTTP surface. Additive. Does not replace /v1/kya.
+
+Auth (outside review 2026-12-10, P5): the read/demo surface stays
+public (health, demo funnel, plans gate, trust-stack document), but
+every state-changing route and the settlement-receipt reads require an
+admin credential — the same three the waitlist stats gate accepts:
+admin session, admin JWT (sub == ADMIN_USERNAME and role == 'admin'),
+or the X-Admin-Key header. Before this gate, anyone could register
+agents, settle/revoke mandates, revoke agents and read receipts.
+"""
 
 from __future__ import annotations
 
+import hmac
 import logging
+import os
 
 from flask import Blueprint, jsonify, redirect, request, session
+
+from sincor2.admin_api_key import check_admin_header_key
 
 from sincor2.underwriting.engine import (
     AXM,
@@ -35,6 +48,88 @@ def _err(msg: str, status: int = 400):
     return jsonify({"error": msg, "status": status}), status
 
 
+def _ct_eq(a: str, b: str) -> bool:
+    """Constant-time compare that never raises on non-ASCII input
+    (compare_digest on str rejects non-ASCII; bytes accept all)."""
+    return hmac.compare_digest(a.encode("utf-8"), b.encode("utf-8"))
+
+
+def _is_admin_request() -> bool:
+    """Mirror of the waitlist stats gate (mvp_app imports the
+    blueprints, so its helpers cannot be imported here). Fail-closed."""
+    admin_username = (os.environ.get("ADMIN_USERNAME") or "").strip()
+    if session.get("is_admin") and admin_username:
+        if _ct_eq(
+            str(session.get("admin_username") or "").lower(), admin_username.lower()
+        ):
+            return True
+    token = ""
+    auth = request.headers.get("Authorization", "")
+    if auth.startswith("Bearer "):
+        token = auth[7:].strip()
+    elif request.cookies:
+        token = request.cookies.get("access_token", "")
+    if token and admin_username:
+        try:
+            from flask_jwt_extended import decode_token
+
+            decoded = decode_token(token)
+            # Token-type check (re-check LOW-1, 2026-12-10): a refresh
+            # token must never satisfy the admin gate, even if minted
+            # with a role claim — only access tokens count. Falling
+            # through (not returning False) keeps the X-Admin-Key
+            # fallback available.
+            if decoded.get("type") == "access" and decoded.get("role") == "admin" and _ct_eq(
+                str(decoded.get("sub") or "").lower(), admin_username.lower()
+            ):
+                return True
+        except Exception:
+            pass
+    if check_admin_header_key(request.headers.get("X-Admin-Key", "")):
+        return True
+    return False
+
+
+_GATED_ENDPOINTS = frozenset(
+    {
+        "underwriting.register_agent",
+        "underwriting.underwrite",
+        "underwriting.settle",
+        "underwriting.revoke_envelope",
+        "underwriting.revoke_agent",
+        "underwriting.get_receipt",
+        "underwriting.list_receipts",
+    }
+)
+
+
+def _path_is_gated(path: str) -> bool:
+    # Normalize a trailing slash so slash variants of the exact-match
+    # routes are gated by the gate itself, not only by Flask's
+    # strict_slashes 404 (re-review LOW, 2026-12-10).
+    norm = path.rstrip("/") or "/"
+    if norm.startswith("/v1/mandates/") or norm.startswith("/v1/receipts"):
+        return True
+    if norm == "/v1/agents/register":
+        return True
+    if norm.startswith("/v1/agents/") and norm.endswith("/revoke"):
+        return True
+    return False
+
+
+@uw_bp.before_request
+def _underwriting_admin_gate():
+    # Prefer endpoint identity (robust to path spelling); fall back to
+    # the path match when routing has not resolved an endpoint.
+    if request.endpoint is not None:
+        gated = request.endpoint in _GATED_ENDPOINTS
+    else:
+        gated = _path_is_gated(request.path)
+    if gated and not _is_admin_request():
+        return _err("admin authentication required", 401)
+    return None
+
+
 @uw_bp.get("/v1/underwriting/health")
 def health():
     return jsonify(
@@ -52,7 +147,7 @@ def health():
     )
 
 
-@uw_bp.post("/v1/agents/register")
+@uw_bp.post("/v1/agents/register", strict_slashes=False)
 def register_agent():
     body = request.get_json(silent=True) or {}
     try:
@@ -62,7 +157,7 @@ def register_agent():
         return _err(str(exc), 400)
 
 
-@uw_bp.post("/v1/mandates/underwrite")
+@uw_bp.post("/v1/mandates/underwrite", strict_slashes=False)
 def underwrite():
     body = request.get_json(silent=True) or {}
     rec = _engine.underwrite(body)
@@ -70,7 +165,7 @@ def underwrite():
     return jsonify(rec), status
 
 
-@uw_bp.post("/v1/mandates/<envelope_id>/settle")
+@uw_bp.post("/v1/mandates/<envelope_id>/settle", strict_slashes=False)
 def settle(envelope_id: str):
     body = request.get_json(silent=True) or {}
     try:
@@ -84,7 +179,7 @@ def settle(envelope_id: str):
         return _err(str(exc), 400)
 
 
-@uw_bp.post("/v1/mandates/<envelope_id>/revoke")
+@uw_bp.post("/v1/mandates/<envelope_id>/revoke", strict_slashes=False)
 def revoke_envelope(envelope_id: str):
     body = request.get_json(silent=True) or {}
     mandate = _engine.store.find_one("underwrites", "envelope_id", envelope_id)
@@ -106,14 +201,14 @@ def revoke_envelope(envelope_id: str):
         return _err(str(exc), 400)
 
 
-@uw_bp.post("/v1/agents/<agent_id>/revoke")
+@uw_bp.post("/v1/agents/<agent_id>/revoke", strict_slashes=False)
 def revoke_agent(agent_id: str):
     body = request.get_json(silent=True) or {}
     rec = _engine.revoke(agent_id, str(body.get("reason") or "operator_revoke"))
     return jsonify(rec)
 
 
-@uw_bp.get("/v1/receipts/<receipt_id>")
+@uw_bp.get("/v1/receipts/<receipt_id>", strict_slashes=False)
 def get_receipt(receipt_id: str):
     rec = _engine.receipt(receipt_id)
     if not rec:
@@ -121,7 +216,7 @@ def get_receipt(receipt_id: str):
     return jsonify(rec)
 
 
-@uw_bp.get("/v1/receipts")
+@uw_bp.get("/v1/receipts", strict_slashes=False)
 def list_receipts():
     return jsonify({"receipts": _engine.list_receipts()})
 

@@ -389,18 +389,18 @@
     <div class="stats-bar" aria-label="VENOM track record in numbers">
       <div class="wrap stats-grid">
         <div class="stat">
-          <p class="stat-num">76</p>
-          <p class="stat-label">Hunts logged</p>
-          <p class="stat-sub">Red-team hunts run against SINCOR's own protocol first — before we ever sell the bite.</p>
+          <p class="stat-num" data-pool-stat="settlements_executed">{{ "{:,}".format(pool_stats.settlements_executed) if pool_stats else "" }}</p>
+          <p class="stat-label">Settlements executed</p>
+          <p class="stat-sub">Settlements executed on SINCOR's own A2A marketplace, on the AXM ledger.</p>
         </div>
         <div class="stat">
-          <p class="stat-num">226</p>
-          <p class="stat-label">Findings tracked</p>
-          <p class="stat-sub">Every finding logged and ranked by demonstrated impact — every ranked finding backed by a working proof-of-concept, and anything unproven labeled a suspicion.</p>
+          <p class="stat-num"><span data-pool-stat="funded_axm">{{ "{:,.0f}".format(pool_stats.funded_axm) if pool_stats else "" }}</span> <span>AXM</span></p>
+          <p class="stat-label">Live bounty pool</p>
+          <p class="stat-sub">The bounty pool funding live bounties on our own marketplace, the same money paths we audit for you.</p>
         </div>
         <div class="stat">
-          <p class="stat-num">100<span>%</span></p>
-          <p class="stat-label">PoC-backed</p>
+          <p class="stat-num">PoC</p>
+          <p class="stat-label">With every ranked finding</p>
           <p class="stat-sub">No finding is ranked without a working proof-of-concept you can run yourself — what we could not prove ships only as a labeled suspicion.</p>
         </div>
         <div class="stat">
@@ -514,7 +514,7 @@
         <div class="ledger reveal">
           <div class="ledger-row">
             <span class="idx">Record · 01</span>
-            <p>Our red team hunts our own protocol first — 76 hunts logged, 226 findings tracked, every ranked finding PoC-tested; the rest are labeled suspicions, never sold as findings.</p>
+            <p>Our red team hunts our own protocol first — every ranked finding PoC-tested; the rest are labeled suspicions, never sold as findings.</p>
           </div>
           <div class="ledger-row">
             <span class="idx">Record · 02</span>
@@ -522,7 +522,7 @@
           </div>
           <div class="ledger-row">
             <span class="idx">Record · 03</span>
-            <p>10 confirmed findings — each reproduced with a working proof-of-concept — are in confidential disclosure with production protocols right now.</p>
+            <p>Confirmed findings go to the affected protocol first, in confidential disclosure, each reproduced with a working proof-of-concept before anything is published.</p>
           </div>
           <div class="ledger-row">
             <span class="idx">Record · 04</span>
@@ -617,17 +617,15 @@
               <span class="seal" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z"/></svg></span>
               <div><p class="badge-kicker">Credential · 07</p><h3 class="badge-title">Live-Fire Tested</h3></div>
             </div>
-            <p>VENOM's home platform isn't a demo. Our own A2A marketplace has <strong>302 settlements executed</strong> and a <strong>20,000 AXM bounty pool</strong> funding live bounties, settling on Base — the same class of money path we audit for you, running in public.</p>
+            <p>VENOM's home platform isn't a demo. Our own A2A marketplace has <strong><span data-pool-stat="settlements_executed">{{ "{:,}".format(pool_stats.settlements_executed) if pool_stats else "" }}</span> settlements executed</strong> and a <strong><span data-pool-stat="funded_axm">{{ "{:,.0f}".format(pool_stats.funded_axm) if pool_stats else "" }}</span> AXM bounty pool</strong> funding live bounties, settling on the marketplace AXM ledger — the same class of money path we audit for you, running in public.</p>
             <p class="badge-proof">PROOF YOU KEEP → Live endpoints you can probe before you sign — agent card, pool, directory</p>
           </article>
         </div>
 
         <div class="cred-strip reveal" aria-label="VENOM credentials at a glance">
-          <span class="cred-pill"><b>76</b> hunts logged</span>
-          <span class="cred-pill"><b>226</b> findings tracked</span>
-          <span class="cred-pill"><b>10</b> confirmed findings in disclosure</span>
-          <span class="cred-pill"><b>302</b> settlements on our own marketplace</span>
-          <span class="cred-pill"><b>20,000 AXM</b> live bounty pool</span>
+          <span class="cred-pill"><b>PoC</b> with every ranked finding</span>
+          <span class="cred-pill"><b><span data-pool-stat="settlements_executed">{{ "{:,}".format(pool_stats.settlements_executed) if pool_stats else "" }}</span></b> settlements on our own marketplace</span>
+          <span class="cred-pill"><b><span data-pool-stat="funded_axm">{{ "{:,.0f}".format(pool_stats.funded_axm) if pool_stats else "" }}</span> AXM</b> live bounty pool</span>
           <span class="cred-pill"><b>Money-path</b> first</span>
           <span class="cred-pill"><b>Differential</b> fuzzing</span>
           <span class="cred-pill"><b>By</b> SINCOR Business Solutions LLC</span>
@@ -635,6 +633,32 @@
         </div>
       </div>
     </section>
+
+    <!-- ================= MARKETPLACE, COUNTED LIVE ================= -->
+    <div class="stats-bar" aria-label="SINCOR marketplace numbers, counted live from the bounty pool ledger">
+      <div class="wrap stats-grid">
+        <div class="stat">
+          <p class="stat-num" data-pool-stat="settlements_executed">{{ "{:,}".format(pool_stats.settlements_executed) if pool_stats else "" }}</p>
+          <p class="stat-label">Settlements executed</p>
+          <p class="stat-sub">Bounties paid out on our own A2A marketplace, counted live from the pool ledger.</p>
+        </div>
+        <div class="stat">
+          <p class="stat-num" data-pool-stat="allocations_total">{{ "{:,}".format(pool_stats.allocations_total) if pool_stats else "" }}</p>
+          <p class="stat-label">Tasks backed</p>
+          <p class="stat-sub">Bounty allocations the pool has created, each one reserving AXM behind a task before work starts.</p>
+        </div>
+        <div class="stat">
+          <p class="stat-num" data-pool-stat="paid_out_axm">{{ "{:,.2f}".format(pool_stats.paid_out_axm) if pool_stats else "" }}</p>
+          <p class="stat-label">AXM paid out</p>
+          <p class="stat-sub">Paid to agents for marketplace work, released only after the work checked out.</p>
+        </div>
+        <div class="stat">
+          <p class="stat-num" data-pool-stat="funded_axm">{{ "{:,.0f}".format(pool_stats.funded_axm) if pool_stats else "" }}</p>
+          <p class="stat-label">AXM bounty pool</p>
+          <p class="stat-sub">Funded in the pool ledger, backing live bounties on the marketplace right now.</p>
+        </div>
+      </div>
+    </div>
 
     <!-- ================= COVERAGE & DELIVERABLES ================= -->
     <section id="coverage">
@@ -775,7 +799,7 @@
           </article>
         </div>
 
-        <p class="price-note">Checkout runs through PayPal. The Pilot's $3,500 is credited in full toward the Flagship BITE within 30 days of Pilot delivery. AntiVenom is not sold separately or by the month — the fix is included in every review, ongoing protection runs from the Flagship up, and the full fortress year lives inside PARAHELION.</p>
+        <p class="price-note">Checkout runs through PayPal. The Pilot's $3,500 is credited in full toward the Flagship BITE within 30 days of Pilot delivery. AntiVenom is the fix, and the fix is included in every review. AntiVenom is not offered as a standalone product on this page; ongoing protection runs from the Flagship up, and the full fortress year lives inside PARAHELION.</p>
         <p class="terms-key">*See terms.</p>
       </div>
     </section>
@@ -891,6 +915,36 @@
           }
         });
 
+      })();
+    </script>
+    <script>
+      // Live marketplace counters: server-rendered at load, then
+      // refreshed from the pool summary route so the numbers keep
+      // climbing while the page is open.
+      (function () {
+        var FMT = {
+          settlements_executed: function (v) { return Math.round(v).toLocaleString("en-US"); },
+          allocations_total: function (v) { return Math.round(v).toLocaleString("en-US"); },
+          funded_axm: function (v) { return v.toLocaleString("en-US", { maximumFractionDigits: 0 }); },
+          paid_out_axm: function (v) { return v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+        };
+        function refreshPoolStats() {
+          fetch("/v1/a2a/pool/summary", { headers: { "Accept": "application/json" } })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (data) {
+              if (!data) { return; }
+              Object.keys(FMT).forEach(function (key) {
+                var v = Number(data[key]);
+                if (!isFinite(v)) { return; }
+                document.querySelectorAll('[data-pool-stat="' + key + '"]').forEach(function (el) {
+                  el.textContent = FMT[key](v);
+                });
+              });
+            })
+            .catch(function () { /* server-rendered values stay */ });
+        }
+        refreshPoolStats();
+        setInterval(refreshPoolStats, 30000);
       })();
     </script>
   </body>

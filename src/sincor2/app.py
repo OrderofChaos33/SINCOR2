@@ -1073,39 +1073,27 @@ def payment_cancel():
 @app.route('/api/payment/webhook', methods=['POST'])
 @limiter.limit(PAYMENT_LIMITS) if limiter else lambda f: f
 def payment_webhook():
-    """PayPal webhook for order fulfillment"""
-    if not FULFILLMENT_AVAILABLE:
-        return jsonify({'error': 'Fulfillment system not available'}), 503
+    """Legacy PayPal webhook — fulfillment dispatch REMOVED (fail closed).
 
-    try:
-        webhook_data = request.get_json()
-
-        # Extract order details
-        order_data = {
-            'order_id': webhook_data.get('id', f"ORD-{int(datetime.now().timestamp())}"),
-            'customer_email': webhook_data.get('payer', {}).get('email_address', 'unknown@example.com'),
-            'product_name': webhook_data.get('purchase_units', [{}])[0].get('description', 'Unknown Product'),
-            'amount': float(webhook_data.get('purchase_units', [{}])[0].get('amount', {}).get('value', 0)),
-            'payment_id': webhook_data.get('id', '')
-        }
-
-        # Process order fulfillment asynchronously
-        import asyncio
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-        order = loop.run_until_complete(fulfillment_system.process_order(order_data))
-        loop.close()
-
-        return jsonify({
-            'success': True,
-            'order_id': order.order_id,
-            'delivery_status': order.delivery_status.value,
-            'delivery_url': order.delivery_url
-        })
-
-    except Exception as e:
-        print(f"Webhook error: {e}")
-        return jsonify({'error': str(e)}), 500
+    Loop scope payment-webhook-auth (seat-1 review, 2026-12-10, of
+    main @ bad60f61b): this handler fulfilled orders built entirely
+    from unauthenticated, unsigned JSON — a forged post could mint a
+    DELIVERED order for any product at any price and receive its
+    delivery_url. That is exactly the dispatch the production billing
+    blueprint deleted in Base44 fix #2 (see paypal_webhook in
+    mvp_blueprints/billing.py): an unverified JSON webhook must never
+    reach fulfillment. The legacy app has no PayPal verification path
+    (no webhook-signature verification, no IPN _notify-validate), so
+    there is no safe way to keep any dispatch here: every post is
+    rejected and nothing is fulfilled. Verified payment intake lives
+    in the production app (Stripe signature-verified webhook and
+    PayPal IPN verified with PayPal before handling).
+    """
+    print("[WEBHOOK] Rejected unverified legacy /api/payment/webhook post")
+    return jsonify({
+        'error': 'Unverified webhook events are not accepted. '
+                 'Use the verified payment intake on the production app.'
+    }), 400
 
 
 @app.route('/my-orders')
@@ -1115,15 +1103,174 @@ def my_orders():
     return render_template('my_orders.html')
 
 
+# ---------------------------------------------------------------------------
+# Customer-order lookup guard (loop scope orders-email-auth, 2026-12-10).
+#
+# GET /api/orders/<email> previously returned any customer's orders —
+# including delivery_url — to anonymous callers (the production billing
+# blueprint copy was identity-gated in AUDIT P1 finding 2; this legacy
+# copy was not). The contract now mirrors billing.py, hardened per the
+# independent review:
+#   * admin: _legacy_admin_request_ok() (full-match admin session /
+#     admin-role JWT / X-Admin-Key header) may query any email;
+#   * customer: an ACCESS JWT (Bearer header or access_token cookie)
+#     whose sub, normalized, equals the requested email, normalized —
+#     or a signed session carrying user_email equal to it. Refresh
+#     tokens are rejected explicitly (decode_token does not check the
+#     type claim, and refresh tokens live 30 days). No identity is ever
+#     taken from query args, the body, or non-allowlisted headers;
+#   * 401 when no usable credential is presented, 400 for a malformed
+#     email (after authentication), 403 when a valid credential names
+#     someone else — identical for existent and nonexistent emails.
+# In a pure legacy deployment no customer tokens are minted (the legacy
+# login issues admin tokens only), so the customer leg is fail-closed
+# admin-only in practice; mvp-minted customer tokens validate here via
+# the shared JWT config, which is the intended billing parity.
+# All comparisons go through a bytes-based constant-time compare that
+# fails closed on non-ASCII input instead of raising TypeError.
+# ---------------------------------------------------------------------------
+
+def _orders_ct_eq(a: str, b: str) -> bool:
+    import hmac
+
+    try:
+        return hmac.compare_digest(
+            str(a).encode("utf-8", "surrogatepass"),
+            str(b).encode("utf-8", "surrogatepass"),
+        )
+    except (TypeError, ValueError):
+        return False
+
+
+def _ascii_lower(value: str) -> str:
+    """Lowercase ASCII A-Z only.
+
+    str.lower() also maps Unicode confusables (e.g. U+212A KELVIN SIGN
+    -> 'k'), which would let a confusable spelling collide with the
+    ASCII spelling of a different customer's email (seat-2 finding
+    F-C). Email matching here is ASCII-only by contract.
+    """
+    return "".join(
+        chr(ord(ch) + 32) if "A" <= ch <= "Z" else ch for ch in value
+    )
+
+
+def _raw_jwt_token_type(token):
+    """The token's RAW 'type' claim, read from the unverified payload.
+
+    flask_jwt_extended.decode_token() silently defaults a MISSING
+    'type' claim to 'access', so a type check on its output cannot
+    distinguish a real access token from a typeless one (seat-2
+    finding F-A). Read the claim from the raw payload segment instead;
+    signature/expiry verification still happens in decode_token().
+    Returns None for anything malformed.
+    """
+    import base64
+    import json
+
+    try:
+        parts = str(token).split(".")
+        if len(parts) != 3:
+            return None
+        segment = parts[1]
+        segment += "=" * (-len(segment) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(segment.encode("ascii")))
+        if not isinstance(payload, dict):
+            return None
+        raw_type = payload.get("type")
+        return raw_type if isinstance(raw_type, str) else None
+    except Exception:
+        return None
+
+
+def _orders_normalize_email(value):
+    """strip + ASCII-lower + format check (mirrors mvp_app.validate_email,
+    except non-ASCII input is rejected outright — see _ascii_lower)."""
+    import re
+
+    if not value or not isinstance(value, str):
+        return None
+    if not value.isascii():
+        return None
+    candidate = _ascii_lower(value.strip())[:254]
+    pattern = r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$'
+    return candidate if re.match(pattern, candidate) else None
+
+
+def _orders_customer_identity():
+    """Normalized customer identity for this request, or None.
+
+    Sources, in order: an access JWT (Bearer header, then the
+    access_token cookie) — sub claim only, type must be 'access'; then
+    the signed session's user_email. Anything else (query, body,
+    custom headers) is never an identity source.
+    """
+    token = None
+    auth = request.headers.get("Authorization", "")
+    if auth.startswith("Bearer "):
+        token = auth[len("Bearer "):].strip()
+    if not token and request.cookies:
+        token = request.cookies.get("access_token")
+    if token:
+        try:
+            from flask_jwt_extended import decode_token
+
+            # The RAW type claim must be 'access' — decode_token()
+            # defaults a missing claim to 'access', so its output
+            # alone cannot enforce this (seat-2 finding F-A).
+            if _raw_jwt_token_type(token) == "access":
+                decoded = decode_token(token)
+                if decoded.get("type") == "access":
+                    sub = decoded.get("sub")
+                    if sub:
+                        return _ascii_lower(str(sub).strip())
+        except Exception:
+            pass
+    try:
+        session_email = session.get("user_email")
+    except Exception:
+        session_email = None
+    if session_email:
+        return _ascii_lower(str(session_email).strip())
+    return None
+
+
 @app.route('/api/orders/<email>')
 @limiter.limit(MONITORING_LIMITS) if limiter else lambda f: f
 def get_customer_orders(email):
-    """Get all orders for a customer email"""
+    """Get all orders for a customer email (owner or admin only)."""
+    # Authenticate before the availability branch and before email
+    # validation, so status codes never oracle system state or address
+    # validity to anonymous callers (billing.py order: 401 -> 400 -> 403).
+    is_admin = _legacy_admin_request_ok()
+    identity = None if is_admin else _orders_customer_identity()
+    if not is_admin and not identity:
+        return jsonify({'error': 'Authentication required'}), 401
+
+    normalized_email = _orders_normalize_email(email)
+    if not normalized_email:
+        return jsonify({'error': 'Invalid email format'}), 400
+
+    if not is_admin and not _orders_ct_eq(identity, normalized_email):
+        print(
+            f"[ORDERS] Forbidden order lookup: identity={identity!r} "
+            f"requested={normalized_email!r} from {request.remote_addr}"
+        )
+        return jsonify({'error': 'Forbidden'}), 403
+
     if not FULFILLMENT_AVAILABLE:
         return jsonify({'error': 'Fulfillment system not available'}), 503
 
     try:
-        orders = fulfillment_system.get_customer_orders(email)
+        # The in-process store matches customer_email exactly
+        # (case-sensitive); filter case-insensitively here so an owner
+        # whose stored case differs from the normalized query still gets
+        # exactly their own orders — and nobody else's.
+        orders = [
+            order
+            for order in fulfillment_system.orders.values()
+            if _ascii_lower(str(order.customer_email).strip()) == normalized_email
+        ]
 
         return jsonify({
             'success': True,
@@ -1140,8 +1287,10 @@ def get_customer_orders(email):
             ]
         })
 
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
+    except Exception:
+        # Never return exception text to the caller (loop finding F3).
+        print("[ORDERS] Order lookup failed unexpectedly")
+        return jsonify({'error': 'Order lookup failed'}), 500
 
 
 @app.route('/privacy')
@@ -1170,7 +1319,11 @@ def security():
 @app.route('/api/test/paypal')
 @limiter.limit(MONITORING_LIMITS) if limiter else lambda f: f
 def test_paypal():
-    """Test PayPal environment variables (RATE LIMITED)"""
+    """Test PayPal environment variables (ADMIN ONLY, RATE LIMITED).
+
+    Never returns any part of a credential value: presence booleans
+    only. The route is additionally gated by _test_routes_admin_gate.
+    """
     paypal_client_id = os.environ.get('PAYPAL_REST_API_ID')
     paypal_secret = os.environ.get('PAYPAL_REST_API_SECRET')
     paypal_sandbox = os.environ.get('PAYPAL_SANDBOX', 'true')
@@ -1179,30 +1332,38 @@ def test_paypal():
         'paypal_configured': bool(paypal_client_id and paypal_secret),
         'client_id_set': bool(paypal_client_id),
         'secret_set': bool(paypal_secret),
-        'sandbox_mode': paypal_sandbox.lower() == 'true',
-        'client_id_preview': paypal_client_id[:10] + "..." if paypal_client_id else None
+        'sandbox_mode': paypal_sandbox.lower() == 'true'
     })
 
 
 @app.route('/api/test/google')
 @limiter.limit(MONITORING_LIMITS) if limiter else lambda f: f
 def test_google():
-    """Test Google API environment variables (RATE LIMITED)"""
+    """Test Google API environment variables (ADMIN ONLY, RATE LIMITED).
+
+    Presence booleans only — no key previews. Gated by
+    _test_routes_admin_gate.
+    """
     google_api_key = os.environ.get('GOOGLE_API_KEY')
     google_places_key = os.environ.get('GOOGLE_PLACES_API_KEY')
 
     return jsonify({
         'google_api_configured': bool(google_api_key),
-        'google_places_configured': bool(google_places_key),
-        'api_key_preview': google_api_key[:10] + "..." if google_api_key else None,
-        'places_key_preview': google_places_key[:10] + "..." if google_places_key else None
+        'google_places_configured': bool(google_places_key)
     })
 
 
 @app.route('/api/test/environment')
 @limiter.limit(MONITORING_LIMITS) if limiter else lambda f: f
 def test_environment():
-    """Test all environment variables for presence and basic validation (RATE LIMITED)"""
+    """Test all environment variables for presence and basic validation.
+
+    ADMIN ONLY (gated by _test_routes_admin_gate) and redacted: each
+    variable reports only whether it is configured and passes a coarse
+    format check. No preview of the value and no length are ever
+    returned — a prefix plus an exact length materially narrows a
+    secret search and confirms which credentials exist.
+    """
 
     # Test core environment variables for SINCOR platform
     test_vars = [
@@ -1234,16 +1395,12 @@ def test_environment():
             is_valid = len(actual_value.strip()) > 10  # All should be longer than 10 chars
             results[var_name] = {
                 'configured': True,
-                'valid_format': is_valid,
-                'preview': actual_value[:15] + "..." if len(actual_value) > 15 else actual_value,
-                'length': len(actual_value)
+                'valid_format': is_valid
             }
         else:
             results[var_name] = {
                 'configured': False,
-                'valid_format': False,
-                'preview': None,
-                'length': 0
+                'valid_format': False
             }
 
     # Calculate summary
@@ -1492,8 +1649,16 @@ def _legacy_admin_request_ok() -> bool:
             from flask_jwt_extended import decode_token
 
             decoded = decode_token(token)
-            if decoded.get("role") == "admin" and _ct_eq(
-                str(decoded.get("sub") or "").lower(), admin_username.lower()
+            # The RAW type claim must be 'access': decode_token()
+            # defaults a missing 'type' to 'access', and a refresh
+            # token carrying a role claim must never authenticate as
+            # an access token (loop seat-2 finding F-B).
+            if (
+                decoded.get("role") == "admin"
+                and _raw_jwt_token_type(token) == "access"
+                and _ct_eq(
+                    str(decoded.get("sub") or "").lower(), admin_username.lower()
+                )
             ):
                 return True
         except Exception:
@@ -1510,6 +1675,19 @@ def _legacy_admin_request_ok() -> bool:
 @app.before_request
 def _command_center_api_admin_gate():
     if request.path.startswith("/api/command-center/"):
+        if not _legacy_admin_request_ok():
+            return jsonify({'error': 'Unauthorized'}), 401
+    return None
+
+
+@app.before_request
+def _test_routes_admin_gate():
+    # The /api/test/* diagnostics report which credentials are
+    # configured. They were previously reachable anonymously (only
+    # rate-limited) and returned secret previews + lengths. Same rule
+    # as the Command Center mount: never expose this surface without
+    # the admin gate in front of it.
+    if request.path.startswith("/api/test/"):
         if not _legacy_admin_request_ok():
             return jsonify({'error': 'Unauthorized'}), 401
     return None

@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Blog — SINCOR</title>
+<meta name="description" content="Articles, updates, and press releases from SINCOR Business Solutions. Newest first.">
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<link rel="shortcut icon" href="/static/sincor_favicon.png">
+<meta property="og:title" content="Blog — SINCOR">
+<meta property="og:description" content="Articles, updates, and press releases from SINCOR Business Solutions.">
+<meta property="og:url" content="https://getsincor.com/blog">
+<meta name="theme-color" content="#0a0c10">
+<link rel="canonical" href="https://getsincor.com/blog">
+<link rel="stylesheet" href="/static/sincor-pro.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Sora:wght@600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Blog index extras on top of the shared sincor-pro.css design system. */
+.blog-entry { display: block; text-decoration: none; }
+.blog-entry .sp-tag { margin-bottom: 10px; }
+.blog-entry h2 { margin: 0 0 10px; }
+.blog-entry p { margin: 0; }
+.blog-date { font-family: "JetBrains Mono", monospace; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; }
+</style>
+</head>
+<body>
+{% include "_pro_nav.html" %}
+
+<header class="sp-hero">
+  <div class="sp-wrap">
+    <span class="sp-eyebrow">SINCOR Business Solutions</span>
+    <h1 class="sp-h1">Blog</h1>
+    <p class="sp-lede">Articles, updates, and press releases from SINCOR. Newest first.</p>
+  </div>
+</header>
+
+<section class="sp-section">
+  <div class="sp-wrap">
+    {% for post in posts %}
+    <a class="sp-card blog-entry" href="/blog/{{ post.slug }}">
+      <span class="sp-tag">{{ post.kind }}</span>
+      <p class="blog-date">{{ post.date_display }}</p>
+      <h2 class="sp-h2">{{ post.headline }}</h2>
+      <p>{{ post.summary }}</p>
+    </a>
+    {% endfor %}
+  </div>
+</section>
+
+{% include "_pro_footer.html" %}
+</body>
+</html>

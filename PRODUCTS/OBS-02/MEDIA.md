@@ -10,11 +10,15 @@
 
 - Speak to the implementation that exists today.
 - Keep copy aligned with `/products/skus/OBS-02.json`.
-- Use “signed” and “tamper-evident”; do not say “hash-chained.”
+- Use “hash-chained”, “signed”, and “tamper-evident” accurately: the
+  trail is a predecessor-linked Keccak-256 hash chain, and entries are
+  Ed25519-signed over their entry hash when a signing key is
+  configured. Entries appended without a key are unsigned; do not
+  describe an unsigned chain as signed.
 
 ## Proof points
 
-- Source path: `enterprise_infrastructure/comprehensive_audit_logging.py`
+- Source path: `src/sincor2/obs_skus/audit_trail.py`
 - Readiness fact: Sellable today; no blocker in the canonical SKU.
 
 ## Avoid

@@ -21,7 +21,7 @@
     <!-- Header -->
     <div style="margin-bottom:1.5rem">
       <div style="font-size:1.5rem;margin-bottom:.4rem">🪙</div>
-      <h2 id="sinc-modal-title" style="color:#f1f5f9;font-size:1.1rem;font-weight:700;margin:0 0 .3rem">SINC Required</h2>
+      <h2 id="sinc-modal-title" style="color:#f1f5f9;font-size:1.1rem;font-weight:700;margin:0 0 .3rem">Payment Required</h2>
       <p id="sinc-modal-description" style="color:#94a3b8;font-size:.85rem;margin:0"></p>
     </div>
 
@@ -29,7 +29,7 @@
     <div style="background:#0d1117;border:1px solid #1e293b;border-radius:.75rem;padding:1rem;margin-bottom:1.25rem">
       <div style="display:flex;justify-content:space-between;margin-bottom:.5rem">
         <span style="color:#64748b;font-size:.82rem">Action cost</span>
-        <span id="sinc-modal-cost" style="color:#f1f5f9;font-weight:700;font-size:.9rem">— SINC</span>
+        <span id="sinc-modal-cost" style="color:#f1f5f9;font-weight:700;font-size:.9rem">— credits</span>
       </div>
       <div style="display:flex;justify-content:space-between;margin-bottom:.5rem">
         <span style="color:#64748b;font-size:.82rem">Your credits</span>
@@ -54,16 +54,12 @@
               style="flex:1;padding:.5rem;border:1px solid #1e293b;border-radius:.5rem;background:none;color:#64748b;font-size:.8rem;cursor:pointer">
         🔗 On-chain
       </button>
-      <button class="sinc-tab" data-tab="buy" onclick="SINCModal.switchTab('buy')"
-              style="flex:1;padding:.5rem;border:1px solid #1e293b;border-radius:.5rem;background:none;color:#64748b;font-size:.8rem;cursor:pointer">
-        🛒 Buy SINC
-      </button>
     </div>
 
     <!-- Tab: Credits -->
     <div id="sinc-tab-credits" class="sinc-tab-panel">
       <p style="color:#94a3b8;font-size:.82rem;margin-bottom:1rem">
-        Instantly deduct from your prepaid SINC credit balance. No gas required.
+        Instantly deduct from your prepaid credit balance. No gas required.
       </p>
       <button id="sinc-btn-credits" onclick="SINCModal.payWithCredits()"
               style="width:100%;padding:.75rem;background:linear-gradient(135deg,#d4a94e,#f0c664);border:none;border-radius:.75rem;color:#14100a;font-weight:700;font-size:.9rem;cursor:pointer">
@@ -92,19 +88,7 @@
       </button>
     </div>
 
-    <!-- Tab: Buy SINC -->
-    <div id="sinc-tab-buy" class="sinc-tab-panel" style="display:none">
-      <p style="color:#94a3b8;font-size:.82rem;margin-bottom:1rem">
-        Get SINC via platform checkout.
-      </p>
-      <a href="/buy" target="_blank" rel="noopener"
-         style="display:block;width:100%;padding:.75rem;background:linear-gradient(135deg,#d4a94e,#d97706);border:none;border-radius:.75rem;color:#1c1917;font-weight:700;font-size:.9rem;cursor:pointer;text-align:center;text-decoration:none">
-        Pay in SINC →
-      </a>
-      <p style="color:#475569;font-size:.75rem;margin-top:.75rem;text-align:center">
-        SINC: 0xe1D836087F6573b665d25CE088793E916D7892f8 (Base)
-      </p>
-    </div>
+    <!-- Platform checkout lives at /buy; this modal carries no token-sale tab. -->
 
     <!-- Status message -->
     <div id="sinc-modal-status" style="display:none;margin-top:1rem;padding:.6rem;border-radius:.5rem;font-size:.82rem;text-align:center"></div>
@@ -192,7 +176,7 @@ const SINCModal = (() => {
             const shortfall = cost - credits;
             _el('sinc-modal-shortfall').style.display = 'block';
             _el('sinc-modal-shortfall').textContent =
-              `⚠ You need ${shortfall} more SINC credits. Purchase credits or buy SINC below.`;
+              `⚠ You need ${shortfall} more credits. Purchase credits at /buy.`;
             _el('sinc-btn-credits').disabled = true;
             _el('sinc-btn-credits').style.opacity = '0.5';
           } else {

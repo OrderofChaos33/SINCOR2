@@ -1,7 +1,14 @@
 """KYA registry for the kya/ package (quest, SLA, SADAS).
 
-Does not replace sincor2.kya_registry (inbound hooks). Both may run.
-Identity is the product: listed -> bound -> staked -> verified | revoked | expired.
+Canonical KYA registry (docs/TRUST_STACK.md). The top-level
+sincor2.kya_registry module is LEGACY: it stays live only for the
+inbound-hook callers that depend on functions this package does not
+expose yet. Identity is the product: listed -> bound -> staked ->
+verified | revoked | expired.
+
+Pricing derives from the single price book
+(sincor2.kya.pricing.PRICE_BOOK) — see MIN_STAKE_WEI / VERIFY_FEE_WEI
+below; never hardcode a price in this module.
 """
 from __future__ import annotations
 
@@ -12,10 +19,17 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional
 
+from sincor2.kya.pricing import kya_min_stake_wei, kya_verify_fee_wei
 from sincor2.kya.store import JsonStore
 
-MIN_STAKE_WEI = 10 * 10**18
-VERIFY_FEE_WEI = 2 * 10**18
+# Single price book (founder decision 2026-12-06; values set by TOA
+# decision 2026-12-10): both constants derive from PRICE_BOOK (2 AXM
+# verify fee, 10 AXM minimum stake). The hardcoded literals that used
+# to live here were one half of the two-price contradiction recorded
+# in docs/KYA_SPEC.md; TOA closed it by repricing the book to these
+# live values rather than raising the registries to the book's 25/50.
+MIN_STAKE_WEI = kya_min_stake_wei()
+VERIFY_FEE_WEI = kya_verify_fee_wei()
 AXM = "0x4c3fb66f14fbaa2088c9ae91017ba770da53715a"
 CHAIN_ID = 8453
 

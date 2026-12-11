@@ -592,7 +592,7 @@
       "path_pattern": "/api/genesis/claim",
       "guard": "public",
       "tenant_scoped": false,
-      "notes": "Genesis SBT claim (rate-limited, one per wallet).",
+      "notes": "Genesis pass claim: email signup for the genesis cohort (rate-limited). No token is minted by this route.",
       "current_guard": "none",
       "enforced": true,
       "mounted": true,

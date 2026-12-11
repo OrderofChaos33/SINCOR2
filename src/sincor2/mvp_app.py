@@ -173,12 +173,42 @@ except Exception as _ofac_exc:
 
 # x402 trust-data API: free discovery at /api/x402 plus the standard
 # facilitator-settled paid sanctions-screen / KYA trust-score calls.
+# Mount outcome is tracked in X402_TRUST_MOUNT_STATUS and surfaced on
+# /health (see _expose_rail_mount_status below), like the rail mounts:
+# this mount used to fail with only a warning log, so a build where
+# the attach raised (or a deployed build predating a route) served
+# silent 404s for the whole surface — the Dec 8 production probe
+# found POST /api/x402/authorize/verify answering 404 while the
+# discovery document listed it. After a successful attach the
+# registered rules are verified, so a partial registration is an
+# error in the boot log AND visible in the health payload, never a
+# silent 404.
+X402_TRUST_MOUNT_STATUS = {
+    'mounted': False,
+    'authorize_verify': False,
+}
 try:
     from sincor2.x402_trust_api import attach_x402_trust_api
     attach_x402_trust_api(app)
-    logger.info('[X402] trust-data API routes registered')
+    _x402_rules = {
+        (rule.rule, method)
+        for rule in app.url_map.iter_rules()
+        for method in (rule.methods or set())
+    }
+    X402_TRUST_MOUNT_STATUS['authorize_verify'] = (
+        ('/api/x402/authorize/verify', 'POST') in _x402_rules)
+    X402_TRUST_MOUNT_STATUS['mounted'] = (
+        ('/api/x402', 'GET') in _x402_rules
+        and X402_TRUST_MOUNT_STATUS['authorize_verify'])
+    if X402_TRUST_MOUNT_STATUS['mounted']:
+        logger.info('[X402] trust-data API routes registered')
+    else:
+        logger.error(
+            '[X402] trust-data API attach returned but expected '
+            'routes are missing from the URL map: %s',
+            X402_TRUST_MOUNT_STATUS)
 except Exception as _x402_trust_exc:
-    logger.warning(
+    logger.error(
         '[X402] trust-data API not registered: %s', _x402_trust_exc)
 
 # C2 (P2 audit): boot-time queue readiness gate. A configured-but-unreachable
@@ -284,10 +314,15 @@ def _slug_username(raw: str) -> str:
 
 
 def _is_admin_identity(identifier: str) -> bool:
+    # Exact full-identity match ONLY. The local-part expansion in
+    # _identity_candidates made 'admin@attacker.example' an admin on
+    # /api/orders/<email> and /api/cancel-subscription (outside review
+    # 2026-12-10, P1). Local-part expansion stays only in
+    # _admin_credentials_match, where the password is also checked.
     expected = (os.environ.get('ADMIN_USERNAME') or '').strip().lower()
     if not expected:
         return False
-    return expected in _identity_candidates(identifier)
+    return (identifier or '').strip().lower() == expected
 
 
 def _username_taken(db, username: str, except_email: str = '') -> bool:
@@ -557,6 +592,7 @@ try:
     # Do not remove.
     from sincor2.platform_payments import (
         activate_subscription,  # noqa: F401
+        activate_subscription_idempotent,  # noqa: F401
         create_checkout as platform_create_checkout,  # noqa: F401
         fiat_payments_enabled,
         get_subscription,  # noqa: F401
@@ -780,6 +816,7 @@ def _expose_rail_mount_status(response):
                 'mounted': all(RAIL_MOUNT_STATUS.values()),
                 **RAIL_MOUNT_STATUS,
             }
+            payload['x402_trust'] = dict(X402_TRUST_MOUNT_STATUS)
             response.set_data(json.dumps(payload))
     return response
 
@@ -1205,6 +1242,8 @@ def _check_admin_token(req):
         return False
     try:
         decoded = decode_token(token)
+        if decoded.get('type') != 'access':
+            return False
         # BOTH the admin identity AND the admin role claim are required
         # (hunt-32 W-44): sub alone used to suffice, which admitted any
         # token minted for the admin identity without a role — e.g. a

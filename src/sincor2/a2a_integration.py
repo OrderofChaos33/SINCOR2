@@ -12,8 +12,9 @@ AXIOM (AXM) is the settlement token for every inter-agent transaction:
   • SINCOR agents earn AXM for fulfilled tasks (deposited to their wallet).
   • A2A payment receipts: the platform fee (A2A_PLATFORM_FEE_BPS, default 5 %)
     of each paid task routes 100 % to the SINCOR treasury.  No burn.
-    Realized AXM/SINC fees are converted to USDC/WETH before treasury
-    deposit (policy lock 2026-09-26; swap executor pending).
+    Realized AXM fees book as a pending AXM obligation to treasury;
+    conversion to USDC/WETH happens only when the conversion executor
+    runs, and it ships disarmed (policy lock 2026-09-26).
 
 A2A wire format (v1.0.1)
 -------------------------
@@ -129,7 +130,8 @@ A2A_PLATFORM_FEE_BPS = int(os.getenv("A2A_PLATFORM_FEE_BPS", "500"))
 _BPS_DENOM = 10_000
 # Fee policy (locked 2026-09-26, no burn): the platform fee is
 # A2A_PLATFORM_FEE_BPS of each paid task, routed 100 % to the treasury.
-# Realized AXM/SINC fees are converted to USDC/WETH before treasury deposit.
+# Realized AXM fees book as a pending AXM obligation to treasury;
+# conversion happens only when the (disarmed) conversion executor runs.
 # Conversion obligations are executed by the forwarder swap executor in
 # onchain/fee_conversion_executor.py (signing key in the Secure Vault;
 # ships disarmed — see docs/ops/FEE_EXECUTOR_RUNBOOK.md for arming).
@@ -332,8 +334,8 @@ class AgentCard:
             "defaultOutputModes":  self.default_output_modes,
             "skills":              [s.to_dict() for s in self.skills],
             # Wave 1 hook offer (free daily ration, free peek, pool-backed
-            # task bidding, conditional sponsored stake, free genesis SBT
-            # + airdrop for registered agents; token = platform access).
+            # task bidding, conditional sponsored stake; registration and a
+            # public agent card are what registered agents receive).
             "hook":                hook_payload(),
         }
         if self.security_schemes:
@@ -2286,8 +2288,9 @@ def build_agent_card() -> AgentCard:
             "Each skill publishes exact pricing, input/output schemas, and latency "
             "estimates. The top 5 skills offer a free quota for new external callers. "
             f"{HOOK_COPY} "
-            "Platform fee policy: realized AXM fees are converted to "
-            "USDC/WETH before treasury deposit."
+            "Platform fee policy: realized AXM fees book as a pending AXM "
+            "obligation to the treasury. Conversion to USDC/WETH happens "
+            "only when the conversion executor runs, and it ships disarmed."
         ),
         version=PLATFORM_VERSION,
         supported_interfaces=[

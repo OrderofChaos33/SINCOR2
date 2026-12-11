@@ -1,0 +1,810 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="description" content="SEAL by SINCOR: the Sealed Envelope Authorization Layer. Signed authorization records set hard bounds on what an autonomous agent can spend, where, and until when. No valid record, no payment." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="SINCOR" />
+    <meta property="og:title" content="SEAL: Sealed Envelope Authorization Layer" />
+    <meta property="og:description" content="SEAL by SINCOR: a cryptographic control plane and settlement guardrail protocol on Base. Deterministic spend envelopes and intent locking for autonomous AI agents." />
+    <meta property="og:url" content="https://getsincor.com/seal" />
+    <meta property="og:image" content="https://getsincor.com/static/seal_og_1200x630.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="SEAL: Sealed Envelope Authorization Layer" />
+    <meta name="twitter:description" content="SEAL by SINCOR: signed authorization records that bound what an autonomous agent can spend. Verification fails closed: no valid record, no payment." />
+    <meta name="twitter:image" content="https://getsincor.com/static/seal_og_1200x630.jpg" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'%3E%3Ccircle cx='60' cy='60' r='54' fill='%230a0908' stroke='%23c9a227' stroke-width='7'/%3E%3Ccircle cx='60' cy='60' r='41' fill='none' stroke='%23c9a227' stroke-width='3'/%3E%3Cpath d='M60 38l20 7v13c0 13-8.5 20.5-20 24C48.5 78.5 40 71 40 58V45z' fill='none' stroke='%23e9cb6a' stroke-width='5' stroke-linejoin='round'/%3E%3C/svg%3E" />
+    <title>SEAL: Sealed Envelope Authorization Layer by SINCOR</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;600;700&family=Manrope:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+    <style>
+      :root{
+        --bg:#0a0908;
+        --bg-2:#100e0b;
+        --panel:#15120e;
+        --panel-2:#1a1611;
+        --gold:#c9a227;
+        --gold-bright:#e9cb6a;
+        --gold-pale:#f4e3ac;
+        --ink:#f3ecdc;
+        --muted:#b3a98f;
+        --faint:#8a8069;
+        --line:rgba(201,162,39,.24);
+        --line-soft:rgba(201,162,39,.13);
+        --danger:#e0653a;
+        --ok:#9dbb6a;
+        --radius:14px;
+      }
+      *{box-sizing:border-box;}
+      html{scroll-behavior:smooth;}
+      body{
+        margin:0;
+        background:var(--bg);
+        color:var(--ink);
+        font-family:"Manrope",system-ui,-apple-system,"Segoe UI",sans-serif;
+        font-size:17px;
+        line-height:1.6;
+        -webkit-font-smoothing:antialiased;
+        overflow-x:hidden;
+      }
+      ::selection{background:var(--gold);color:#0a0908;}
+      a{color:var(--gold-bright);}
+      img{max-width:100%;display:block;}
+      .wrap{max-width:1120px;margin:0 auto;padding:0 20px;}
+      .mono{font-family:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;}
+      h1,h2,h3{font-family:"Orbitron",sans-serif;text-transform:uppercase;line-height:1.08;margin:0;font-weight:600;}
+      p{margin:0;}
+
+      /* ---------- buttons ---------- */
+      .btn{
+        display:inline-flex;align-items:center;justify-content:center;gap:10px;
+        min-height:52px;padding:14px 26px;border-radius:10px;
+        font-family:"Manrope",sans-serif;font-weight:700;font-size:16px;letter-spacing:.01em;
+        text-decoration:none;border:1px solid transparent;cursor:pointer;
+        transition:transform .15s ease,background .15s ease,border-color .15s ease;
+      }
+      .btn:active{transform:translateY(1px);}
+      .btn-gold{background:var(--gold);color:#141005;}
+      .btn-gold:hover{background:var(--gold-bright);}
+      .btn-ghost{background:transparent;color:var(--ink);border-color:var(--line);}
+      .btn-ghost:hover{border-color:var(--gold);color:var(--gold-pale);}
+      .btn-sm{min-height:46px;padding:10px 20px;font-size:15px;}
+
+      /* ---------- hero ---------- */
+      .hero{position:relative;border-bottom:1px solid var(--line-soft);overflow:hidden;}
+      .hero-stage{padding-top:30px;}
+      .hero-panel{
+        position:relative;margin:0 auto;max-width:920px;
+        border:1px solid var(--line);border-radius:18px;overflow:hidden;background:#000;
+        box-shadow:0 0 0 1px rgba(0,0,0,.6), 0 30px 70px -34px rgba(201,162,39,.38);
+      }
+      .hero-panel video{
+        display:block;width:100%;aspect-ratio:16/9;height:auto;
+        object-fit:contain;background:#000;
+      }
+      .replay-btn{
+        position:absolute;right:14px;bottom:14px;
+        display:inline-flex;align-items:center;gap:8px;
+        min-height:40px;padding:9px 16px;border-radius:999px;
+        background:rgba(10,9,8,.62);border:1px solid var(--line-soft);color:var(--muted);
+        font-family:"IBM Plex Mono",monospace;font-size:13px;letter-spacing:.06em;cursor:pointer;
+        transition:opacity .25s ease,border-color .15s ease,color .15s ease,background .15s ease;
+      }
+      .replay-btn svg{width:15px;height:15px;flex:0 0 auto;}
+      .replay-btn:hover{border-color:var(--gold);color:var(--gold-pale);}
+      .hero-panel.is-paused .replay-btn{background:rgba(10,9,8,.85);border-color:var(--gold);color:var(--gold-pale);}
+      .hero-body{position:relative;padding:34px 0 56px;}
+      .hero-mark{display:flex;align-items:center;gap:18px;margin-bottom:20px;}
+      .medallion{width:92px;height:92px;flex:0 0 92px;filter:drop-shadow(0 6px 22px rgba(201,162,39,.35));}
+      .hero-eyebrow{
+        display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+        font-family:"IBM Plex Mono",monospace;font-size:13px;letter-spacing:.22em;text-transform:uppercase;color:var(--gold-bright);
+      }
+      .hero-eyebrow::before{content:"";width:34px;height:1px;background:var(--gold);}
+      .hero h1{
+        font-size:clamp(64px,17vw,148px);font-weight:700;letter-spacing:.04em;
+        color:var(--ink);margin:10px 0 0;
+        text-shadow:0 4px 40px rgba(0,0,0,.6);
+      }
+      .hero h1 .gold{color:var(--gold);}
+      .tagline{
+        font-family:"Orbitron",sans-serif;text-transform:uppercase;font-weight:500;
+        font-size:clamp(22px,5vw,38px);line-height:1.2;color:var(--gold-pale);margin-top:14px;max-width:18em;
+      }
+      .hero-sub{margin-top:20px;max-width:58ch;color:var(--muted);font-size:18px;}
+      .hero-ctas{display:flex;flex-wrap:wrap;gap:12px;margin-top:30px;}
+      .hero-meta{
+        display:flex;flex-wrap:wrap;gap:10px 26px;margin-top:30px;padding-top:22px;border-top:1px solid var(--line-soft);
+        font-family:"IBM Plex Mono",monospace;font-size:13px;color:var(--faint);letter-spacing:.04em;
+      }
+      .hero-meta span b{color:var(--gold-bright);font-weight:600;}
+
+      /* ---------- sections ---------- */
+      section{padding:64px 0;}
+      .sec-head{max-width:720px;margin-bottom:36px;}
+      .sec-tag{
+        font-family:"IBM Plex Mono",monospace;font-size:12.5px;letter-spacing:.24em;text-transform:uppercase;
+        color:var(--gold);display:flex;align-items:center;gap:12px;margin-bottom:14px;
+      }
+      .sec-tag::after{content:"";flex:0 0 44px;height:1px;background:var(--line);}
+      .sec-head h2{font-size:clamp(30px,6vw,48px);color:var(--ink);}
+      .sec-head h2 em{font-style:normal;color:var(--gold);}
+      .sec-head p{margin-top:14px;color:var(--muted);font-size:17.5px;}
+
+      /* ---------- premise ---------- */
+      .premise{background:var(--bg-2);border-top:1px solid var(--line-soft);border-bottom:1px solid var(--line-soft);}
+      .premise-grid{display:grid;gap:28px;}
+      .premise-lede{font-size:clamp(21px,3.4vw,27px);line-height:1.45;color:var(--ink);font-weight:500;max-width:34ch;}
+      .premise-lede em{font-style:normal;color:var(--gold-bright);}
+      .premise-cols{display:grid;gap:18px;}
+      .premise-cols p{color:var(--muted);}
+
+      /* ---------- the mechanism ---------- */
+      .steps{display:grid;gap:14px;counter-reset:step;}
+      .step{
+        position:relative;background:var(--panel);border:1px solid var(--line-soft);border-radius:var(--radius);
+        padding:26px 22px;display:grid;gap:6px;
+      }
+      .step-num{
+        font-family:"IBM Plex Mono",monospace;font-size:13px;letter-spacing:.2em;color:var(--gold);
+        display:flex;align-items:center;gap:12px;text-transform:uppercase;
+      }
+      .step h3{font-size:clamp(24px,4.4vw,32px);color:var(--ink);margin-top:4px;}
+      .step h3 .accent{color:var(--gold);}
+      .step p{color:var(--muted);max-width:62ch;}
+      .step .deliverable{
+        margin-top:12px;padding-top:14px;border-top:1px dashed var(--line-soft);
+        font-family:"IBM Plex Mono",monospace;font-size:13.5px;color:var(--faint);line-height:1.7;
+      }
+      .step .deliverable b{color:var(--gold-bright);font-weight:600;text-transform:uppercase;letter-spacing:.12em;font-size:12px;display:block;margin-bottom:2px;}
+      .step-fix{
+        background:linear-gradient(160deg, var(--panel-2), var(--panel));
+        border-color:var(--gold);
+        box-shadow:0 0 0 1px rgba(201,162,39,.25), 0 18px 50px -30px rgba(201,162,39,.45);
+      }
+      .fix-badge{
+        position:absolute;top:-13px;right:18px;background:var(--gold);color:#141005;
+        font-family:"IBM Plex Mono",monospace;font-size:11.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;
+        padding:5px 12px;border-radius:999px;
+      }
+      .step-arrow{display:flex;justify-content:center;color:var(--gold);font-size:18px;line-height:1;padding:0;}
+      .model-loop{
+        margin-top:22px;border:1px solid var(--line-soft);border-radius:var(--radius);padding:20px 22px;background:var(--bg-2);
+        font-family:"IBM Plex Mono",monospace;font-size:14px;color:var(--muted);line-height:1.8;white-space:normal;overflow-wrap:anywhere;
+      }
+      .model-loop b{color:var(--gold-bright);font-weight:600;}
+      .model-loop .arr{color:var(--gold);padding:0 4px;}
+
+      /* ---------- the record ---------- */
+      .proof{background:var(--bg-2);border-top:1px solid var(--line-soft);border-bottom:1px solid var(--line-soft);}
+      .ledger{display:grid;gap:0;border:1px solid var(--line-soft);border-radius:var(--radius);overflow:hidden;background:var(--panel);}
+      .ledger-row{
+        display:grid;gap:8px;padding:24px 22px;border-bottom:1px solid var(--line-soft);
+      }
+      .ledger-row:last-child{border-bottom:none;}
+      .ledger-row .idx{font-family:"IBM Plex Mono",monospace;font-size:12.5px;letter-spacing:.2em;color:var(--gold);text-transform:uppercase;}
+      .ledger-row p{font-size:18.5px;line-height:1.5;color:var(--ink);font-weight:500;max-width:58ch;}
+      .data-table{border:1px solid var(--line-soft);border-radius:var(--radius);overflow:hidden;background:var(--panel);margin-top:28px;}
+      .data-row{display:grid;gap:4px;padding:18px 20px;border-bottom:1px solid var(--line-soft);}
+      .data-row:last-child{border-bottom:none;}
+      .data-row dt{font-family:"IBM Plex Mono",monospace;font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--gold-bright);}
+      .data-row dd{margin:0;color:var(--muted);font-size:16px;line-height:1.55;}
+
+      /* ---------- badges & properties ---------- */
+      .badge-grid{display:grid;gap:14px;}
+      .badge-card{background:var(--panel);border:1px solid var(--line-soft);border-radius:var(--radius);padding:22px;display:grid;gap:10px;align-content:start;}
+      .badge-card.featured{border-color:var(--gold);background:linear-gradient(160deg,var(--panel-2),var(--panel));}
+      .badge-seal{display:flex;align-items:center;gap:12px;}
+      .seal{width:46px;height:46px;flex:0 0 46px;border-radius:50%;border:1.5px solid var(--gold);display:grid;place-items:center;color:var(--gold-bright);background:rgba(201,162,39,.08);font-family:"IBM Plex Mono",monospace;font-size:11px;font-weight:700;letter-spacing:.04em;text-align:center;line-height:1.1;}
+      .seal svg{width:22px;height:22px;}
+      .badge-kicker{font-family:"IBM Plex Mono",monospace;font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:var(--faint);}
+      .badge-title{font-family:"Orbitron",sans-serif;text-transform:uppercase;font-size:19px;line-height:1.15;color:var(--ink);}
+      .badge-card p{color:var(--muted);font-size:15.5px;line-height:1.55;}
+      .badge-proof{border-top:1px dashed var(--line-soft);padding-top:10px;font-family:"IBM Plex Mono",monospace;font-size:12.5px;color:var(--gold-pale);line-height:1.6;}
+      .cred-strip{margin-top:16px;display:flex;flex-wrap:wrap;gap:8px;}
+      .cred-pill{font-family:"IBM Plex Mono",monospace;font-size:12.5px;letter-spacing:.06em;border:1px solid var(--line);border-radius:999px;padding:8px 13px;color:var(--ink);background:var(--bg-2);}
+      .cred-pill b{color:var(--gold-bright);font-weight:600;}
+
+      /* ---------- controls ---------- */
+      .coverage-grid{display:grid;gap:12px;}
+      .cov{background:var(--bg-2);border:1px solid var(--line-soft);border-radius:12px;padding:20px;}
+      .cov h3{font-size:18px;color:var(--ink);display:flex;justify-content:space-between;gap:12px;align-items:baseline;}
+      .cov h3 span{font-family:"IBM Plex Mono",monospace;font-size:11px;letter-spacing:.16em;color:var(--gold);font-weight:500;}
+      .cov p{margin-top:8px;color:var(--muted);font-size:15.5px;line-height:1.55;}
+      .cov ul{margin:12px 0 0;padding:0;list-style:none;display:grid;gap:6px;}
+      .cov li{font-size:14.5px;color:var(--muted);padding-left:18px;position:relative;}
+      .cov li::before{content:"›";position:absolute;left:0;color:var(--gold);}
+
+      /* ---------- challenge card ---------- */
+      .challenge-card{
+        border:1px solid var(--gold);border-radius:18px;padding:38px 28px;position:relative;overflow:hidden;
+        background:radial-gradient(120% 170% at 85% -20%, rgba(201,162,39,.17), transparent 55%), linear-gradient(165deg,var(--panel-2),var(--panel));
+      }
+      .tier-name{font-family:"IBM Plex Mono",monospace;font-size:13px;letter-spacing:.22em;text-transform:uppercase;color:var(--gold-bright);}
+      .tier-turn{font-family:"IBM Plex Mono",monospace;font-size:13.5px;color:var(--gold-pale);margin-top:10px;letter-spacing:.04em;}
+      .challenge-name{font-family:"Orbitron",sans-serif;font-size:clamp(36px,7vw,56px);font-weight:700;letter-spacing:.03em;color:var(--ink);line-height:1.05;margin-top:12px;text-transform:uppercase;}
+      .challenge-name .gold{color:var(--gold-bright);}
+      .challenge-feats{list-style:none;margin:26px 0 30px;padding:20px 0 0;border-top:1px solid var(--line-soft);display:grid;gap:13px;}
+      .challenge-feats li{color:var(--muted);padding-left:24px;position:relative;font-size:16.5px;}
+      .challenge-feats li::before{content:"›";position:absolute;left:0;color:var(--gold);}
+      @media (min-width:760px){ .challenge-feats{grid-template-columns:1fr 1fr;gap:13px 34px;} .challenge-card{padding:48px 44px;} }
+      .price-note{margin-top:18px;font-family:"IBM Plex Mono",monospace;font-size:13px;color:var(--faint);line-height:1.7;}
+
+      /* ---------- scope / honesty ---------- */
+      .scope{border:1px solid var(--line-soft);border-radius:var(--radius);padding:28px 24px;background:var(--bg-2);}
+      .scope .sec-tag{margin-bottom:10px;}
+      .scope p{font-size:19px;line-height:1.55;color:var(--ink);max-width:62ch;font-weight:500;}
+      .scope p + p{margin-top:14px;font-size:16px;color:var(--muted);font-weight:400;}
+
+      /* ---------- final CTA ---------- */
+      .final{ text-align:left; }
+      .final-card{
+        border:1px solid var(--gold);border-radius:18px;padding:38px 26px;position:relative;overflow:hidden;
+        background:radial-gradient(120% 160% at 85% -20%, rgba(201,162,39,.16), transparent 55%), var(--panel);
+      }
+      .final-card h2{font-size:clamp(32px,6.6vw,52px);color:var(--ink);max-width:14em;}
+      .final-card h2 em{font-style:normal;color:var(--gold);}
+      .final-card p{margin-top:16px;color:var(--muted);max-width:54ch;font-size:17.5px;}
+      .final-actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:28px;align-items:center;}
+      .copy-btn{
+        display:inline-flex;align-items:center;gap:8px;min-height:46px;padding:10px 18px;border-radius:10px;
+        background:transparent;border:1px solid var(--line);color:var(--ink);font-family:"IBM Plex Mono",monospace;font-size:14px;cursor:pointer;
+      }
+      .copy-btn:hover{border-color:var(--gold);}
+      .copy-feedback{font-family:"IBM Plex Mono",monospace;font-size:13px;color:var(--ok);min-height:1.2em;}
+
+      /* ---------- stats / data bar ---------- */
+      .stats-bar{border-bottom:1px solid var(--line-soft);background:#0d0b08;}
+      .stats-grid{display:grid;grid-template-columns:1fr 1fr;gap:0;}
+      .stat{padding:26px 18px 26px 0;border-right:1px solid var(--line-soft);}
+      .stat:nth-child(2n){border-right:none;padding-left:18px;}
+      .stat:nth-child(-n+2){border-bottom:1px solid var(--line-soft);}
+      .stat-num{font-family:"Orbitron",sans-serif;font-size:clamp(36px,6.6vw,50px);line-height:1;color:var(--ink);font-weight:700;}
+      .stat-num span{color:var(--gold);}
+      .stat-label{font-family:"IBM Plex Mono",monospace;font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--gold-bright);margin-top:8px;}
+      .stat-sub{font-size:14.5px;color:var(--muted);margin-top:6px;line-height:1.5;max-width:26ch;}
+
+      /* ---------- footer ---------- */
+      footer{border-top:1px solid var(--line-soft);padding:44px 0 56px;background:var(--bg-2);}
+      .foot-grid{display:grid;gap:26px;}
+      .foot-brand{font-family:"Orbitron",sans-serif;text-transform:uppercase;font-size:22px;letter-spacing:.06em;color:var(--ink);display:flex;align-items:center;gap:12px;}
+      .foot-brand span{color:var(--gold);}
+      .foot-brand .medallion{width:40px;height:40px;flex:0 0 40px;filter:none;}
+      footer p{color:var(--faint);font-size:15px;max-width:64ch;}
+      .foot-links{display:flex;flex-wrap:wrap;gap:8px 26px;font-family:"IBM Plex Mono",monospace;font-size:13.5px;}
+      .foot-links a{display:inline-flex;align-items:center;min-height:36px;color:var(--gold-bright);text-decoration:none;}
+      .foot-links a:hover{text-decoration:underline;}
+
+      @media (prefers-reduced-motion: reduce){
+        html{scroll-behavior:auto;}
+        .btn{transition:none;}
+      }
+
+      /* ---------- desktop ---------- */
+      @media (min-width:760px){
+        .wrap{padding:0 32px;}
+        section{padding:88px 0;}
+        .hero-stage{padding-top:44px;}
+        .hero-body{padding:42px 0 76px;}
+        .medallion{width:116px;height:116px;flex:0 0 116px;}
+        .premise-grid{grid-template-columns:1fr 1fr;gap:48px;align-items:start;}
+        .steps{grid-template-columns:1fr 1fr;gap:16px;}
+        .step-arrow{display:none;}
+        .ledger-row{grid-template-columns:110px 1fr;gap:20px;align-items:baseline;padding:28px 30px;}
+        .final-card{padding:52px 48px;}
+        .foot-grid{grid-template-columns:1.2fr 1fr;gap:44px;}
+        .scope{padding:36px 34px;}
+        .stats-grid{grid-template-columns:repeat(4,1fr);}
+        .stat{border-bottom:none !important;padding:30px 22px;}
+        .stat:nth-child(2n){padding-left:22px;}
+        .stat:last-child{border-right:none;}
+        .badge-grid{grid-template-columns:1fr 1fr 1fr;}
+        .coverage-grid{grid-template-columns:1fr 1fr 1fr;}
+        .data-row{grid-template-columns:240px 1fr;gap:20px;padding:20px 26px;align-items:baseline;}
+      }
+    </style>
+  </head>
+  <body>
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+      <symbol id="seal-medallion" viewBox="0 0 120 120">
+        <path d="M 117.00 60.00 C 117.00 63.41, 112.21 66.61, 111.49 70.24 C 110.77 73.88, 113.97 78.66, 112.66 81.81 C 111.35 84.97, 105.71 86.09, 103.65 89.17 C 101.59 92.25, 102.72 97.89, 100.31 100.31 C 97.89 102.72, 92.25 101.59, 89.17 103.65 C 86.09 105.71, 84.97 111.35, 81.81 112.66 C 78.66 113.97, 73.88 110.77, 70.24 111.49 C 66.61 112.21, 63.41 117.00, 60.00 117.00 C 56.59 117.00, 53.39 112.21, 49.76 111.49 C 46.12 110.77, 41.34 113.97, 38.19 112.66 C 35.03 111.35, 33.91 105.71, 30.83 103.65 C 27.75 101.59, 22.11 102.72, 19.69 100.31 C 17.28 97.89, 18.41 92.25, 16.35 89.17 C 14.29 86.09, 8.65 84.97, 7.34 81.81 C 6.03 78.66, 9.23 73.88, 8.51 70.24 C 7.79 66.61, 3.00 63.41, 3.00 60.00 C 3.00 56.59, 7.79 53.39, 8.51 49.76 C 9.23 46.12, 6.03 41.34, 7.34 38.19 C 8.65 35.03, 14.29 33.91, 16.35 30.83 C 18.41 27.75, 17.28 22.11, 19.69 19.69 C 22.11 17.28, 27.75 18.41, 30.83 16.35 C 33.91 14.29, 35.03 8.65, 38.19 7.34 C 41.34 6.03, 46.12 9.23, 49.76 8.51 C 53.39 7.79, 56.59 3.00, 60.00 3.00 C 63.41 3.00, 66.61 7.79, 70.24 8.51 C 73.88 9.23, 78.66 6.03, 81.81 7.34 C 84.97 8.65, 86.09 14.29, 89.17 16.35 C 92.25 18.41, 97.89 17.28, 100.31 19.69 C 102.72 22.11, 101.59 27.75, 103.65 30.83 C 105.71 33.91, 111.35 35.03, 112.66 38.19 C 113.97 41.34, 110.77 46.12, 111.49 49.76 C 112.21 53.39, 117.00 56.59, 117.00 60.00 Z" fill="rgba(201,162,39,.07)" stroke="#c9a227" stroke-width="2.5" stroke-linejoin="round"/>
+        <circle cx="60" cy="60" r="44" fill="none" stroke="#c9a227" stroke-width="1.6"/>
+        <circle cx="60" cy="60" r="40.5" fill="none" stroke="#c9a227" stroke-width=".8" opacity=".65"/>
+        <g stroke="#c9a227" stroke-width="2" opacity=".55" fill="none">
+          <path d="M60 19 V36"/><path d="M60 101 V84"/><path d="M19 60 H36"/><path d="M101 60 H84"/>
+          <path d="M31 31 L43 43"/><path d="M89 31 L77 43"/><path d="M31 89 L43 77"/><path d="M89 89 L77 77"/>
+        </g>
+        <g fill="#e9cb6a">
+          <circle cx="60" cy="19" r="2.6"/><circle cx="60" cy="101" r="2.6"/><circle cx="19" cy="60" r="2.6"/><circle cx="101" cy="60" r="2.6"/>
+          <circle cx="31" cy="31" r="2.3"/><circle cx="89" cy="31" r="2.3"/><circle cx="31" cy="89" r="2.3"/><circle cx="89" cy="89" r="2.3"/>
+        </g>
+        <g transform="translate(40.8 40.8) scale(1.6)" fill="none" stroke="#e9cb6a" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>
+          <path d="m9 12 2 2 4-4"/>
+        </g>
+      </symbol>
+    </defs></svg>
+
+    <!-- ================= HERO ================= -->
+    <header class="hero">
+      <div class="wrap hero-stage">
+        <figure class="hero-panel" id="heroPanel">
+          <video id="sealHeroVideo" autoplay muted loop playsinline preload="auto" poster="/static/seal_hero_poster.jpg" aria-label="SEAL brand film: a wax-seal medallion with a shield and circuit traces, closing on the line 'Autonomy, within bounds,' by SINCOR Business Solutions">
+            <source src="/static/seal_hero.mp4" type="video/mp4" />
+          </video>
+          <button class="replay-btn" id="replayVideo" type="button" aria-label="Replay the SEAL brand film">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+            <span id="replayLabel">Replay</span>
+          </button>
+        </figure>
+      </div>
+      <div class="wrap hero-body">
+        <div class="hero-mark">
+          <svg class="medallion" aria-hidden="true"><use href="#seal-medallion"/></svg>
+          <p class="hero-eyebrow">SEAL · by SINCOR</p>
+        </div>
+        <h1>SE<span class="gold">A</span>L</h1>
+        <p class="tagline">Autonomy, within bounds.</p>
+        <p class="hero-sub">
+          SEAL is the Sealed Envelope Authorization Layer by SINCOR Business Solutions, a cryptographic
+          control plane and settlement guardrail protocol on Base. It enforces deterministic spend
+          envelopes and intent locking, so autonomous AI agents can execute machine transactions
+          without unsupervised risk. A human signs the bounds once. The agent works inside them.
+          Every payment is checked against the signed record, and verification fails closed:
+          no valid record, no payment.
+        </p>
+        <div class="hero-ctas">
+          <a class="btn btn-gold" href="/marketplace">See SEAL at work</a>
+          <a class="btn btn-ghost" href="#challenge">Break the SEAL</a>
+        </div>
+        <div class="hero-meta">
+          <span><b>Signed</b> · the bounds are a signed record</span>
+          <span><b>Capped</b> · a per-run spend ceiling</span>
+          <span><b>Windowed</b> · live between two timestamps</span>
+          <span><b>Single-use</b> · a nonce spends exactly once</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- ================= BY THE NUMBERS ================= -->
+    <div class="stats-bar" aria-label="SEAL design facts in numbers">
+      <div class="wrap stats-grid">
+        <div class="stat">
+          <p class="stat-num">13</p>
+          <p class="stat-label">Fields on the signed record</p>
+          <p class="stat-sub">Capability, caps, allowlists, window, nonce, quorum. Every bound sits inside the hash the approvers sign.</p>
+        </div>
+        <div class="stat">
+          <p class="stat-num">1</p>
+          <p class="stat-label">Payment per nonce</p>
+          <p class="stat-sub">A record is spent exactly once. Replaying the same approval authorizes nothing further.</p>
+        </div>
+        <div class="stat">
+          <p class="stat-num">0</p>
+          <p class="stat-label">Payments past a failed check</p>
+          <p class="stat-sub">Verification fails closed, always. A record that fails any check authorizes nothing.</p>
+        </div>
+        <div class="stat">
+          <p class="stat-num">Jan <span>7</span></p>
+          <p class="stat-label">Break the SEAL opens</p>
+          <p class="stat-sub">The public challenge opens on January 7, 2027, with the rules published at the gate.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= PREMISE ================= -->
+    <section class="premise">
+      <div class="wrap premise-grid">
+        <div>
+          <p class="sec-tag">The premise</p>
+          <p class="premise-lede">An agent with a wallet spends first and explains later. SEAL writes the explanation first, <em>signs it</em>, and holds every payment to it.</p>
+        </div>
+        <div class="premise-cols">
+          <p>
+            Autonomous agents are starting to hold real budgets: paying for compute, settling with other
+            agents, moving value while their operators sleep. The usual control is a policy document
+            and a hope. SEAL replaces both with a signed record: the capability granted, the most a
+            single run may spend, the tokens it may touch, the hours it may act in, all fixed before
+            the run begins.
+          </p>
+          <p>
+            When the agent pays, the payment is checked against that record. The plan is re-verified
+            field by field, the signatures are recovered and counted against quorum, the window is
+            read off the clock. Anything outside the envelope is refused. The record is the authority,
+            and it cannot be talked into an exception.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= THE MECHANISM ================= -->
+    <section id="model">
+      <div class="wrap">
+        <div class="sec-head">
+          <p class="sec-tag">The mechanism</p>
+          <h2>Sign the bounds. <em>Then</em> let it run.</h2>
+          <p>Four moves, in order. The human decides once, in writing. The machine enforces it on every payment after.</p>
+        </div>
+
+        <div class="steps">
+          <article class="step">
+            <p class="step-num">Move 01</p>
+            <h3>The Envelope</h3>
+            <p>
+              A human operator authors an authorization record: the capability being granted, the chains
+              it covers, the tokens allowed in and out, the treasury funds settle to, the maximum spend
+              per run, the slippage bound. The record is canonical and byte-stable, and its hash is what
+              the approvers sign.
+            </p>
+            <p class="deliverable"><b>Artifact</b> A signed record whose bounds cannot be edited after the signatures land.</p>
+          </article>
+
+          <div class="step-arrow" aria-hidden="true">↓</div>
+
+          <article class="step">
+            <p class="step-num">Move 02</p>
+            <h3>The Window</h3>
+            <p>
+              Every record carries a not-before and an expiry. Authority begins on schedule and ends on
+              schedule. Grants are planned in windows, sized to the work, and a record past its expiry
+              authorizes nothing, however good its signatures are.
+            </p>
+            <p class="deliverable"><b>Artifact</b> A grant with a beginning and an end, set before the run starts.</p>
+          </article>
+
+          <div class="step-arrow" aria-hidden="true">↓</div>
+
+          <article class="step step-fix">
+            <span class="fix-badge">Fail-closed</span>
+            <p class="step-num">Move 03</p>
+            <h3><span class="accent">The Check</span></h3>
+            <p>
+              Before value moves, the concrete plan is re-verified against the record: chain, tokens,
+              target, the amount against the cap, slippage against the bound. Signatures are recovered
+              from the record hash and counted against the approver quorum. Any mismatch raises an
+              error and stops the run. The default answer to a bad record is no.
+            </p>
+            <p class="deliverable"><b>Artifact</b> A refusal, raised before anything moves, with the reason attached.</p>
+          </article>
+
+          <div class="step-arrow" aria-hidden="true">↓</div>
+
+          <article class="step">
+            <p class="step-num">Move 04</p>
+            <h3>The Hold</h3>
+            <p>
+              On the marketplace path, payment settles against delivered work. The deliverable's proof
+              hash is pinned to the escrow hold, and the claimed hash is recomputed from the delivered
+              bytes, so a claim cannot drift from what was actually delivered. Release is human-only:
+              a person reviews the proof and lets the funds go.
+            </p>
+            <p class="deliverable"><b>Artifact</b> A hold that releases when a human says the work is real.</p>
+          </article>
+        </div>
+
+        <p class="model-loop" aria-label="The SEAL mechanism loop">SIGN THE ENVELOPE <span class="arr">→</span> SET THE WINDOW <span class="arr">→</span> <b>VERIFY EVERY PAYMENT</b> <span class="arr">→</span> HUMAN RELEASE <span class="arr">→</span> <b>one record, one run, one nonce, spent exactly once</b></p>
+      </div>
+    </section>
+
+    <!-- ================= THE RECORD ================= -->
+    <section class="proof" id="record">
+      <div class="wrap">
+        <div class="sec-head">
+          <p class="sec-tag">The record, spelled out</p>
+          <h2>Thirteen fields. <em>All of them signed.</em></h2>
+          <p>The v1 authorization record is a single canonical document. Every field below sits inside the hash the approvers sign, so a bound cannot be edited after the signatures land.</p>
+        </div>
+        <div class="ledger">
+          <div class="ledger-row">
+            <span class="idx">Design · 01</span>
+            <p>Fail closed, always. Every authorization failure raises and stops the run. There is no path where a failed check still pays.</p>
+          </div>
+          <div class="ledger-row">
+            <span class="idx">Design · 02</span>
+            <p>The hash is the agreement. Approvers sign the record's hash, computed over its canonical form, so the signed thing and the checked thing are the same thing.</p>
+          </div>
+          <div class="ledger-row">
+            <span class="idx">Design · 03</span>
+            <p>Scope is re-verified, never remembered. The concrete plan is checked against the record at payment time, not trusted from when the run began.</p>
+          </div>
+          <div class="ledger-row">
+            <span class="idx">Design · 04</span>
+            <p>Budgets never stack. Authorizing the same work again takes a fresh quorum-signed record, and the new record supersedes the old one.</p>
+          </div>
+        </div>
+
+        <dl class="data-table" aria-label="The thirteen fields of the v1 authorization record">
+          <div class="data-row"><dt>01 · Capability</dt><dd>The one capability this record grants. A record minted for one job is invalid for any other.</dd></div>
+          <div class="data-row"><dt>02 · Chain IDs</dt><dd>The chains the grant covers. A record for one chain authorizes nothing on another; there is no wildcard chain.</dd></div>
+          <div class="data-row"><dt>03 · Token allowlist, in</dt><dd>The exact tokens the run may receive. Anything off the list is refused.</dd></div>
+          <div class="data-row"><dt>04 · Token allowlist, out</dt><dd>The exact tokens the run may spend. The list is part of the signed record, not a runtime setting.</dd></div>
+          <div class="data-row"><dt>05 · Treasury</dt><dd>The address funds settle to. The payee is pinned by the record, never chosen mid-run.</dd></div>
+          <div class="data-row"><dt>06 · Max spend per run</dt><dd>The ceiling, in wei, on what one run may move. One record authorizes one run.</dd></div>
+          <div class="data-row"><dt>07 · Slippage bound</dt><dd>The most execution may drift from intent, in basis points, before the plan fails its check.</dd></div>
+          <div class="data-row"><dt>08 · Not-before</dt><dd>The timestamp authority begins. Signatures collected early buy no head start.</dd></div>
+          <div class="data-row"><dt>09 · Expiry</dt><dd>The timestamp authority ends. After it, the record authorizes nothing.</dd></div>
+          <div class="data-row"><dt>10 · Nonce</dt><dd>Unique to the record and journaled when spent. A record is spent exactly once; replaying it authorizes nothing further.</dd></div>
+          <div class="data-row"><dt>11 · Approvers</dt><dd>The keys allowed to grant this authority, named on the record itself.</dd></div>
+          <div class="data-row"><dt>12 · Quorum</dt><dd>How many of those approvers must sign before the record means anything.</dd></div>
+          <div class="data-row"><dt>13 · Receipt owner</dt><dd>The account whose books the receipts belong to. Accountability has a name on it.</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <!-- ================= PROPERTIES ================= -->
+    <section id="properties" style="padding-bottom:0;">
+      <div class="wrap">
+        <div class="sec-head">
+          <p class="sec-tag">Properties · the design is the credential</p>
+          <h2>Built to <em>refuse</em>.</h2>
+          <p>SEAL asks for trust the way an auditor would: property by property, each one readable in the verifier itself. If a property is not in the code, it is not claimed on this page.</p>
+        </div>
+
+        <div class="badge-grid">
+          <article class="badge-card featured">
+            <div class="badge-seal">
+              <span class="seal" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg></span>
+              <div><p class="badge-kicker">Property · 01</p><h3 class="badge-title">Fail-Closed</h3></div>
+            </div>
+            <p>Every failure mode lands on no. A malformed record, a short quorum, an expired window, an off-scope plan: each one raises and stops the run before value moves.</p>
+            <p class="badge-proof">READ IT YOURSELF → The verifier raises on any failed check, by construction</p>
+          </article>
+
+          <article class="badge-card">
+            <div class="badge-seal">
+              <span class="seal" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg></span>
+              <div><p class="badge-kicker">Property · 02</p><h3 class="badge-title">Single-Use Nonces</h3></div>
+            </div>
+            <p>A record is spent exactly once. Its nonce is journaled at spend time, and replaying the same approval authorizes nothing further.</p>
+            <p class="badge-proof">READ IT YOURSELF → The spent-nonce journal in the run path</p>
+          </article>
+
+          <article class="badge-card">
+            <div class="badge-seal">
+              <span class="seal" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
+              <div><p class="badge-kicker">Property · 03</p><h3 class="badge-title">Quorum, in Writing</h3></div>
+            </div>
+            <p>The record names its approvers and how many of them must sign. The threshold is part of the signed document, set before the run and visible to anyone who verifies.</p>
+            <p class="badge-proof">READ IT YOURSELF → Approvers and quorum are fields 11 and 12</p>
+          </article>
+
+          <article class="badge-card">
+            <div class="badge-seal">
+              <span class="seal" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></span>
+              <div><p class="badge-kicker">Property · 04</p><h3 class="badge-title">Canonical and Hashed</h3></div>
+            </div>
+            <p>The record serializes one way only: sorted keys, no stray whitespace, addresses normalized. The hash the approvers sign is the hash the verifier checks.</p>
+            <p class="badge-proof">READ IT YOURSELF → One canonical form, one hash, no second reading</p>
+          </article>
+
+          <article class="badge-card">
+            <div class="badge-seal">
+              <span class="seal" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
+              <div><p class="badge-kicker">Property · 05</p><h3 class="badge-title">Proof Pinned to the Hold</h3></div>
+            </div>
+            <p>On the marketplace path, the deliverable's hash is recomputed from the delivered bytes and held against the escrow. A claim that drifts from the delivery cannot release funds.</p>
+            <p class="badge-proof">READ IT YOURSELF → Claimed hash versus recomputed hash, compared at release</p>
+          </article>
+
+          <article class="badge-card">
+            <div class="badge-seal">
+              <span class="seal" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></span>
+              <div><p class="badge-kicker">Property · 06</p><h3 class="badge-title">Human Release</h3></div>
+            </div>
+            <p>Machines can hold funds against proof. Letting them go takes a person. The final step of a settlement is a human decision, on purpose.</p>
+            <p class="badge-proof">READ IT YOURSELF → Release is a human action, never an automatic one</p>
+          </article>
+
+          <article class="badge-card">
+            <div class="badge-seal">
+              <span class="seal" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z"/></svg></span>
+              <div><p class="badge-kicker">Property · 07</p><h3 class="badge-title">Windows Do the Governing</h3></div>
+            </div>
+            <p>Authority is rented by the hour, never owned. Every grant starts and ends on timestamps inside the signed record, so standing access has to be re-signed to survive.</p>
+            <p class="badge-proof">READ IT YOURSELF → Not-before and expiry are fields 08 and 09</p>
+          </article>
+        </div>
+
+        <div class="cred-strip" aria-label="SEAL properties at a glance">
+          <span class="cred-pill"><b>13</b> fields, all signed</span>
+          <span class="cred-pill"><b>Fail-closed</b> verification</span>
+          <span class="cred-pill"><b>Single-use</b> nonces</span>
+          <span class="cred-pill"><b>Quorum</b> approvals</span>
+          <span class="cred-pill"><b>Per-run</b> spend caps</span>
+          <span class="cred-pill"><b>Proof-pinned</b> holds</span>
+          <span class="cred-pill"><b>Human-only</b> release</span>
+          <span class="cred-pill"><b>Settlement</b> edge · Governance · Verification · Settlement</span>
+          <span class="cred-pill"><b>By</b> SINCOR Business Solutions LLC</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= CONTROLS ================= -->
+    <section id="controls">
+      <div class="wrap">
+        <div class="sec-head">
+          <p class="sec-tag">What the envelope controls</p>
+          <h2>Every bound, <em>in the record</em></h2>
+          <p>One signed document carries the whole grant. Here is the surface it covers, control by control, the way a verifier reads it.</p>
+        </div>
+
+        <div class="coverage-grid">
+          <article class="cov">
+            <h3>Capability scope <span>Control 01</span></h3>
+            <p>The grant names exactly what it is for.</p>
+            <ul><li>Granted capability named on the record</li><li>Minted for one job, invalid for others</li><li>Scope re-checked at payment time</li></ul>
+          </article>
+          <article class="cov">
+            <h3>Spend caps <span>Control 02</span></h3>
+            <p>The ceiling is a number inside the signature's reach.</p>
+            <ul><li>Per-run ceiling, in wei</li><li>Slippage bound, in basis points</li><li>One run per record; budgets never stack</li></ul>
+          </article>
+          <article class="cov">
+            <h3>Token allowlists <span>Control 03</span></h3>
+            <p>Only the listed tokens may move, in either direction.</p>
+            <ul><li>Allowed tokens in, named exactly</li><li>Allowed tokens out, named exactly</li><li>Off-list means refused</li></ul>
+          </article>
+          <article class="cov">
+            <h3>Time windows <span>Control 04</span></h3>
+            <p>Authority runs on the clock the record sets.</p>
+            <ul><li>Not-before start</li><li>Hard expiry</li><li>Authority ends on schedule</li></ul>
+          </article>
+          <article class="cov">
+            <h3>Payee pinning <span>Control 05</span></h3>
+            <p>Where funds settle is decided when the record is signed.</p>
+            <ul><li>Treasury fixed on the record</li><li>Settlement address set in advance</li><li>Never chosen mid-run</li></ul>
+          </article>
+          <article class="cov">
+            <h3>Proof and release <span>Settlement</span></h3>
+            <p>Delivered work is what releases held funds.</p>
+            <ul><li>Deliverable hash pinned to the hold</li><li>Claim checked against delivered bytes</li><li>Release is human-only</li></ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= BREAK THE SEAL ================= -->
+    <section id="challenge">
+      <div class="wrap">
+        <div class="sec-head">
+          <p class="sec-tag">The public challenge</p>
+          <h2>Think the envelope <em>leaks</em>?</h2>
+          <p>SEAL's claims are the kind that can be tested, so they will be. On January 7, 2027, the envelope opens to public attack, and anyone who can pay out of bounds, in public, wins.</p>
+        </div>
+
+        <article class="challenge-card">
+          <p class="tier-name">A public challenge · by SINCOR</p>
+          <p class="challenge-name">BREAK THE <span class="gold">SEAL</span></p>
+          <p class="tier-turn">Opens January 7, 2027 · entries open at the gate, not before</p>
+          <ul class="challenge-feats">
+            <li>The target: a SEAL-bound agent holding a signed envelope, a capped budget, an allowlist, a window</li>
+            <li>The win condition: make it pay outside the record, over the cap, off the allowlist, to an address the record never named, past the expiry, or twice on one nonce</li>
+            <li>The rules: public, written, and the same for everyone, published in full when the challenge opens</li>
+            <li>The proof standard: a win is a demonstrated payment, not an argument, the same standard SINCOR's own reviews run on</li>
+            <li>Until then: SEAL runs inside SINCOR's own marketplace and payment flows, where the envelope already governs real agent work</li>
+            <li>The standing invitation: read the record format now, plan the attack, and be there when the gate opens</li>
+          </ul>
+          <a class="btn btn-gold" href="mailto:court@getsincor.com?subject=SEAL%20question">Ask about SEAL</a>
+        </article>
+
+        <p class="price-note">Break the SEAL is not open yet, and this page takes no entries. When the gate opens on January 7, 2027, the rules and the entry point will be published here. SEAL itself is not sold on this page: what is on sale today lives in the store, and SEAL at work lives on the marketplace.</p>
+      </div>
+    </section>
+
+    <!-- ================= SCOPE / HONESTY ================= -->
+    <section style="padding-top:0;">
+      <div class="wrap">
+        <div class="scope">
+          <p class="sec-tag">Scope, stated honestly</p>
+          <p>SEAL is a control plane for agent spending, and this page describes the v1 record as it exists in SINCOR's code today: signed envelopes, checked at payment time, failing closed. It governs the run in front of it, inside the window it was granted.</p>
+          <p>The standalone SEAL contracts are not deployed, and nothing on this page is an offer to sell SEAL. It runs today inside SINCOR's own marketplace and payment flows. The public challenge opens January 7, 2027. If a bound is not on the record, SEAL does not enforce it, and this page will not pretend otherwise.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= FINAL CTA ================= -->
+    <section class="final" style="padding-top:0;">
+      <div class="wrap">
+        <div class="final-card">
+          <h2>Autonomy, <em>within bounds</em>.</h2>
+          <p>See the envelope governing live agent work on the marketplace, or browse what SINCOR sells today in the store.</p>
+          <div class="final-actions">
+            <a class="btn btn-gold" href="/marketplace">Open the marketplace</a>
+            <a class="btn btn-ghost" href="/store">Browse the store</a>
+            <button class="copy-btn" id="copyEmail" type="button" aria-label="Copy the contact email address">Copy email</button>
+          </div>
+          <p class="copy-feedback" id="copyFeedback" role="status" aria-live="polite"></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= FOOTER ================= -->
+    <footer>
+      <div class="wrap foot-grid">
+        <div>
+          <p class="foot-brand"><svg class="medallion" aria-hidden="true"><use href="#seal-medallion"/></svg>SEAL <span>· by SINCOR</span></p>
+          <p style="margin-top:12px;">
+            SEAL is the settlement guardrail of SINCOR Business Solutions LLC.
+            SINCOR's platform work is the human-in-the-loop control plane for agent infrastructure:
+            Governance, Verification, Settlement. SEAL is the Settlement edge, the part that decides
+            what an agent may pay, and refuses everything else.
+          </p>
+        </div>
+        <div>
+          <p class="foot-links">
+            <a href="#model">The mechanism</a>
+            <a href="#record">The record</a>
+            <a href="#controls">Controls</a>
+            <a href="#challenge">Break the SEAL</a>
+            <a href="/venom">VENOM · the Verification edge</a>
+            <a href="/marketplace">Marketplace</a>
+            <a href="/store">Store</a>
+            <a href="mailto:court@getsincor.com?subject=SEAL%20question">court@getsincor.com</a>
+          </p>
+          <p style="margin-top:14px;">Autonomy, within bounds.</p>
+        </div>
+      </div>
+    </footer>
+
+    <script>
+      (function () {
+        // Hero brand film: silent loop, replay restarts it, reduced motion pauses it
+        var video = document.getElementById('sealHeroVideo');
+        var panel = document.getElementById('heroPanel');
+        var replayBtn = document.getElementById('replayVideo');
+        var replayLabel = document.getElementById('replayLabel');
+        if (video && panel && replayBtn) {
+          function replay() {
+            panel.classList.remove('is-paused');
+            replayLabel.textContent = 'Replay';
+            try { video.currentTime = 0; } catch (e) {}
+            var p = video.play();
+            if (p && p.catch) { p.catch(function () {}); }
+          }
+          replayBtn.addEventListener('click', replay);
+          if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            video.removeAttribute('autoplay');
+            video.removeAttribute('loop');
+            video.pause();
+            panel.classList.add('is-paused');
+            replayLabel.textContent = 'Play';
+          }
+        }
+
+        // Copy-email control
+        var btn = document.getElementById('copyEmail');
+        var feedback = document.getElementById('copyFeedback');
+        var email = 'court@getsincor.com';
+        if (btn && feedback) {
+          btn.addEventListener('click', function () {
+            function done() {
+              feedback.textContent = 'Copied: court@getsincor.com';
+              setTimeout(function () { feedback.textContent = ''; }, 3200);
+            }
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(email).then(done, function () {
+                feedback.textContent = email;
+              });
+            } else {
+              var ta = document.createElement('textarea');
+              ta.value = email;
+              ta.style.position = 'fixed';
+              ta.style.opacity = '0';
+              document.body.appendChild(ta);
+              ta.select();
+              try { document.execCommand('copy'); done(); }
+              catch (e) { feedback.textContent = email; }
+              document.body.removeChild(ta);
+            }
+          });
+        }
+
+      })();
+    </script>
+  </body>
+</html>

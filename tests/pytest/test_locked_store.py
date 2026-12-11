@@ -95,7 +95,9 @@ def test_no_tmp_leftovers_and_lock_sidecar(tmp_path):
     store = LockedJsonStore(path, default={})
     store.write({"k": "v"})
     names = sorted(p.name for p in tmp_path.iterdir() if p.name.startswith("s.json"))
-    assert names == ["s.json", "s.json.lock"]
+    # W-242: a successful write also records the existence anchor
+    # sidecar (s.json.anchor) next to the store and its lock file.
+    assert names == ["s.json", "s.json.anchor", "s.json.lock"]
 
 
 def test_fcntl_unavailable_fail_closed_raises(tmp_path, monkeypatch):

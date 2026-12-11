@@ -45,6 +45,20 @@ def _genesis_count() -> int:
         return 0
 
 
+def _pool_stats():
+    """Live marketplace counters for public pages (settlements
+    executed, allocations, AXM paid out / funded), computed from the
+    in-process bounty pool store at request time. Returns None when
+    the pool cannot answer: templates then render the figure blank
+    rather than a stale hardcoded number, and the pages' refresh
+    script fills it from /v1/a2a/pool/summary."""
+    try:
+        from sincor2.a2a_bounty_pool import bounty_pool
+        return bounty_pool().summary()
+    except Exception:
+        return None
+
+
 def _template_exists(name: str) -> bool:
     try:
         app.jinja_env.get_template(name)
@@ -72,13 +86,13 @@ def index():
     # Everything else (APIs, webhooks, /buy, auth, A2A) is deliberately NOT
     # gated here — only the public homepage is.
     if request.args.get("inner") == "1":
-        return render_template("home.html")
+        return render_template("home.html", pool_stats=_pool_stats())
     if _is_admin_session():
-        return render_template("home.html")
+        return render_template("home.html", pool_stats=_pool_stats())
     if request.cookies.get(GENESIS_COOKIE) == "claimed":
-        return render_template("home.html")
+        return render_template("home.html", pool_stats=_pool_stats())
     if datetime.now(timezone.utc).date() >= _launch_date():
-        return render_template("home.html")
+        return render_template("home.html", pool_stats=_pool_stats())
     return render_template(
         "genesis_gate.html",
         launch_at=_launch_at_iso(),
@@ -558,12 +572,38 @@ def live_page():
 
 @bp.route("/venom")
 def venom_page():
-    return render_template("venom.html")
+    return render_template("venom.html", pool_stats=_pool_stats())
+
+
+@bp.route("/seal")
+def seal_page():
+    return render_template("seal.html")
+
+
+@bp.route("/blog")
+def blog_index():
+    # View-only blog: articles, updates, and press releases live as data
+    # in sincor2.blog_posts (newest first). No comments, no forms.
+    from sincor2.blog_posts import POSTS
+
+    return render_template("blog_index.html", posts=POSTS)
+
+
+@bp.route("/blog/<slug>")
+def blog_post_page(slug):
+    from flask import abort
+
+    from sincor2.blog_posts import get_post
+
+    post = get_post(slug)
+    if post is None:
+        abort(404)
+    return render_template("blog_post.html", post=post)
 
 
 @bp.route("/shield")
 def shield_page():
-    return render_template("shield.html")
+    return render_template("shield.html", pool_stats=_pool_stats())
 
 
 @bp.route("/axiom")
@@ -594,7 +634,8 @@ _SITEMAP_XML_PATHS = (
     "/catalog", "/agent-card", "/register-agent", "/toa", "/webbuilder",
     "/sinc", "/axiom", "/sin-airdrop",
     "/x402-live", "/live", "/register", "/audit-express",
-    "/terms", "/privacy", "/security", "/shield", "/sitemap",
+    "/terms", "/privacy", "/security", "/shield", "/sitemap", "/seal", "/blog",
+    "/blog/memory-protection",
 )
 
 

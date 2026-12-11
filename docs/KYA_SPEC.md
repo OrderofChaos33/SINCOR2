@@ -19,19 +19,35 @@ Drop-in trust layer on inbound fabric. Does not replace `/v1/a2a/register`.
    off-chain attestations — it does NOT carry the off-chain states; its state
    machine is documented below.
 
-## Prices / fee constants (READ CAREFULLY — two sources disagree)
+## Prices / fee constants (RESOLVED 2026-12-06 — one price book)
 
-The spec line "Min stake: 10 AXM. Verify fee: 2 AXM" matches only ONE source.
-Both are recorded here verbatim; the mismatch is real and unresolved as of
-2026-10-13:
+Single source of truth: `src/sincor2/kya/pricing.py` `PRICE_BOOK`.
+Canonical values: **2 AXM verify fee, 10 AXM minimum stake**
+(`kya_verify: {axm: 2, usdc: 5, usd_card: 9, stake_axm_min: 10}`;
+`kya_list` is free: axm 0.)
 
-- `src/sincor2/kya_registry.py` lines 21-22 (module-level live registry) AND
-  `src/sincor2/kya/registry.py` line 17-18 (kya package registry):
-  `MIN_STAKE_WEI = 10 * 10**18`, `VERIFY_FEE_WEI = 2 * 10**18`
-  → 10 AXM minimum stake, 2 AXM verify fee.
-- `src/sincor2/kya/pricing.py` `PRICE_BOOK` says something different:
-  `kya_verify: {axm: 25, usdc: 5, usd_card: 9, stake_axm_min: 50}` → 25 AXM
-  verify, 50 AXM minimum stake. (`kya_list` is free: axm 0.)
+Both registries derive their wei constants from the book via the
+`kya_verify_fee_wei()` / `kya_min_stake_wei()` helpers in pricing.py —
+neither hardcodes a price:
+
+- `src/sincor2/kya/registry.py` (canonical registry):
+  `VERIFY_FEE_WEI = kya_verify_fee_wei()`,
+  `MIN_STAKE_WEI = kya_min_stake_wei()`.
+- `src/sincor2/kya_registry.py` (LEGACY registry, see docs/TRUST_STACK.md):
+  same derivation.
+
+History: until 2026-12-06 both registries hardcoded
+`MIN_STAKE_WEI = 10 * 10**18` / `VERIFY_FEE_WEI = 2 * 10**18` (10 AXM
+minimum stake, 2 AXM verify fee) against the book's 25 / 50 — the
+two-price contradiction first recorded here 2026-10-13. Founder
+decision 2026-12-06: PRICE_BOOK is the single source; the registries
+derive from it. TOA decision 2026-12-10 set the book's values:
+the book was repriced DOWN to the live operational 2 / 10 rather
+than raising the registries to 25 / 50.
+Regression coverage: `tests/pytest/test_kya_single_price_book.py`
+(includes an AST scan that fails if either registry assigns these
+constants from anything but a pricing-helper call).
+
 - Other PRICE_BOOK entries: `sla_epoch` axm 8 (300s interval),
   `sadas_month` axm 40 (10 AXM discount if verified), `quest_reward_axm` 15,
   `escrow_take_bps` 150, `chain_id` 8453, settlement "AXM first, USDC second,

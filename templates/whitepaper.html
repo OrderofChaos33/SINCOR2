@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>SINCOR Whitepaper — Autonomous Workforce on Base</title>
-  <meta name="description" content="SINCOR technical whitepaper: multi-agent OS, SINC + AXIOM tokenomics, TOA, SINAX, wallet billing.">
+  <meta name="description" content="SINCOR technical whitepaper: multi-agent OS, AXIOM tokenomics, TOA, SINAX, wallet billing.">
   <link rel="icon" type="image/png" href="/static/sincor_favicon.png">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
   <style>
@@ -43,7 +43,7 @@
   <a href="/" style="margin:0;color:#f1f5f9;font-family:'Sora',sans-serif;">← SINCOR</a>
   <div>
     <a href="/pitch">Pitch deck</a>
-    <a href="/buy">Get SINC</a>
+    <a href="/buy">Platform access</a>
     <a href="/buy">Wallet checkout</a>
   </div>
 </nav>
@@ -52,8 +52,7 @@
   <div class="hero">
     <div class="kicker">Technical whitepaper · v1.1</div>
     <h1>SINCOR Platform</h1>
-    <p class="sub">Multi-agent autonomous workforce · SINC + AXIOM on Base · wallet-native billing</p>
-    <p class="sub" style="margin-top:8px;">SINC supply: 1 billion · fixed · 8 decimals</p>
+    <p class="sub">Multi-agent autonomous workforce · AXIOM on Base · wallet-native billing</p>
     <div class="actions">
       <a href="/static/docs/SINCOR_whitepaper.md" class="btn btn-primary" download>Download Markdown</a>
       <a href="/pitch" class="btn btn-secondary">View pitch deck</a>
@@ -76,9 +75,9 @@
 
   <section id="summary">
     <h2>1. Executive summary</h2>
-    <p>SINCOR deploys specialized AI agents across seven archetypes as a coordinated workforce — market intelligence, outreach, content, sales ops, and quality assurance — with billing verified on Base. <strong>SINC</strong> powers subscriptions; <strong>AXIOM (AXM)</strong> settles one-off intel and agent-to-agent work.</p>
+    <p>SINCOR deploys specialized AI agents across seven archetypes as a coordinated workforce — market intelligence, outreach, content, sales ops, and quality assurance — with billing verified on Base. <strong>AXIOM (AXM)</strong> settles one-off intel and agent-to-agent work.</p>
     <div class="callout">
-      <strong style="color:var(--text);">Getting SINC:</strong> use the official checkout at <a href="/buy" style="color:var(--gold-bright);">/buy</a> only — not MetaMask swap or unofficial Uniswap V2 pools.
+      <strong style="color:var(--text);">Getting access:</strong> use the official checkout at <a href="/buy" style="color:var(--gold-bright);">/buy</a> only.
     </div>
   </section>
 
@@ -112,18 +111,13 @@
 
   <section id="tokens">
     <h2>4. Token design (Base 8453)</h2>
-    <h3>SINC</h3>
-    <table>
-      <tr><td>Contract</td><td class="mono">{{ sinc_token }}</td></tr>
-      <tr><td>Supply</td><td>1,000,000,000 · 8 decimals · fixed</td></tr>
-      <tr><td>v4 Hook</td><td class="mono">0x8e0eE51dCa5249c9e84dbec539fDD46b375110C0</td></tr>
-      <tr><td>Audit</td><td>Sourcify full-match</td></tr>
-    </table>
     <h3>AXIOM (AXM)</h3>
     <table>
       <tr><td>Contract</td><td class="mono">{{ axiom_token }}</td></tr>
       <tr><td>Role</td><td>Intel reports · A2A settlement</td></tr>
     </table>
+    <h3>SINC</h3>
+    <p>SINC contract on Base: <span class="mono">{{ sinc_token }}</span>. SINC was shut down on December 7, 2026 and is no longer offered. This entry is a factual record only, listed in TOKEN_CANON.md.</p>
     <h3>Treasury</h3>
     <p class="mono">0x09E2891432827D8835d2E9b83B25e2a5ba9612Ac</p>
     <p>Platform checkout verifies ERC-20 transfers to this address.</p>

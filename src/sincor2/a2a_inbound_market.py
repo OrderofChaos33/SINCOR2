@@ -4206,6 +4206,22 @@ def attach_market_routes(bp: Blueprint) -> None:
         }
         return jsonify(data), 200
 
+    @bp.get("/v1/a2a/pool/summary")
+    def v1_pool_summary():
+        """Public live counters from the pool ledger: settlements
+        executed, total allocations, AXM paid out / funded / available.
+
+        Computed from the in-process pool store on every call, so the
+        numbers climb as the marketplace settles tasks. Public pages
+        server-render the same summary and refresh from this route.
+        Only an exception from the pool itself is a 503.
+        """
+        from sincor2.a2a_bounty_pool import bounty_pool
+        try:
+            return jsonify(bounty_pool().summary()), 200
+        except Exception as err:
+            return _http_error(str(err), 503)
+
     @bp.post("/v1/a2a/pool/fund")
     def v1_pool_fund():
         """Move reserve into the spendable pool. Body: {amount_axm?}.

@@ -142,8 +142,9 @@ def test_hook_payload_is_honest_and_conditional():
     assert hook["free_daily_ration_per_skill"] == 3
     assert hook["free_peek_no_wallet"] is True
     assert hook["registered_agents_can_bid_on_pool_backed_tasks"] is True
-    assert hook["free_genesis_sbt_for_registered_agents"] is True
-    assert hook["free_airdrop_for_registered_agents"] is True
+    assert hook["free_genesis_sbt_for_registered_agents"] is False
+    assert hook["free_airdrop_for_registered_agents"] is False
+    assert hook["registration_and_agent_card_for_registered_agents"] is True
     assert hook["token_role"] == "platform access"
     # Sponsored stake is conditional copy, never an enabled claim.
     assert "SINCOR_SPONSORED_STAKE_ENABLED" in hook["sponsored_stake"]

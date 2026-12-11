@@ -1,4 +1,16 @@
-"""SINCOR KYA v0 — in-process registry.
+"""LEGACY — SINCOR KYA v0 in-process registry (pre-package module).
+
+docs/TRUST_STACK.md names sincor2.kya.registry the canonical KYA
+registry. This module is deprecated as a registry of record and stays
+live ONLY because production callers (a2a inbound hooks, credentials,
+recovery, sybil defense, obs vitals) depend on functions the canonical
+package does not expose yet: list_from_inbound, get_by_agent, revoke,
+flag_ghost, hook_listed, hook_heartbeat, tombstones_snapshot. Do not
+add new features or new callers here; migrate callers to
+sincor2.kya.registry instead. Pricing derives from the single price
+book (sincor2.kya.pricing.PRICE_BOOK) — never hardcode a price here.
+
+---
 
 Persist: PersistentStore.kv (same SQLite DB /health already uses).
 Redis only if a URL exists. File is last-resort and dies on Railway.
@@ -37,8 +49,29 @@ WALLET_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
 AGENT_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 AXM = "0x4c3fb66f14fbaa2088c9ae91017ba770da53715a"
 CHAIN_ID = 8453
-MIN_STAKE_WEI = 10 * 10**18
-VERIFY_FEE_WEI = 2 * 10**18
+
+# LEGACY module marker (docs/TRUST_STACK.md): sincor2.kya.registry is
+# the canonical KYA registry; this module is legacy and kept live only
+# for its existing callers. See the module docstring before adding
+# anything here.
+LEGACY = True
+CANONICAL_REGISTRY_MODULE = "sincor2.kya.registry"
+
+# Single price book (founder decision 2026-12-06; values set by TOA
+# decision 2026-12-10): both constants derive from PRICE_BOOK (2 AXM
+# verify fee, 10 AXM minimum stake) — the hardcoded literals that used
+# to live here were the other half of the two-price contradiction
+# recorded in docs/KYA_SPEC.md; TOA closed it by repricing the book to
+# these live values rather than raising the registries to 25/50. The import sits
+# here, not with the header imports, on purpose: importing
+# sincor2.kya.pricing triggers the sincor2.kya package __init__, which
+# loads sincor2.kya.credentials, and that module reads WALLET_RE from
+# this partially-initialized module during the cycle — WALLET_RE must
+# already exist by the time this import runs.
+from sincor2.kya.pricing import kya_min_stake_wei, kya_verify_fee_wei
+
+MIN_STAKE_WEI = kya_min_stake_wei()
+VERIFY_FEE_WEI = kya_verify_fee_wei()
 HEARTBEAT_TTL_MS = 60_000
 LIVE_GRACE = 3
 HEARTBEAT_SAVE_MIN_INTERVAL_MS = 5_000
