@@ -19,6 +19,7 @@
     <meta name="twitter:image" content="https://getsincor.com/static/sincor_og_1200x630.jpg">
     <link rel="icon" type="image/png" href="/static/sincor_favicon.png">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Sora:wght@600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/sincor-pro.css">
     <style>
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
         :root {
@@ -37,26 +38,9 @@
             color: var(--text);
             font-family: 'Inter', sans-serif;
             min-height: 100vh;
+            line-height: normal;
         }
         h1, h2 { font-family: 'Sora', sans-serif; }
-        nav {
-            background: rgba(10,12,16,0.95);
-            border-bottom: 1px solid var(--border);
-            padding: 16px 32px;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-        }
-        .nav-logo {
-            font-size: 20px;
-            font-weight: 700;
-            color: #fff;
-            text-decoration: none;
-            font-family: monospace;
-        }
-        .nav-logo span { color: var(--gold-bright); }
-        .nav-back { color: var(--muted); text-decoration: none; font-size: 14px; }
-        .nav-back:hover { color: var(--text); }
 
         .hero {
             text-align: center;
@@ -306,10 +290,7 @@
     </style>
 </head>
 <body>
-    <nav>
-        <a href="/" class="nav-logo">SINC<span>OR</span></a>
-        <a href="/" class="nav-back">← Back to Home</a>
-    </nav>
+{% include "_pro_nav.html" %}
 
     <div class="hero">
         <div class="hero-eyebrow">Simple, Honest Pricing</div>
@@ -534,5 +515,6 @@
             </div>
         </div>
     </div>
+{% include "_pro_footer.html" %}
 </body>
 </html>
