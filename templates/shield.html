@@ -38,6 +38,7 @@
   }
 }
 </script>
+<link rel="stylesheet" href="/static/sincor-pro.css">
 <style>
 :root{--bg:#0a0908;--bg-2:#100e0b;--panel:#15120e;--panel-2:#1a1611;--gold:#c9a227;--gold-bright:#e9cb6a;--gold-pale:#f4e3ac;--ink:#f3ecdc;--muted:#b3a98f;--faint:#8a8069;--line:rgba(201,162,39,.24);--line-soft:rgba(201,162,39,.13);--radius:14px;}
 *{box-sizing:border-box;}
@@ -55,12 +56,6 @@ p{margin:0;}
 .btn-gold:hover{background:var(--gold-bright);}
 .btn-ghost{background:transparent;color:var(--ink);border-color:var(--line);}
 .btn-ghost:hover{border-color:var(--gold);color:var(--gold-pale);}
-.topnav{border-bottom:1px solid var(--line-soft);background:var(--bg-2);}
-.topnav-inner{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:16px 20px;flex-wrap:wrap;}
-.wordmark{font-family:"Oswald",sans-serif;font-size:24px;font-weight:700;letter-spacing:.14em;color:var(--ink);text-decoration:none;text-transform:uppercase;}
-.nav-links{display:flex;gap:22px;flex-wrap:wrap;}
-.nav-links a{color:var(--muted);text-decoration:none;font-family:"IBM Plex Mono",monospace;font-size:13px;letter-spacing:.14em;text-transform:uppercase;}
-.nav-links a:hover{color:var(--gold-pale);}
 .hero{padding:64px 0 56px;border-bottom:1px solid var(--line-soft);}
 .hero-eyebrow{display:flex;align-items:center;gap:12px;font-family:"IBM Plex Mono",monospace;font-size:13px;letter-spacing:.22em;text-transform:uppercase;color:var(--gold-bright);margin-bottom:18px;}
 .hero h1{font-size:clamp(38px,7vw,68px);color:var(--ink);max-width:18em;}
@@ -98,16 +93,7 @@ footer{border-top:1px solid var(--line-soft);padding:36px 0;background:var(--bg-
 </style>
 </head>
 <body>
-<nav class="topnav">
-<div class="wrap topnav-inner">
-<a class="wordmark" href="/">SINCOR</a>
-<div class="nav-links">
-<a href="/venom">Venom</a>
-<a href="/pricing">Pricing</a>
-<a href="/scan">Scan</a>
-</div>
-</div>
-</nav>
+{% include "_pro_nav.html" %}
 <header class="hero">
 <div class="wrap">
 <p class="hero-eyebrow">SINCOR Protection Shield</p>
@@ -205,7 +191,7 @@ footer{border-top:1px solid var(--line-soft);padding:36px 0;background:var(--bg-
 <footer>
 <div class="wrap foot-inner">
 <p>© SINCOR Business Solutions</p>
-<p class="foot-links"><a href="/terms">Terms</a><a href="/privacy">Privacy</a></p>
+<p class="foot-links"><a href="/venom">VENOM</a><a href="/shield">Shield</a><a href="/seal">SEAL</a><a href="/store">Store</a><a href="/marketplace">Marketplace</a><a href="/products">Products</a><a href="/pricing">Pricing</a><a href="/blog">Blog</a><a href="/live">Live</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></p>
 </div>
 </footer>
 <script>
