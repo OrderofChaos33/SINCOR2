@@ -240,7 +240,7 @@ SKU_PRODUCTS: tuple[dict, ...] = (
             "Ongoing protection* — Flagship: nested defensive swarms keep watch over the remediated surface for twelve months after the fix, so the cure is guarded, not just delivered",
             "Setup included on every engagement — a $5,000 value",
             "Pilot — 100% credited toward the Flagship BITE within 30 days of Pilot delivery: the Pilot is the on-ramp, never a sunk cost",
-            "Continuous coverage beyond the engagement lives inside PARAHELION, the flagship above these reviews, where AntiVenom, the nested swarms, and the roving fixer agents run for a full year (see the next step below)",
+            "Continuous coverage beyond the engagement runs as ANTIVENOM Roving, the monthly patrol (Sentinel / Warden / Apex, named with its monthly tiers on /venom), and the full fortress year lives inside PARAHELION, the flagship above these reviews, where AntiVenom, the nested swarms, and the roving fixer agents run for a full year (see the next step below)",
             "Free add-on with any BITE engagement: the VENOM MCP Server Scanner (static analysis + SHA-256 schema pinning + SARIF report) for one MCP server",
         ),
         "note": (

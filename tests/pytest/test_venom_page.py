@@ -50,21 +50,32 @@ def test_venom_page_keeps_approved_content(venom_html):
 
 
 def test_venom_page_has_no_sub_3500_tiers(venom_html):
+    # Checkout-consistency fix 2026-12-07 (§4a): ANTIVENOM Roving tier
+    # names and prices (Sentinel $497 / Warden $1,497 / Apex $2,997)
+    # are now public copy on this page — see
+    # test_venom_page_roving_tiers_are_public below. What must still
+    # never render: the Indie tier and the Roving PayPal plan IDs
+    # (the catalog options stay unlisted).
     for gone in (
         "Indie Review",
         "Start an Indie Review",
         "$500–$1,500",
         "R9PDKK8FJJ65W",  # Indie BITE checkout link
-        "Sentinel",
-        "Warden",
-        "$497",
-        "$1,497",
-        "$2,997",
         "P-03U19506VV3585142NMAW3HA",  # ANTIVENOM Sentinel plan
         "P-9HC01350EL644452DNMAW36A",  # ANTIVENOM Warden plan
         "P-4EG74993N9052081ENMAW4RQ",  # ANTIVENOM Apex plan
     ):
         assert gone not in venom_html, gone
+
+
+def test_venom_page_roving_tiers_are_public(venom_html):
+    # New canon (§4a, 2026-12-07): Roving is the ongoing patrol, sold
+    # by the month at the three canon prices; the false denial is gone.
+    assert "ANTIVENOM Roving is the ongoing patrol, sold by the month" in venom_html
+    assert "Sentinel at $497" in venom_html
+    assert "Warden at $1,497" in venom_html
+    assert "Apex at $2,997" in venom_html
+    assert "not sold separately or by the month" not in venom_html
 
 
 def test_venom_page_pilot_and_flagship_are_buyable(venom_html):

@@ -331,12 +331,18 @@ VENOM_ALL_INSTRUMENTS = VENOM_RESTORED_INSTRUMENTS + VENOM_HIDDEN_INSTRUMENTS
 REMOVED_TIER_STRINGS = (
     "Indie Review",
     "Indie BITE",
+)
+
+# Checkout-consistency fix 2026-12-07 (§4a): ANTIVENOM Roving is no
+# longer a removed/hidden tier in copy — /venom publicly names it as
+# the monthly patrol (Sentinel $497 / Warden $1,497 / Apex $2,997).
+# Its PayPal plan IDs (VENOM_HIDDEN_INSTRUMENTS above) still never
+# render: the options stay unlisted in the catalog record.
+ROVING_PUBLIC_STRINGS = (
     "ANTIVENOM Roving",
-    "Sentinel",
-    "Warden",
-    "$497",
-    "$1,497",
-    "$2,997",
+    "Sentinel at $497",
+    "Warden at $1,497",
+    "Apex at $2,997",
 )
 
 # Every product priced under the $3,500 floor (monthly price for
@@ -388,6 +394,16 @@ def test_removed_tiers_absent_from_rendered_security_pages(client):
             assert instrument not in body, (path, instrument)
         for text in REMOVED_TIER_STRINGS:
             assert text not in body, (path, text)
+
+
+def test_venom_page_publicly_names_roving_tiers(client):
+    # New canon (§4a, 2026-12-07): /venom names ANTIVENOM Roving as the
+    # monthly patrol with its three priced tiers, and the old false
+    # denial ("not sold separately or by the month") is gone.
+    body = client.get("/venom").get_data(as_text=True)
+    for text in ROVING_PUBLIC_STRINGS:
+        assert text in body, text
+    assert "not sold separately or by the month" not in body
 
 
 def test_nothing_listed_under_3500(client):

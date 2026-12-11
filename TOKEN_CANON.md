@@ -34,7 +34,7 @@ Decision: **Official SINC floor is $0.15. $1.50 is not a floor.**
 | **Treasury** | [`0x09E2891432827D8835d2E9b83B25e2a5ba9612Ac`](https://basescan.org/address/0x09E2891432827D8835d2E9b83B25e2a5ba9612Ac) | — | — | Fees / A2A routing. Single EOA until multisig rotation. |
 | USDC (Base native) | `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913` | 6 | — | Stable routing only. |
 
-Official commercial buy path: **https://getsincor.com/buy**
+SINC status (founder decision, 2026-12-07): the SINC token is shut down. There is no official buy path, and SINC is not sold or used as a checkout currency.
 Price API: **https://getsincor.com/api/price/official** (live holder snapshot + $0.15 floor)
 
 ---
@@ -48,7 +48,7 @@ Price API: **https://getsincor.com/api/price/official** (live holder snapshot + 
 | **$1.50** | **Not the floor** | Legacy / planned concentrated-liquidity **ceiling / sell wall**. Never call this the official price. |
 | Spot | Official path only | Secondary quotes are not official. Aggregator junk is not official. |
 
-Plan reference prices (USD) stay $297 / $997 / $2,997. Convert to SINC at the $0.15 floor until a live official spot feed exists on the live token.
+Plan reference prices (USD) stay $297 / $997 / $2,997. Plans are billed in USD through PayPal. SINC is not a checkout currency.
 
 ---
 
@@ -71,12 +71,11 @@ Live-token allocation proofs are **MISSING**. Policy lock date 2026-09-01 showed
 ## COPY BLOCKS
 
 **One-liner**
-SINC is `0xe1D836087F6573b665d25CE088793E916D7892f8` on Base. Official floor $0.15 ($150M / 1B). Buy at getsincor.com/buy. Do not buy `0x9C8cd8…` or the V2 pool.
+SINC is `0xe1D836087F6573b665d25CE088793E916D7892f8` on Base. Official floor $0.15 ($150M / 1B). Do not buy `0x9C8cd8…` or the V2 pool.
 
 **X post**
 Live SINC (Base): `0xe1D836087F6573b665d25CE088793E916D7892f8`
 Official floor: $0.15 ($150M FDV / 1B)
-Buy: getsincor.com/buy
 Canon: github.com/OrderofChaos33/SINCOR2/blob/main/TOKEN_CANON.md
 Retired — do not buy: `0x9C8cd8d3961F445D653713dE65C6578bE11668e7`
 Rogue V2 pool: `0x85372932f9b151a076815d92cf71a97980ffd667`
