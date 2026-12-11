@@ -2964,11 +2964,15 @@ def attach_market_routes(bp: Blueprint) -> None:
 
         Query params: ``state`` (comma-separated), ``tags``
         (comma-separated, any-match), ``min_bounty`` (float AXM),
-        ``page`` (1-based), ``per_page`` (max 100). ``limit`` /
-        ``offset`` are accepted as an alternative slice selector:
-        when either is present it wins over ``page``/``per_page``
-        (``limit`` is clamped to the same max 100) and the response
-        reports the equivalent ``page``/``per_page``. Newest first.
+        ``page`` (1-based), ``per_page`` (max 100). ``limit`` is
+        accepted as an alternative spelling of ``per_page`` (clamped
+        to the same max 100; when both are supplied, ``limit`` wins);
+        ``page`` still selects the page, so ``page=2&limit=5`` is the
+        second page of five. ``offset`` is the explicit slice
+        selector: when present it wins over ``page`` and the response
+        reports the equivalent ``page``/``per_page`` (derived with
+        the limit-clamped ``per_page`` when both are supplied).
+        Newest first.
         The board is refreshed first so listings are never silently
         unbiddable (see refresh_stale_listings).
 
@@ -3006,10 +3010,10 @@ def attach_market_routes(bp: Blueprint) -> None:
             tasks = [t for t in tasks
                      if float(t.get("bounty_axm") or 0) >= min_bounty]
         total = len(tasks)
-        if offset is not None or limit is not None:
-            if limit is not None:
-                per_page = min(100, max(1, limit))
-            start = max(0, offset) if offset is not None else 0
+        if limit is not None:
+            per_page = min(100, max(1, limit))
+        if offset is not None:
+            start = max(0, offset)
             page = start // per_page + 1
         else:
             start = (page - 1) * per_page
