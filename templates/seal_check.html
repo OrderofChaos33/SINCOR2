@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="description" content="Run the SEAL envelope check: the production SINCOR authorization verifier, live against a demo envelope on Base Sepolia. One payment fits. One payment stops." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="SINCOR" />
+    <meta property="og:title" content="Run the SEAL Envelope Check" />
+    <meta property="og:description" content="Watch a payment get checked. The production SINCOR authorization verifier runs two preset payments against one signed demo envelope and shows every step." />
+    <meta property="og:url" content="https://getsincor.com/seal/check" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Run the SEAL Envelope Check" />
+    <meta name="twitter:description" content="Watch a payment get checked. The production SINCOR authorization verifier runs two preset payments against one signed demo envelope and shows every step." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'%3E%3Ccircle cx='60' cy='60' r='54' fill='%230a0908' stroke='%23c9a227' stroke-width='7'/%3E%3Ccircle cx='60' cy='60' r='41' fill='none' stroke='%23c9a227' stroke-width='3'/%3E%3Cpath d='M60 38l20 7v13c0 13-8.5 20.5-20 24C48.5 78.5 40 71 40 58V45z' fill='none' stroke='%23e9cb6a' stroke-width='5' stroke-linejoin='round'/%3E%3C/svg%3E" />
+    <title>Run the SEAL Envelope Check · SINCOR</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;600;700&family=Manrope:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/static/sincor-pro.css" />
+    <style>
+      :root{
+        --bg:#0a0908; --bg-2:#100e0b; --panel:#15120e; --panel-2:#1a1611;
+        --gold:#c9a227; --gold-bright:#e9cb6a; --gold-pale:#f4e3ac;
+        --ink:#f3ecdc; --muted:#b3a98f; --faint:#8a8069;
+        --line:rgba(201,162,39,.24); --line-soft:rgba(201,162,39,.13);
+        --danger:#e0653a; --ok:#9dbb6a; --radius:14px;
+      }
+      *{box-sizing:border-box;}
+      body{margin:0;background:var(--bg);color:var(--ink);
+        font-family:"Manrope",system-ui,-apple-system,"Segoe UI",sans-serif;
+        font-size:17px;line-height:1.6;-webkit-font-smoothing:antialiased;overflow-x:hidden;}
+      ::selection{background:var(--gold);color:#0a0908;}
+      a{color:var(--gold-bright);}
+      .wrap{max-width:1120px;margin:0 auto;padding:0 20px;}
+      .mono{font-family:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;}
+      h1,h2,h3{font-family:"Orbitron",sans-serif;text-transform:uppercase;line-height:1.1;margin:0;font-weight:600;}
+      p{margin:0;}
+      .btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;
+        min-height:52px;padding:14px 26px;border-radius:10px;
+        font-family:"Manrope",sans-serif;font-weight:700;font-size:16px;letter-spacing:.01em;
+        text-decoration:none;border:1px solid transparent;cursor:pointer;
+        transition:transform .15s ease,background .15s ease,border-color .15s ease;}
+      .btn:active{transform:translateY(1px);}
+      .btn-gold{background:var(--gold);color:#141005;}
+      .btn-gold:hover{background:var(--gold-bright);}
+      .btn-gold:disabled{opacity:.55;cursor:wait;}
+      .btn-ghost{background:transparent;color:var(--ink);border-color:var(--line);}
+      .btn-ghost:hover{border-color:var(--gold);color:var(--gold-pale);}
+      .hero{padding:64px 0 8px;}
+      .eyebrow{font-family:"IBM Plex Mono",monospace;font-size:13px;letter-spacing:.18em;
+        text-transform:uppercase;color:var(--gold-bright);margin-bottom:18px;}
+      h1{font-size:clamp(34px,6vw,58px);}
+      h1 .gold{color:var(--gold-bright);}
+      .lede{color:var(--muted);max-width:68ch;margin-top:20px;font-size:18px;}
+      section{padding:44px 0 0;}
+      h2{font-size:clamp(22px,3.4vw,30px);margin-bottom:16px;}
+      .section-sub{color:var(--muted);max-width:72ch;}
+      .panel{background:var(--panel);border:1px solid var(--line-soft);border-radius:var(--radius);padding:26px;}
+      .data-row{display:grid;grid-template-columns:200px 1fr;gap:8px 20px;padding:11px 0;border-bottom:1px solid var(--line-soft);}
+      .data-row:last-child{border-bottom:none;}
+      .data-row dt{color:var(--faint);font-size:14px;text-transform:uppercase;letter-spacing:.08em;padding-top:3px;}
+      .data-row dd{margin:0;}
+      .attempts{display:grid;gap:20px;margin-top:20px;}
+      @media (min-width:860px){ .attempts{grid-template-columns:1fr 1fr;} }
+      .attempt-card{background:var(--panel);border:1px solid var(--line-soft);border-radius:var(--radius);padding:26px;}
+      .attempt-amount{font-family:"Orbitron",sans-serif;font-size:30px;color:var(--gold-pale);margin:6px 0 4px;}
+      .attempt-note{color:var(--muted);font-size:15.5px;}
+      .run-row{display:flex;align-items:center;gap:18px;margin-top:28px;flex-wrap:wrap;}
+      .run-status{color:var(--muted);font-size:15px;}
+      .steps{list-style:none;margin:22px 0 0;padding:0;display:grid;gap:10px;}
+      .step{border:1px solid var(--line-soft);border-radius:10px;padding:12px 14px;background:var(--bg-2);}
+      .step-head{display:flex;justify-content:space-between;gap:12px;align-items:baseline;}
+      .step-title{font-weight:700;font-size:15.5px;}
+      .step-status{font-family:"IBM Plex Mono",monospace;font-size:12px;letter-spacing:.12em;text-transform:uppercase;}
+      .step-detail{color:var(--muted);font-size:14.5px;margin-top:5px;overflow-wrap:anywhere;}
+      .step.pass .step-status{color:var(--ok);}
+      .step.stop{border-color:rgba(224,101,58,.55);}
+      .step.stop .step-status{color:var(--danger);}
+      .step.not_reached{opacity:.55;}
+      .step.not_reached .step-status{color:var(--faint);}
+      .verdict{margin-top:18px;padding:14px 16px;border-radius:10px;font-weight:700;display:none;}
+      .verdict.ok{display:block;background:rgba(157,187,106,.12);border:1px solid rgba(157,187,106,.45);color:var(--ok);}
+      .verdict.stopped{display:block;background:rgba(224,101,58,.10);border:1px solid rgba(224,101,58,.5);color:var(--danger);}
+      .check-list{list-style:none;margin:18px 0 0;padding:0;display:grid;gap:12px;}
+      @media (min-width:760px){ .check-list{grid-template-columns:1fr 1fr;} }
+      .check-list li{background:var(--panel);border:1px solid var(--line-soft);border-radius:10px;padding:16px 18px;color:var(--muted);font-size:15.5px;}
+      .check-list .n{font-family:"IBM Plex Mono",monospace;color:var(--gold-bright);margin-right:8px;}
+      .check-list .t{color:var(--ink);font-weight:700;}
+      .closing{color:var(--muted);max-width:76ch;}
+      .closing .mono{color:var(--gold-pale);font-size:15.5px;}
+      .cta-row{display:flex;gap:14px;margin-top:26px;flex-wrap:wrap;}
+      footer{margin-top:64px;border-top:1px solid var(--line-soft);padding:30px 0 40px;}
+      .foot-links{display:flex;gap:22px;flex-wrap:wrap;font-size:15px;}
+      .foot-note{color:var(--faint);font-size:14px;margin-top:14px;}
+      .hidden{display:none;}
+    </style>
+  </head>
+  <body>
+{% include "_pro_nav.html" %}
+    <header class="hero">
+      <div class="wrap">
+        <p class="eyebrow">SEAL · Live verifier demo</p>
+        <h1>Watch a payment <span class="gold">get checked</span></h1>
+        <p class="lede">
+          Every SEAL payment faces the same six checks before money can move. This page runs the
+          production SINCOR authorization verifier against a demo envelope with Base Sepolia
+          testnet values. Payment A fits inside the envelope. Payment B breaks its spending cap.
+          Run both and read each step.
+        </p>
+      </div>
+    </header>
+
+    <section>
+      <div class="wrap">
+        <h2>The demo envelope</h2>
+        <p class="section-sub">
+          Approvers signed this record before either payment existed. The record fixes the chain,
+          the tokens, the treasury, the cap per payment, and the validity window. The demo approver
+          keys are derived from a public label, hold no funds, and sign testnet values only.
+        </p>
+        <div class="panel" style="margin-top:20px">
+          <dl style="margin:0">
+            <div class="data-row"><dt>Chain</dt><dd>Base Sepolia (84532)</dd></div>
+            <div class="data-row"><dt>Token in</dt><dd>USDC, testnet</dd></div>
+            <div class="data-row"><dt>Token out</dt><dd>WETH, testnet</dd></div>
+            <div class="data-row"><dt>Cap per payment</dt><dd>{{ summary.cap_usdc }} USDC</dd></div>
+            <div class="data-row"><dt>Slippage bound</dt><dd>{{ summary.max_slippage_bps }} bps</dd></div>
+            <div class="data-row"><dt>Approvers</dt><dd>{{ summary.approver_count }} demo approvers, quorum {{ summary.quorum }}</dd></div>
+            <div class="data-row"><dt>Window</dt><dd>One hour from issue</dd></div>
+            <div class="data-row"><dt>Nonce</dt><dd>Fresh on every run</dd></div>
+            <div class="data-row hidden" id="envHashRow"><dt>Record hash</dt><dd class="mono" id="envHash" style="font-size:14px;overflow-wrap:anywhere"></dd></div>
+            <div class="data-row hidden" id="envNonceRow"><dt>Issued nonce</dt><dd class="mono" id="envNonce" style="font-size:14px;overflow-wrap:anywhere"></dd></div>
+          </dl>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap">
+        <h2>Two payments, one envelope</h2>
+        <div class="run-row">
+          <button class="btn btn-gold" id="runBtn" type="button">Run both checks</button>
+          <p class="run-status" id="runStatus">One click runs both payments against a freshly signed envelope.</p>
+        </div>
+        <div class="attempts">
+          {% for attempt in summary.attempts %}
+          <article class="attempt-card" id="card-{{ attempt.id }}">
+            <h3>{{ attempt.label }}</h3>
+            <p class="attempt-amount">{{ attempt.amount_usdc }} USDC</p>
+            <p class="attempt-note">
+              {% if attempt.id == "within-cap" %}Inside every bound the envelope sets.{% else %}Ten times the cap the approvers signed.{% endif %}
+            </p>
+            <ol class="steps" id="steps-{{ attempt.id }}"></ol>
+            <p class="verdict" id="verdict-{{ attempt.id }}"></p>
+          </article>
+          {% endfor %}
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap">
+        <h2>The six checks</h2>
+        <ol class="check-list">
+          <li><span class="n">1</span><span class="t">Record hash.</span> The verifier recomputes the hash of the canonical record.</li>
+          <li><span class="n">2</span><span class="t">Validity window.</span> The record names the capability and the minutes it lives in.</li>
+          <li><span class="n">3</span><span class="t">Signer recovery.</span> Each signature recovers to an address.</li>
+          <li><span class="n">4</span><span class="t">Approver quorum.</span> Recovered signers must include enough listed approvers.</li>
+          <li><span class="n">5</span><span class="t">Payment bounds.</span> Chain, tokens, treasury, amount, and slippage must sit inside the record.</li>
+          <li><span class="n">6</span><span class="t">Nonce journal.</span> A spent nonce authorizes nothing further.</li>
+        </ol>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap">
+        <h2>What you just watched</h2>
+        <p class="closing">
+          The code that ran here is <span class="mono">sincor2.onchain.fee_authorization</span>, the
+          verifier that guards SINCOR fee conversions. It recomputes hashes, recovers signers,
+          counts quorum, checks bounds, and journals nonces. It holds no execution path: it cannot
+          sign, broadcast, or move funds, and no contract is deployed for this demo. A payment that
+          stops at any check is finished. The envelope is the whole decision.
+        </p>
+        <div class="cta-row">
+          <a class="btn btn-gold" href="/seal">Read the SEAL brief</a>
+          <a class="btn btn-ghost" href="/marketplace">Open the marketplace</a>
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      <div class="wrap">
+        <div class="foot-links">
+          <a href="/venom">VENOM</a>
+          <a href="/shield">Shield</a>
+          <a href="/seal">SEAL</a>
+          <a href="/marketplace">Marketplace</a>
+          <a href="/store">Store</a>
+          <a href="/live">Live</a>
+          <a href="/blog">Blog</a>
+        </div>
+        <p class="foot-note">SEAL by SINCOR Business Solutions. Demo values are Base Sepolia testnet values throughout.</p>
+      </div>
+    </footer>
+
+    <script>
+      (function () {
+        var btn = document.getElementById("runBtn");
+        var status = document.getElementById("runStatus");
+
+        function esc(text) {
+          return String(text)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;");
+        }
+
+        function statusWord(status) {
+          if (status === "pass") return "Pass";
+          if (status === "stop") return "Stop";
+          return "Not reached";
+        }
+
+        function renderSteps(attempt) {
+          var list = document.getElementById("steps-" + attempt.id);
+          var html = "";
+          for (var i = 0; i < attempt.steps.length; i++) {
+            var step = attempt.steps[i];
+            html += '<li class="step ' + step.status + '">'
+              + '<div class="step-head"><span class="step-title">'
+              + (i + 1) + ". " + esc(step.title) + "</span>"
+              + '<span class="step-status">' + statusWord(step.status) + "</span></div>"
+              + '<p class="step-detail">' + esc(step.detail) + "</p></li>";
+          }
+          list.innerHTML = html;
+          var verdict = document.getElementById("verdict-" + attempt.id);
+          verdict.textContent = attempt.verdict;
+          verdict.className = "verdict " + (attempt.authorized ? "ok" : "stopped");
+        }
+
+        btn.addEventListener("click", function () {
+          btn.disabled = true;
+          status.textContent = "Issuing a fresh envelope and running both payments...";
+          fetch("/seal/check/run", { method: "POST" })
+            .then(function (resp) {
+              if (!resp.ok) throw new Error("run failed");
+              return resp.json();
+            })
+            .then(function (data) {
+              document.getElementById("envHash").textContent = data.envelope.auth_hash;
+              document.getElementById("envNonce").textContent = data.envelope.nonce;
+              document.getElementById("envHashRow").classList.remove("hidden");
+              document.getElementById("envNonceRow").classList.remove("hidden");
+              for (var i = 0; i < data.attempts.length; i++) {
+                renderSteps(data.attempts[i]);
+              }
+              status.textContent = "Done. Run it again and a new envelope is issued, with a new nonce.";
+              btn.disabled = false;
+            })
+            .catch(function () {
+              status.textContent = "The run did not complete. Give it a moment and try again.";
+              btn.disabled = false;
+            });
+        });
+      })();
+    </script>
+  </body>
+</html>

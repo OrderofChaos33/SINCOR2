@@ -580,6 +580,28 @@ def seal_page():
     return render_template("seal.html")
 
 
+@bp.route("/seal/check")
+def seal_check_page():
+    # Runnable SEAL envelope check: the page runs the production
+    # authorization verifier (sincor2.onchain.fee_authorization)
+    # against a demo envelope with Base Sepolia testnet values.
+    # Signing uses demo keys derived from a public label; they hold
+    # no funds and the verifier holds no execution path.
+    from sincor2.seal_demo import demo_summary
+
+    return render_template("seal_check.html", summary=demo_summary())
+
+
+@bp.route("/seal/check/run", methods=["POST"])
+@limiter.limit("30 per minute; 300 per hour")
+def seal_check_run():
+    # One run issues a fresh demo envelope and evaluates both preset
+    # payments against it.  Pure verification: no broadcast, no funds.
+    from sincor2.seal_demo import run_demo_checks
+
+    return jsonify(run_demo_checks())
+
+
 @bp.route("/blog")
 def blog_index():
     # View-only blog: articles, updates, and press releases live as data
@@ -634,7 +656,7 @@ _SITEMAP_XML_PATHS = (
     "/catalog", "/agent-card", "/register-agent", "/toa", "/webbuilder",
     "/sinc", "/axiom", "/sin-airdrop",
     "/x402-live", "/live", "/register", "/audit-express",
-    "/terms", "/privacy", "/security", "/shield", "/sitemap", "/seal", "/blog",
+    "/terms", "/privacy", "/security", "/shield", "/sitemap", "/seal", "/seal/check", "/blog",
     "/blog/memory-protection",
 )
 
