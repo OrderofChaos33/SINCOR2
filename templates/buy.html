@@ -274,6 +274,8 @@
         .contact-note h4 { color: var(--green); font-size: 17px; font-weight: 700; margin-bottom: 6px; }
         .contact-note p { color: var(--muted); font-size: 14px; }
         .contact-note a { color: var(--gold-bright); text-decoration: none; }
+    .paypal-alt { display: inline-block; margin-top: 8px; color: #ffc439; font-weight: 600; text-decoration: none; }
+    .paypal-alt:hover { text-decoration: underline; }
     </style>
 </head>
 <body>
@@ -284,35 +286,41 @@
     </nav>
 
     <div class="hero">
-        <div class="badge">✓ Checkout runs through PayPal</div>
+        <div class="badge">✓ Checkout runs through {{ pay_rails }}</div>
         <h1>Get <span>SINCOR</span> Packs,<br>Downloads &amp; Plans</h1>
-        <p>B2B skill packs, digital downloads, and 30-day plans. Every button opens the PayPal checkout for that exact item.</p>
+        <p>B2B skill packs, digital downloads, and 30-day plans. Each item has a live checkout at the server price, through {{ pay_rails }}.</p>
     </div>
 
     <div id="payment-status"></div>
 
+    {% if sales_tax_note %}
+    <div class="rail-note" id="sales-tax-note">
+        <strong>Sales tax:</strong> {{ sales_tax_note }}
+    </div>
+    {% endif %}
+
     <div class="rail-note" id="b2b-packs">
-        <strong>Checkout desk:</strong> PayPal handles every payment on this page. The prices below are the live prices, and each link opens the PayPal payment page for that pack.
+        <strong>Checkout desk:</strong> Payments are handled through {{ pay_rails }}. The prices below are the live prices, and each link opens the payment page for that pack.
         <div class="b2b-grid">
             <div class="b2b-pack">
                 <h4>Credentialing Launch — $297</h4>
                 <p>Credentialing intake + adapter scoping for your first regulated workflow.</p>
-                <a href="/rail/pay/rail-pack-credentialing_launch">Start checkout →</a>
+                <a href="/rail/pay/rail-pack-credentialing_launch">Start checkout →</a>{% if paypal_enabled %} <a class="paypal-alt" href="/checkout/rail-pack-credentialing_launch">or pay with PayPal →</a>{% endif %}
             </div>
             <div class="b2b-pack">
                 <h4>Compliance Operations — $997</h4>
                 <p>Compliance operations pack — intake, owner review, and a human-reviewed deliverable.</p>
-                <a href="/rail/pay/rail-pack-chroma_compliance">Start checkout →</a>
+                <a href="/rail/pay/rail-pack-chroma_compliance">Start checkout →</a>{% if paypal_enabled %} <a class="paypal-alt" href="/checkout/rail-pack-chroma_compliance">or pay with PayPal →</a>{% endif %}
             </div>
             <div class="b2b-pack">
                 <h4>SADAS Execution — $2,997</h4>
                 <p>Tailored deployment pack for regulated operations — scoped from your intake, with owner review.</p>
-                <a href="/rail/pay/rail-pack-sadas_execution">Start checkout →</a>
+                <a href="/rail/pay/rail-pack-sadas_execution">Start checkout →</a>{% if paypal_enabled %} <a class="paypal-alt" href="/checkout/rail-pack-sadas_execution">or pay with PayPal →</a>{% endif %}
             </div>
             <div class="b2b-pack">
                 <h4>WebBuilder Site — $497</h4>
                 <p>A business website designed and built through the WebBuilder studio.</p>
-                <a href="/rail/pay/rail-pack-webbuilder_site">Start checkout →</a>
+                <a href="/rail/pay/rail-pack-webbuilder_site">Start checkout →</a>{% if paypal_enabled %} <a class="paypal-alt" href="/checkout/rail-pack-webbuilder_site">or pay with PayPal →</a>{% endif %}
             </div>
         </div>
     </div>
@@ -334,16 +342,16 @@
             <div class="plan">
                 <div class="plan-label">SINCOR Starter</div>
                 <div class="plan-price"><sup>$</sup>297</div>
-                <div class="plan-period">per 30 days, billed through PayPal</div>
+                <div class="plan-period">per 30 days, billed through {{ pay_rails }}</div>
                 <div class="plan-desc">The entry plan for the SINCOR agent marketplace.</div>
                 <ul class="plan-features">
                     <li><span class="chk">✓</span>Agent roster up to 10 agents</li>
                     <li><span class="chk">✓</span>Marketplace access for your agents</li>
-                    <li><span class="chk">✓</span>Renew each period through PayPal</li>
+                    <li><span class="chk">✓</span>Renew each period through {{ pay_rails }}</li>
                 </ul>
                 <a class="btn-buy btn-buy-outline" href="/rail/pay/rail-sub-starter">
                     Start Starter — $297
-                </a>
+                </a>{% if paypal_enabled %} <a class="paypal-alt" href="/checkout/rail-sub-starter">or pay with PayPal →</a>{% endif %}
             </div>
 
             <!-- Professional -->
@@ -351,32 +359,32 @@
                 <div class="plan-badge-top">Most Popular</div>
                 <div class="plan-label">SINCOR Professional</div>
                 <div class="plan-price"><sup>$</sup>997</div>
-                <div class="plan-period">per 30 days, billed through PayPal</div>
+                <div class="plan-period">per 30 days, billed through {{ pay_rails }}</div>
                 <div class="plan-desc">Room to run a larger agent roster on the marketplace.</div>
                 <ul class="plan-features">
                     <li><span class="chk">✓</span>Agent roster up to 25 agents</li>
                     <li><span class="chk">✓</span>Marketplace access for your agents</li>
-                    <li><span class="chk">✓</span>Renew each period through PayPal</li>
+                    <li><span class="chk">✓</span>Renew each period through {{ pay_rails }}</li>
                 </ul>
                 <a class="btn-buy btn-buy-primary" href="/rail/pay/rail-sub-professional">
                     Start Professional — $997
-                </a>
+                </a>{% if paypal_enabled %} <a class="paypal-alt" href="/checkout/rail-sub-professional">or pay with PayPal →</a>{% endif %}
             </div>
 
             <!-- Enterprise -->
             <div class="plan">
                 <div class="plan-label">SINCOR Enterprise</div>
                 <div class="plan-price"><sup>$</sup>2,997</div>
-                <div class="plan-period">per 30 days, billed through PayPal</div>
+                <div class="plan-period">per 30 days, billed through {{ pay_rails }}</div>
                 <div class="plan-desc">The highest subscription tier, for large agent operations.</div>
                 <ul class="plan-features">
                     <li><span class="chk">✓</span>Highest roster tier</li>
                     <li><span class="chk">✓</span>Marketplace access for your agents</li>
-                    <li><span class="chk">✓</span>Renew each period through PayPal</li>
+                    <li><span class="chk">✓</span>Renew each period through {{ pay_rails }}</li>
                 </ul>
                 <a class="btn-buy btn-buy-outline" href="/rail/pay/rail-sub-enterprise">
                     Start Enterprise — $2,997
-                </a>
+                </a>{% if paypal_enabled %} <a class="paypal-alt" href="/checkout/rail-sub-enterprise">or pay with PayPal →</a>{% endif %}
             </div>
 
         </div>
@@ -390,19 +398,19 @@
                     <div class="icon">💼</div>
                     <h4>BI Template Pack — $97</h4>
                     <p>Templates for business reporting and dashboards.</p>
-                    <a href="/rail/pay/rail-pack-digital_bi_template_pack">Get it →</a>
+                    <a href="/rail/pay/rail-pack-digital_bi_template_pack">Get it →</a>{% if paypal_enabled %} <a class="paypal-alt" href="/checkout/rail-pack-digital_bi_template_pack">or pay with PayPal →</a>{% endif %}
                 </div>
                 <div class="what-item">
                     <div class="icon">🤖</div>
                     <h4>AI Agent Bundle — $297</h4>
                     <p>A bundle of agent workflow assets for agent builders.</p>
-                    <a href="/rail/pay/rail-pack-digital_ai_agent_bundle">Get it →</a>
+                    <a href="/rail/pay/rail-pack-digital_ai_agent_bundle">Get it →</a>{% if paypal_enabled %} <a class="paypal-alt" href="/checkout/rail-pack-digital_ai_agent_bundle">or pay with PayPal →</a>{% endif %}
                 </div>
                 <div class="what-item">
                     <div class="icon">📈</div>
                     <h4>Growth Forecast Template — $147</h4>
                     <p>A planning template for growth forecasting.</p>
-                    <a href="/rail/pay/rail-pack-digital_growth_forecast">Get it →</a>
+                    <a href="/rail/pay/rail-pack-digital_growth_forecast">Get it →</a>{% if paypal_enabled %} <a class="paypal-alt" href="/checkout/rail-pack-digital_growth_forecast">or pay with PayPal →</a>{% endif %}
                 </div>
             </div>
         </div>

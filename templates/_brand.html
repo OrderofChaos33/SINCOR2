@@ -1,0 +1,28 @@
+<a class="sp-brand {{ brand_class|default('') }}" href="/" aria-label="SINCOR Business Solutions — home">
+  {% set gid = mark_gradient_id|default('sg') %}
+  <svg class="sp-mark" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id="{{ gid }}" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+        <stop stop-color="#f6d57e"></stop>
+        <stop offset="0.5" stop-color="#d4a94e"></stop>
+        <stop offset="1" stop-color="#9a7426"></stop>
+      </linearGradient>
+      <linearGradient id="{{ gid }}-fill" x1="32" y1="6" x2="32" y2="58" gradientUnits="userSpaceOnUse">
+        <stop stop-color="#1c1812"></stop>
+        <stop offset="1" stop-color="#0a0908"></stop>
+      </linearGradient>
+      <radialGradient id="{{ gid }}-glow" cx="32" cy="33" r="21" gradientUnits="userSpaceOnUse">
+        <stop stop-color="#d4a94e" stop-opacity="0.42"></stop>
+        <stop offset="0.65" stop-color="#d4a94e" stop-opacity="0.08"></stop>
+        <stop offset="1" stop-color="#d4a94e" stop-opacity="0"></stop>
+      </radialGradient>
+    </defs>
+    <path d="M32 3 57 17.5v29L32 61 7 46.5v-29L32 3Z" fill="url(#{{ gid }}-fill)" stroke="url(#{{ gid }})" stroke-opacity="0.75" stroke-width="1.6"></path>
+    <circle cx="32" cy="33" r="21" fill="url(#{{ gid }}-glow)"></circle>
+    <image href="/static/sincor_spider_mark.webp" x="8" y="8" width="48" height="48" preserveAspectRatio="xMidYMid meet" style="filter: drop-shadow(0 0 1.2px rgba(246, 213, 126, 0.7)) drop-shadow(0 0 3px rgba(212, 169, 78, 0.3));"></image>
+  </svg>
+  <span class="sp-wordmark">
+    <span class="sp-wordmark-name">SINCOR</span>
+    <span class="sp-wordmark-sub">Business Solutions</span>
+  </span>
+</a>

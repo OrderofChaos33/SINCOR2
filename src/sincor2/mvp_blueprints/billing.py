@@ -222,9 +222,7 @@ def _x402_peek_response(resource_id):
 
 @bp.route('/buy', methods=['GET'])
 def buy_page():
-    """Platform checkout — SINC + AXM on Base (default). Legacy Stripe if explicitly enabled."""
-    if fiat_payments_enabled() and STRIPE_AVAILABLE and stripe_processor and stripe_processor.enabled:
-        return render_template('buy_converting.html')
+    """Platform checkout — USDC on Base (x402) with PayPal for fiat buyers."""
     # D2 item 6: buy.html is the rewired rail offer (10 /rail/pay links);
     # buy_tokens.html (0 rail links) was the legacy token page.
     return render_template('buy.html')

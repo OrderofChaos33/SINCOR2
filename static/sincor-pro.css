@@ -61,15 +61,29 @@ body {
   max-width: var(--maxw); margin: 0 auto; padding: 14px 24px;
   display: flex; align-items: center; gap: 28px;
 }
-.sp-brand { display: inline-flex; align-items: center; text-decoration: none; }
-/* The hornet lockup already contains the full "SINCOR Business Solutions"
-   lettering, so the brand anchor is image-only — no adjacent wordmark text. */
-.sp-brand img {
-  height: 58px; width: auto; display: block; background: #000;
-  border-radius: 10px; border: 1px solid rgba(212, 169, 78, 0.4);
-  box-shadow: 0 0 20px rgba(212, 169, 78, 0.22);
+.sp-brand { display: inline-flex; align-items: center; gap: 12px; text-decoration: none; }
+.sp-mark { width: 44px; height: 44px; flex: none; filter: drop-shadow(0 0 10px rgba(212, 169, 78, 0.18)); }
+.sp-wordmark { display: flex; flex-direction: column; line-height: 1; }
+.sp-wordmark-name {
+  font-family: var(--font-display); font-weight: 800; font-size: 21px;
+  letter-spacing: 0.16em; color: var(--text); white-space: nowrap;
 }
-.sp-footer .sp-brand img { height: 86px; }
+.sp-wordmark-sub {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 8px; font-weight: 600;
+  letter-spacing: 0.34em; text-transform: uppercase; color: var(--gold);
+  margin-top: 6px; white-space: nowrap;
+}
+.sp-footer .sp-brand { display: inline-flex; margin-bottom: 16px; }
+.sp-footer .sp-mark { width: 52px; height: 52px; }
+.sp-footer .sp-wordmark-name { font-size: 28px; }
+.sp-footer .sp-wordmark-sub { font-size: 9px; }
+@media (max-width: 560px) {
+  .sp-brand { gap: 9px; }
+  .sp-mark { width: 32px; height: 32px; }
+  .sp-wordmark-name { font-size: 17px; letter-spacing: 0.1em; }
+  .sp-wordmark-sub { display: none; }
+}
 .sp-links { display: flex; gap: 16px; margin-left: auto; align-items: center; }
 .sp-links a { color: var(--text-dim); text-decoration: none; font-size: 14px; font-weight: 500; white-space: nowrap; }
 .sp-links a:hover { color: var(--gold-bright); }

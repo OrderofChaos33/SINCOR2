@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Checkout — {{ resource.name }} — SINCOR</title>
+    <meta name="robots" content="noindex">
+    <link rel="icon" type="image/svg+xml" href="/static/sincor_favicon.png">
+    <style>
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+        :root {
+            --bg: #0a0c10; --surface: #141a23; --surface2: #1a2230;
+            --border: rgba(255,255,255,0.08); --gold: #d4a94e; --gold-bright: #f0c664;
+            --green: #3ddc84; --text: #e2e8f0; --muted: #8b98ab; --red: #f87171;
+        }
+        body { background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; min-height: 100vh; }
+        nav { border-bottom: 1px solid var(--border); padding: 16px 32px; display: flex; justify-content: space-between; align-items: center; }
+        .logo { font-family: monospace; font-size: 20px; font-weight: 700; color: #fff; text-decoration: none; }
+        .logo span { color: var(--gold-bright); }
+        nav a.back { color: var(--muted); text-decoration: none; font-size: 14px; }
+        main { max-width: 720px; margin: 0 auto; padding: 48px 20px 96px; }
+        h1 { font-size: 28px; margin-bottom: 6px; }
+        .sub { color: var(--muted); margin-bottom: 28px; line-height: 1.6; }
+        .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 24px; margin-bottom: 20px; }
+        .card h2 { font-size: 16px; margin-bottom: 16px; color: var(--gold-bright); }
+        .price-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--border); }
+        .price-row:last-child { border-bottom: none; font-weight: 700; }
+        .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; margin-left: 8px; }
+        .badge.exempt { background: rgba(61,220,132,0.12); color: var(--green); border: 1px solid rgba(61,220,132,0.3); }
+        .badge.taxable { background: rgba(212,169,78,0.12); color: var(--gold-bright); border: 1px solid rgba(212,169,78,0.3); }
+        label { display: block; font-size: 13px; color: var(--muted); margin: 14px 0 6px; }
+        input[type=text], input[type=email], select, textarea {
+            width: 100%; padding: 12px 14px; background: var(--surface2); border: 1px solid var(--border);
+            border-radius: 8px; color: var(--text); font-size: 15px; font-family: inherit;
+        }
+        input:focus, select:focus, textarea:focus { outline: none; border-color: var(--gold); }
+        .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+        .grid3 { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 14px; }
+        @media (max-width: 620px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
+        .check { display: flex; gap: 10px; align-items: flex-start; margin: 18px 0 6px; color: var(--text); font-size: 14px; }
+        .check input { margin-top: 3px; width: 18px; height: 18px; accent-color: var(--gold); }
+        .note { color: var(--muted); font-size: 13px; line-height: 1.6; margin-top: 8px; }
+        .error { background: rgba(248,113,113,0.1); border: 1px solid rgba(248,113,113,0.4); color: var(--red); padding: 14px 16px; border-radius: 10px; margin-bottom: 18px; }
+        .ok { background: rgba(61,220,132,0.08); border: 1px solid rgba(61,220,132,0.3); color: var(--green); padding: 14px 16px; border-radius: 10px; margin-bottom: 18px; }
+        #exemption-fields { display: none; border-top: 1px dashed var(--border); margin-top: 18px; padding-top: 8px; }
+        #exemption-fields.open { display: block; }
+        .attestation { background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 14px; font-size: 12px; color: var(--muted); line-height: 1.6; margin-top: 12px; }
+        button { width: 100%; margin-top: 24px; padding: 16px; border: none; border-radius: 10px; background: var(--gold); color: #14100a; font-size: 16px; font-weight: 800; cursor: pointer; }
+        button:hover { background: var(--gold-bright); }
+        .usdc { display: block; text-align: center; margin-top: 14px; color: var(--gold-bright); text-decoration: none; font-weight: 600; }
+    </style>
+</head>
+<body>
+<nav>
+    <a class="logo" href="/">SINC<span>OR</span></a>
+    <a class="back" href="/buy">← Back to buy</a>
+</nav>
+
+<main>
+    <h1>Checkout — {{ resource.name }}</h1>
+    <p class="sub">
+        ${{ '%.2f'|format(resource.amount_cents / 100) }} before tax.
+        We collect a billing address so the tax and exemption are calculated correctly.
+    </p>
+
+    {% if error %}<div class="error">{{ error }}</div>{% endif %}
+
+    {% if totals %}
+    <div class="card">
+        <h2>Order summary</h2>
+        <div class="price-row"><span>Subtotal</span><span>${{ '%.2f'|format(totals.subtotal_cents / 100) }}</span></div>
+        <div class="price-row">
+            <span>
+                {% if totals.tax_status == 'exempt_verified' %}Iowa sales tax — exempt
+                {% elif totals.tax_status == 'out_of_state_zero' %}Sales tax — out of state
+                {% else %}Iowa sales tax{% endif %}
+                <span class="badge {{ 'exempt' if totals.tax_cents == 0 else 'taxable' }}">{{ '0%' if totals.tax_cents == 0 else (totals.tax_rate|float * 100)|round(2) ~ '%' }}</span>
+            </span>
+            <span>${{ '%.2f'|format(totals.tax_cents / 100) }}</span>
+        </div>
+        <div class="price-row"><span>Total</span><span>${{ '%.2f'|format(totals.total_cents / 100) }}</span></div>
+        {% if not paypal_enabled %}
+        <a class="usdc" href="/rail/pay/{{ resource.resource_id }}">Pay with USDC on Base (tax-inclusive) →</a>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    <form method="post" action="/checkout/{{ resource.resource_id }}">
+        <div class="card">
+            <h2>Billing details</h2>
+            <label for="email">Email for the receipt</label>
+            <input type="email" id="email" name="email" required value="{{ form.get('email', '') }}">
+
+            <label for="legal_business_name">Legal business name</label>
+            <input type="text" id="legal_business_name" name="legal_business_name" required value="{{ form.get('legal_business_name', '') }}">
+
+            <label for="street_address">Street address</label>
+            <input type="text" id="street_address" name="street_address" required value="{{ form.get('street_address', '') }}">
+
+            <div class="grid3">
+                <div>
+                    <label for="city">City</label>
+                    <input type="text" id="city" name="city" required value="{{ form.get('city', '') }}">
+                </div>
+                <div>
+                    <label for="state">State</label>
+                    <input type="text" id="state" name="state" maxlength="2" required value="{{ form.get('state', 'IA') }}">
+                </div>
+                <div>
+                    <label for="postal_code">ZIP</label>
+                    <input type="text" id="postal_code" name="postal_code" maxlength="5" required value="{{ form.get('postal_code', '') }}">
+                </div>
+            </div>
+            <input type="hidden" name="country" value="US">
+        </div>
+
+        <div class="card">
+            <h2>Iowa exemption (optional)</h2>
+            <label class="check">
+                <input type="checkbox" name="claim_exemption" id="claim_exemption" {% if form.get('claim_exemption') == 'on' %}checked{% endif %}>
+                <span>Claim the Iowa B2B sales tax exemption for for-profit commercial enterprises (Iowa Code § 423.3(104)).</span>
+            </label>
+            <p class="note">Unchecked: Iowa buyers pay 6% state plus the local option rate for their ZIP. Buyers outside Iowa pay 0% until nexus is established.</p>
+
+            <div id="exemption-fields" class="{% if form.get('claim_exemption') == 'on' %}open{% endif %}">
+                <div class="grid2">
+                    <div>
+                        <label for="purchaser_legal_name">Purchaser legal name</label>
+                        <input type="text" id="purchaser_legal_name" name="purchaser_legal_name" value="{{ form.get('purchaser_legal_name', '') }}">
+                    </div>
+                    <div>
+                        <label for="purchaser_dba">DBA (optional)</label>
+                        <input type="text" id="purchaser_dba" name="purchaser_dba" value="{{ form.get('purchaser_dba', '') }}">
+                    </div>
+                </div>
+
+                <label for="purchaser_address">Purchaser address</label>
+                <input type="text" id="purchaser_address" name="purchaser_address" value="{{ form.get('purchaser_address', '') }}">
+
+                <div class="grid2">
+                    <div>
+                        <label for="tax_id_type">Tax ID type</label>
+                        <select id="tax_id_type" name="tax_id_type">
+                            {% for t in tax_id_types %}<option value="{{ t }}" {% if form.get('tax_id_type') == t %}selected{% endif %}>{{ t }}</option>{% endfor %}
+                        </select>
+                    </div>
+                    <div>
+                        <label for="tax_id_number">Tax ID number</label>
+                        <input type="text" id="tax_id_number" name="tax_id_number" autocomplete="off" value="">
+                    </div>
+                </div>
+
+                <div class="grid2">
+                    <div>
+                        <label for="business_type">Business type</label>
+                        <select id="business_type" name="business_type">
+                            {% for b in business_types %}<option value="{{ b }}" {% if form.get('business_type') == b %}selected{% endif %}>{{ b }}</option>{% endfor %}
+                        </select>
+                    </div>
+                    <div>
+                        <label for="certificate_scope">Certificate scope</label>
+                        <select id="certificate_scope" name="certificate_scope">
+                            <option value="blanket" {% if form.get('certificate_scope') != 'single_purchase' %}selected{% endif %}>Blanket</option>
+                            <option value="single_purchase" {% if form.get('certificate_scope') == 'single_purchase' %}selected{% endif %}>Single purchase</option>
+                        </select>
+                    </div>
+                </div>
+
+                <label for="product_description">Product description</label>
+                <input type="text" id="product_description" name="product_description" value="{{ form.get('product_description', 'Enterprise Software License / SaaS') }}">
+
+                <div class="grid2">
+                    <div>
+                        <label for="authorized_signer_name">Authorized signer</label>
+                        <input type="text" id="authorized_signer_name" name="authorized_signer_name" value="{{ form.get('authorized_signer_name', '') }}">
+                    </div>
+                    <div>
+                        <label for="authorized_signer_title">Title</label>
+                        <input type="text" id="authorized_signer_title" name="authorized_signer_title" value="{{ form.get('authorized_signer_title', '') }}">
+                    </div>
+                </div>
+
+                <div class="attestation">{{ attestation_text }}</div>
+                <label class="check">
+                    <input type="checkbox" name="attestation" {% if form.get('attestation') == 'on' %}checked{% endif %}>
+                    <span>I accept the attestation above and confirm I am authorized to sign for the purchaser.</span>
+                </label>
+            </div>
+        </div>
+
+        <button type="submit">{{ 'Continue to PayPal' if paypal_enabled else 'Save billing details' }}</button>
+        {% if tax_note %}<p class="note">{{ tax_note }}</p>{% endif %}
+    </form>
+</main>
+
+<script>
+    const claim = document.getElementById('claim_exemption');
+    const drawer = document.getElementById('exemption-fields');
+    claim.addEventListener('change', () => drawer.classList.toggle('open', claim.checked));
+</script>
+</body>
+</html>

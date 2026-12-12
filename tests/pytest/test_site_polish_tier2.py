@@ -27,7 +27,6 @@ TIER2 = (
     "agent_selector.html",
     "axiom.html",
     "buy.html",
-    "buy_converting.html",
     "buy_tokens.html",
     "earn.html",
     "executive_dashboard.html",
@@ -60,7 +59,6 @@ TIER2 = (
 # Pages styled with Tailwind utility classes instead of inline <style>.
 TAILWIND_FAMILY = (
     "agent_selector.html",
-    "buy_converting.html",
     "executive_dashboard.html",
     "privacy.html",
     "terms.html",
