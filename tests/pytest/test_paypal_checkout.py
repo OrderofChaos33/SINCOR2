@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import httpx
@@ -195,3 +196,33 @@ def test_start_route_unconfigured_is_503(paypal_app):
     monkeypatch.delenv("PAYPAL_REST_API_SECRET", raising=False)
     resp = app.test_client().get("/paypal/buy/rail-pack-webbuilder_site")
     assert resp.status_code == 503
+
+
+@pytest.fixture(scope="module")
+def mvp_app_obj(tmp_path_factory):
+    """The production app railway_start.py loads, with hermetic stores."""
+    tmp = tmp_path_factory.mktemp("mvp-paypal")
+    os.environ["ORDERS_DB_PATH"] = str(tmp / "orders.db")
+    os.environ["SINCOR_REVENUE_DB"] = str(tmp / "revenue.db")
+    os.environ["SINCOR_DATA_DIR"] = str(tmp / "data")
+    from sincor2.mvp_app import app as mvp
+
+    mvp.config["TESTING"] = True
+    mvp.config["SERVER_NAME"] = None
+    return mvp
+
+
+def test_buy_page_shows_paypal_links_when_configured(mvp_app_obj, monkeypatch):
+    monkeypatch.setenv("PAYPAL_REST_API_ID", "cid")
+    monkeypatch.setenv("PAYPAL_REST_API_SECRET", "secret")
+    html = mvp_app_obj.test_client().get("/buy").get_data(as_text=True)
+    assert "/paypal/buy/rail-pack-webbuilder_site" in html
+    assert "PayPal or USDC on Base" in html
+
+
+def test_buy_page_hides_paypal_links_when_unconfigured(mvp_app_obj, monkeypatch):
+    monkeypatch.delenv("PAYPAL_REST_API_ID", raising=False)
+    monkeypatch.delenv("PAYPAL_REST_API_SECRET", raising=False)
+    html = mvp_app_obj.test_client().get("/buy").get_data(as_text=True)
+    assert "/paypal/buy/" not in html
+    assert "USDC on Base" in html
