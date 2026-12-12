@@ -62,7 +62,7 @@ body {
   display: flex; align-items: center; gap: 28px;
 }
 .sp-brand { display: inline-flex; align-items: center; gap: 12px; text-decoration: none; }
-.sp-mark { width: 40px; height: 40px; flex: none; filter: drop-shadow(0 0 10px rgba(212, 169, 78, 0.18)); }
+.sp-mark { width: 44px; height: 44px; flex: none; filter: drop-shadow(0 0 10px rgba(212, 169, 78, 0.18)); }
 .sp-wordmark { display: flex; flex-direction: column; line-height: 1; }
 .sp-wordmark-name {
   font-family: var(--font-display); font-weight: 800; font-size: 21px;
