@@ -42,6 +42,9 @@ CREATE TABLE IF NOT EXISTS paypal_orders (
     resource_id   TEXT NOT NULL,
     amount_cents  INTEGER NOT NULL,
     tax_cents     INTEGER NOT NULL DEFAULT 0,
+    billing_profile_id TEXT,
+    tax_jurisdiction   TEXT,
+    exemption_id       TEXT,
     status        TEXT NOT NULL,
     capture_id    TEXT,
     payer_email   TEXT,
@@ -291,6 +294,9 @@ class PayPalOrderStore:
                 conn.execute(
                     "ALTER TABLE paypal_orders ADD COLUMN tax_cents INTEGER NOT NULL DEFAULT 0"
                 )
+            for column in ("billing_profile_id", "tax_jurisdiction", "exemption_id"):
+                if column not in columns:
+                    conn.execute(f"ALTER TABLE paypal_orders ADD COLUMN {column} TEXT")
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path, timeout=15)
@@ -303,14 +309,28 @@ class PayPalOrderStore:
         resource_id: str,
         amount_cents: int,
         tax_cents: int = 0,
+        billing_profile_id: Optional[str] = None,
+        tax_jurisdiction: Optional[str] = None,
+        exemption_id: Optional[str] = None,
     ) -> None:
         now = time.time()
         with self._connect() as conn:
             conn.execute(
                 "INSERT OR IGNORE INTO paypal_orders "
-                "(order_id, resource_id, amount_cents, tax_cents, status, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, 'created', ?, ?)",
-                (order_id, resource_id, int(amount_cents), int(tax_cents), now, now),
+                "(order_id, resource_id, amount_cents, tax_cents, billing_profile_id, "
+                "tax_jurisdiction, exemption_id, status, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, 'created', ?, ?)",
+                (
+                    order_id,
+                    resource_id,
+                    int(amount_cents),
+                    int(tax_cents),
+                    billing_profile_id,
+                    tax_jurisdiction,
+                    exemption_id,
+                    now,
+                    now,
+                ),
             )
 
     def get(self, order_id: str) -> Optional[dict[str, Any]]:

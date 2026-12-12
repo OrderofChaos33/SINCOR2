@@ -193,38 +193,71 @@ def test_parse_capture_amount():
 
 @pytest.fixture
 def paypal_app(tmp_path, monkeypatch):
+    from sincor2 import billing_tax
     from sincor2.blueprints import paypal_buy
 
     app = Flask(__name__, template_folder=str(TEMPLATES))
+    app.secret_key = "test-secret"
     app.register_blueprint(paypal_buy.paypal_buy_bp)
     app.config["TESTING"] = True
 
     monkeypatch.setenv("PAYPAL_REST_API_ID", "cid")
     monkeypatch.setenv("PAYPAL_REST_API_SECRET", "secret")
+    monkeypatch.setenv("SINCOR_BILLING_DB", str(tmp_path / "billing.db"))
+    monkeypatch.setenv("SINCOR_IA_LOCAL_RATE", "0.01")
+    monkeypatch.setenv("SINCOR_TAX_ENABLED", "true")
+    monkeypatch.delenv("TAXJAR_API_KEY", raising=False)
+    billing_tax.init_db()
+    profile = billing_tax.save_profile(
+        email="buyer@example.com",
+        legal_business_name="Clinton Dental LLC",
+        street_address="100 Main St",
+        city="Clinton",
+        state="IA",
+        postal_code="52732",
+    )
     monkeypatch.setattr(
         paypal_buy, "_store", lambda: pp.PayPalOrderStore(tmp_path / "orders.db")
     )
-    return app, paypal_buy, monkeypatch
+    return app, paypal_buy, monkeypatch, profile
+
+
+def _client_with_profile(app, profile_id):
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["billing_profile_id"] = profile_id
+    return client
 
 
 def test_start_route_redirects_to_paypal(paypal_app):
-    app, module, monkeypatch = paypal_app
+    app, module, monkeypatch, profile = paypal_app
 
     class FakeClient:
         def create_order(self, **kwargs):
             assert kwargs["amount_cents"] == 49700
-            assert kwargs["tax_cents"] == 0
+            assert kwargs["tax_cents"] == 3479
             return {"id": "O9", "approve_url": "https://paypal.test/approve"}
 
     monkeypatch.setattr(module, "_client", lambda: FakeClient())
-    resp = app.test_client().get("/paypal/buy/rail-pack-webbuilder_site")
+    resp = _client_with_profile(app, profile["id"]).get("/paypal/buy/rail-pack-webbuilder_site")
     assert resp.status_code == 302
     assert resp.headers["Location"] == "https://paypal.test/approve"
-    assert module._store().get("O9")["status"] == "created"
+    row = module._store().get("O9")
+    assert row["status"] == "created"
+    assert row["tax_cents"] == 3479
+    assert row["billing_profile_id"] == profile["id"]
+    assert row["tax_jurisdiction"] == "IA"
+
+
+def test_start_route_without_profile_redirects_to_checkout(paypal_app):
+    app, _, _, _ = paypal_app
+    resp = app.test_client().get("/paypal/buy/rail-pack-webbuilder_site")
+    assert resp.status_code == 303
+    assert resp.headers["Location"] == "/checkout/rail-pack-webbuilder_site"
 
 
 def test_start_route_unconfigured_is_503(paypal_app):
-    app, _, monkeypatch = paypal_app
+    app, _, monkeypatch, _ = paypal_app
     monkeypatch.delenv("PAYPAL_REST_API_ID", raising=False)
     monkeypatch.delenv("PAYPAL_REST_API_SECRET", raising=False)
     resp = app.test_client().get("/paypal/buy/rail-pack-webbuilder_site")
@@ -249,7 +282,7 @@ def test_buy_page_shows_paypal_links_when_configured(mvp_app_obj, monkeypatch):
     monkeypatch.setenv("PAYPAL_REST_API_ID", "cid")
     monkeypatch.setenv("PAYPAL_REST_API_SECRET", "secret")
     html = mvp_app_obj.test_client().get("/buy").get_data(as_text=True)
-    assert "/paypal/buy/rail-pack-webbuilder_site" in html
+    assert "/checkout/rail-pack-webbuilder_site" in html
     assert "PayPal or USDC on Base" in html
 
 
@@ -257,12 +290,14 @@ def test_buy_page_hides_paypal_links_when_unconfigured(mvp_app_obj, monkeypatch)
     monkeypatch.delenv("PAYPAL_REST_API_ID", raising=False)
     monkeypatch.delenv("PAYPAL_REST_API_SECRET", raising=False)
     html = mvp_app_obj.test_client().get("/buy").get_data(as_text=True)
-    assert "/paypal/buy/" not in html
+    assert "/checkout/" not in html
     assert "USDC on Base" in html
 
 
 def test_buy_page_shows_sales_tax_note_when_configured(mvp_app_obj, monkeypatch):
     monkeypatch.setenv("SINCOR_TAX_RATE", "0.07")
+    monkeypatch.setenv("SINCOR_TAX_ENABLED", "true")
     html = mvp_app_obj.test_client().get("/buy").get_data(as_text=True)
-    assert "Iowa sales tax (7%)" in html
+    assert "Iowa sales tax" in html
+    assert "local option rate" in html
     assert "exemption certificate" in html

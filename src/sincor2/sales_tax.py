@@ -67,6 +67,6 @@ def note() -> str:
     if not enabled():
         return ""
     return (
-        f"{label()} ({percent_label()}) is added to taxable orders at checkout. "
+        f"{label()} (6% state plus the local option rate for your ZIP) is added to taxable orders at checkout. "
         "Business buyers with a valid exemption certificate pay no tax."
     )

@@ -47,11 +47,12 @@ def test_labels_and_note(monkeypatch):
     assert sales_tax.label() == "Iowa sales tax"
     assert sales_tax.percent_label() == "7%"
     note = sales_tax.note()
-    assert "Iowa sales tax (7%)" in note
+    assert "Iowa sales tax" in note
+    assert "local option rate" in note
     assert "exemption certificate" in note
 
     monkeypatch.setenv("SINCOR_TAX_LABEL", "Iowa state and local tax")
-    assert "Iowa state and local tax (7%)" in sales_tax.note()
+    assert "Iowa state and local tax" in sales_tax.note()
 
 
 def test_fractional_rate_label(monkeypatch):

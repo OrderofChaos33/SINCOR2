@@ -9,10 +9,10 @@ from __future__ import annotations
 import logging
 import os
 
-from flask import Blueprint, abort, jsonify, redirect, render_template, request
+from flask import Blueprint, abort, jsonify, redirect, render_template, request, session
 
+from sincor2 import billing_tax
 from sincor2 import paypal_checkout as pp
-from sincor2 import sales_tax
 
 logger = logging.getLogger("sincor.paypal.routes")
 
@@ -52,8 +52,14 @@ def start(resource_id: str):
             503,
         )
 
+    profile_id = session.get("billing_profile_id")
+    if not profile_id or not billing_tax.get_profile(profile_id):
+        session.pop("billing_profile_id", None)
+        return redirect(f"/checkout/{resource_id}", code=303)
+
     try:
-        tax_cents = sales_tax.tax_cents(resource["amount_cents"])
+        totals = billing_tax.calculate_totals(profile_id, resource["amount_cents"])
+        tax_cents = totals["tax_cents"]
         order = _client().create_order(
             amount_cents=resource["amount_cents"],
             tax_cents=tax_cents,
@@ -91,6 +97,9 @@ def start(resource_id: str):
         resource["resource_id"],
         resource["amount_cents"],
         tax_cents=tax_cents,
+        billing_profile_id=profile_id,
+        tax_jurisdiction=totals["jurisdiction"],
+        exemption_id=totals["exemption_id"],
     )
     logger.info(
         "PayPal order %s created for %s ($%.2f + $%.2f tax)",
@@ -159,6 +168,21 @@ def capture():
         captured_cents=captured,
     )
     if applied:
+        try:
+            profile = billing_tax.get_profile(row.get("billing_profile_id") or "")
+            billing_tax.record_order(
+                order_id=order_id,
+                payment_rail="paypal",
+                external_transaction_id=result.get("capture_id"),
+                subtotal_cents=int(row["amount_cents"]),
+                tax_cents=int(row.get("tax_cents") or 0),
+                total_cents=expected,
+                tax_jurisdiction=row.get("tax_jurisdiction") or "IA",
+                email=(result.get("payer_email") or (profile or {}).get("email")),
+                applied_exemption_id=row.get("exemption_id"),
+            )
+        except Exception:
+            logger.exception("Tax ledger write failed for PayPal order %s", order_id)
         _notify(row, result)
         logger.info("PayPal order %s captured ($%.2f)", order_id, captured / 100)
 
