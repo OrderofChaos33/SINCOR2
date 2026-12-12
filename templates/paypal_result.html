@@ -20,6 +20,11 @@
     <h1>{{ title }}</h1>
     <p>{{ message }}</p>
     <a href="/buy">Back to checkout</a>
+    {% if not ok %}
+    <p style="margin-top:22px">Need to close now? The VENOM Pilot has a working PayPal link — $3,500, 14 days, full fee credited toward the Flagship.</p>
+    <a href="/venom/pilot" style="background:#d4a94e;color:#111">Use the VENOM Pilot link →</a>
+    <p style="margin-top:18px;font-size:13px">Or email <a href="mailto:court@getsincor.com" style="display:inline;padding:0;background:none;color:#e8c877">court@getsincor.com</a> and we will send an invoice.</p>
+    {% endif %}
   </main>
 </body>
 </html>
