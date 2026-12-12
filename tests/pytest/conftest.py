@@ -86,6 +86,22 @@ def signed_task_auth(skill: str, key: str = "0x" + "dd" * 32) -> dict:
 
 
 @pytest.fixture(autouse=True)
+def _isolated_payments_inbox(tmp_path, monkeypatch):
+    """Hermetic payments inbox per test (process rule, 2026-12-11).
+
+    The post-sale IPN handler appends payment records to
+    ~/workspace/crm/payments-inbox.jsonl — the LIVE capture file the
+    payment-alert watch reads. Synthetic IPN posts from any test
+    suite once landed there and fired a false money alert. No test
+    may ever write to the live file: every test gets
+    SINCOR_PAYMENTS_INBOX_PATH pointed at its own tmp file, and the
+    handler resolves the path from the environment at call time.
+    """
+    monkeypatch.setenv("SINCOR_PAYMENTS_INBOX_PATH",
+                       str(tmp_path / "payments-inbox.jsonl"))
+
+
+@pytest.fixture(autouse=True)
 def isolated_waitlist_db(tmp_path, monkeypatch):
     """Give every test its own fresh waitlist SQLite database."""
     from sincor2 import waitlist_system
