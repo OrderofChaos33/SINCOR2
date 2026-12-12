@@ -116,6 +116,22 @@ def inject_auth_state():
     }
 
 
+@app.context_processor
+def inject_payment_rails():
+    # The buy page shows the PayPal option only when both REST credentials
+    # are present, so a dead button never reaches a buyer.
+    try:
+        from sincor2.paypal_checkout import is_configured
+
+        enabled = is_configured()
+    except Exception:
+        enabled = False
+    return {
+        'paypal_enabled': enabled,
+        'pay_rails': 'PayPal or USDC on Base' if enabled else 'USDC on Base',
+    }
+
+
 app.config['JWT_SECRET_KEY'] = resolve_jwt_secret()
 app.config['JWT_ACCESS_TOKEN_EXPIRES'] = timedelta(hours=8)
 app.config['MAX_CONTENT_LENGTH'] = 1 * 1024 * 1024
@@ -634,6 +650,7 @@ RAIL_MOUNT_STATUS = {
     'rail_delivery': False,
     'rail_pay': False,
     'rail_intake': False,
+    'paypal_buy': False,
 }
 try:
     from sincor2.rail_routes import init_rail_routes
@@ -676,6 +693,17 @@ try:
 except Exception:
     logger.exception('[RAIL-PAY] rail_pay_bp failed to mount — '
                      '/rail/pay/<id> pages are NOT served')
+
+# PayPal Orders v2 rail: GET /paypal/buy/<resource_id> creates the order and
+# redirects to paypal.com; GET /payment/paypal/return captures it. This is the
+# PayPal counterpart to /rail/pay and shares the same server-side prices.
+try:
+    from sincor2.blueprints.paypal_buy import paypal_buy_bp
+    app.register_blueprint(paypal_buy_bp)
+    RAIL_MOUNT_STATUS['paypal_buy'] = True
+except Exception:
+    logger.exception('[PAYPAL] paypal_buy_bp failed to mount — '
+                     'the PayPal checkout is NOT served')
 
 # WREN PR 4: per-route rate limits on the money rail. The wraps are
 # applied HERE — after every rail blueprint is registered — because the

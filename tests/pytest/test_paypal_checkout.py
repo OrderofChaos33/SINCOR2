@@ -1,0 +1,197 @@
+"""PayPal Orders v2 rail — hermetic tests, no network and no real keys."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import httpx
+import pytest
+from flask import Flask
+
+from sincor2 import paypal_checkout as pp
+
+TEMPLATES = Path(__file__).resolve().parents[2] / "templates"
+
+
+def _client(handler):
+    return pp.PayPalClient(
+        client_id="cid",
+        client_secret="secret",
+        base_url="https://api.test",
+        transport=httpx.MockTransport(handler),
+    )
+
+
+def test_resolve_pack_price():
+    res = pp.resolve_resource("rail-pack-webbuilder_site")
+    assert res["kind"] == "pack"
+    assert res["amount_cents"] == 49700
+
+
+def test_resolve_plan_price():
+    res = pp.resolve_resource("rail-sub-professional")
+    assert res["kind"] == "subscription"
+    assert res["amount_cents"] == 99700
+
+
+def test_resolve_unknown_resource():
+    assert pp.resolve_resource("rail-pack-nope") is None
+    assert pp.resolve_resource("rail-sub-nope") is None
+    assert pp.resolve_resource("") is None
+
+
+def test_default_api_is_live(monkeypatch):
+    monkeypatch.delenv("PAYPAL_ENV", raising=False)
+    monkeypatch.delenv("PAYPAL_SANDBOX", raising=False)
+    client = pp.PayPalClient(client_id="cid", client_secret="s")
+    assert client.base_url == "https://api.paypal.com"
+
+
+def test_sandbox_flag_selects_sandbox(monkeypatch):
+    monkeypatch.delenv("PAYPAL_ENV", raising=False)
+    monkeypatch.setenv("PAYPAL_SANDBOX", "true")
+    client = pp.PayPalClient(client_id="cid", client_secret="s")
+    assert client.base_url == "https://api.sandbox.paypal.com"
+
+
+def test_create_order_and_capture():
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url.endswith("/v1/oauth2/token"):
+            return httpx.Response(200, json={"access_token": "tok", "expires_in": 3600})
+        if url.endswith("/v2/checkout/orders"):
+            body = json.loads(request.content)
+            assert body["intent"] == "CAPTURE"
+            assert body["purchase_units"][0]["amount"]["value"] == "497.00"
+            return httpx.Response(
+                201,
+                json={
+                    "id": "ORDER1",
+                    "status": "CREATED",
+                    "links": [{"rel": "approve", "href": "https://paypal.test/approve"}],
+                },
+            )
+        if url.endswith("/v2/checkout/orders/ORDER1/capture"):
+            return httpx.Response(
+                201,
+                json={
+                    "status": "COMPLETED",
+                    "payer": {"email_address": "buyer@example.com"},
+                    "purchase_units": [
+                        {
+                            "payments": {
+                                "captures": [
+                                    {
+                                        "id": "CAP1",
+                                        "status": "COMPLETED",
+                                        "amount": {"value": "497.00", "currency_code": "USD"},
+                                    }
+                                ]
+                            }
+                        }
+                    ],
+                },
+            )
+        return httpx.Response(404)
+
+    client = _client(handler)
+    order = client.create_order(
+        amount_cents=49700,
+        description="WebBuilder Site",
+        reference_id="rail-pack-webbuilder_site",
+        return_url="https://getsincor.com/payment/paypal/return",
+        cancel_url="https://getsincor.com/payment/paypal/cancel",
+    )
+    assert order["id"] == "ORDER1"
+    assert order["approve_url"] == "https://paypal.test/approve"
+
+    result = client.capture_order("ORDER1")
+    assert result["ok"] is True
+    assert result["amount_cents"] == 49700
+    assert result["capture_id"] == "CAP1"
+    assert result["payer_email"] == "buyer@example.com"
+
+
+def test_capture_declined_is_not_ok():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if str(request.url).endswith("/v1/oauth2/token"):
+            return httpx.Response(200, json={"access_token": "tok", "expires_in": 3600})
+        return httpx.Response(201, json={"status": "DECLINED", "purchase_units": []})
+
+    result = _client(handler).capture_order("ORDER2")
+    assert result["ok"] is False
+
+
+def test_store_capture_is_idempotent(tmp_path):
+    store = pp.PayPalOrderStore(tmp_path / "orders.db")
+    store.create("O1", "rail-pack-webbuilder_site", 49700)
+    assert store.get("O1")["status"] == "created"
+
+    assert store.mark_captured(
+        "O1", capture_id="C1", payer_email="b@x.com", captured_cents=49700
+    ) is True
+    assert store.mark_captured(
+        "O1", capture_id="C2", payer_email="b@x.com", captured_cents=49700
+    ) is False
+
+    row = store.get("O1")
+    assert row["status"] == "captured"
+    assert row["capture_id"] == "C1"
+
+
+def test_parse_capture_amount():
+    payload = {
+        "status": "COMPLETED",
+        "payer": {"email_address": "b@x.com"},
+        "purchase_units": [
+            {
+                "payments": {
+                    "captures": [
+                        {"id": "C", "status": "COMPLETED", "amount": {"value": "1.00"}}
+                    ]
+                }
+            }
+        ],
+    }
+    parsed = pp.parse_capture(payload)
+    assert parsed["ok"] is True
+    assert parsed["amount_cents"] == 100
+
+
+@pytest.fixture
+def paypal_app(tmp_path, monkeypatch):
+    from sincor2.blueprints import paypal_buy
+
+    app = Flask(__name__, template_folder=str(TEMPLATES))
+    app.register_blueprint(paypal_buy.paypal_buy_bp)
+    app.config["TESTING"] = True
+
+    monkeypatch.setenv("PAYPAL_REST_API_ID", "cid")
+    monkeypatch.setenv("PAYPAL_REST_API_SECRET", "secret")
+    monkeypatch.setattr(
+        paypal_buy, "_store", lambda: pp.PayPalOrderStore(tmp_path / "orders.db")
+    )
+    return app, paypal_buy, monkeypatch
+
+
+def test_start_route_redirects_to_paypal(paypal_app):
+    app, module, monkeypatch = paypal_app
+
+    class FakeClient:
+        def create_order(self, **kwargs):
+            assert kwargs["amount_cents"] == 49700
+            return {"id": "O9", "approve_url": "https://paypal.test/approve"}
+
+    monkeypatch.setattr(module, "_client", lambda: FakeClient())
+    resp = app.test_client().get("/paypal/buy/rail-pack-webbuilder_site")
+    assert resp.status_code == 302
+    assert resp.headers["Location"] == "https://paypal.test/approve"
+    assert module._store().get("O9")["status"] == "created"
+
+
+def test_start_route_unconfigured_is_503(paypal_app):
+    app, _, monkeypatch = paypal_app
+    monkeypatch.delenv("PAYPAL_REST_API_ID", raising=False)
+    monkeypatch.delenv("PAYPAL_REST_API_SECRET", raising=False)
+    resp = app.test_client().get("/paypal/buy/rail-pack-webbuilder_site")
+    assert resp.status_code == 503
