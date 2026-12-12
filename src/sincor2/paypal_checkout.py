@@ -196,26 +196,28 @@ class PayPalClient:
         cancel_url: str,
     ) -> dict[str, Any]:
         total_cents = int(amount_cents) + int(tax_cents)
+        amount_obj: dict[str, Any] = {
+            "currency_code": "USD",
+            "value": f"{total_cents / 100:.2f}",
+        }
+        if tax_cents:
+            amount_obj["breakdown"] = {
+                "item_total": {
+                    "currency_code": "USD",
+                    "value": f"{int(amount_cents) / 100:.2f}",
+                },
+                "tax_total": {
+                    "currency_code": "USD",
+                    "value": f"{int(tax_cents) / 100:.2f}",
+                },
+            }
         body = {
             "intent": "CAPTURE",
             "purchase_units": [
                 {
                     "reference_id": reference_id[:127],
                     "description": description[:127],
-                    "amount": {
-                        "currency_code": "USD",
-                        "value": f"{total_cents / 100:.2f}",
-                        "breakdown": {
-                            "item_total": {
-                                "currency_code": "USD",
-                                "value": f"{int(amount_cents) / 100:.2f}",
-                            },
-                            "tax_total": {
-                                "currency_code": "USD",
-                                "value": f"{int(tax_cents) / 100:.2f}",
-                            },
-                        },
-                    },
+                    "amount": amount_obj,
                 }
             ],
             "application_context": {

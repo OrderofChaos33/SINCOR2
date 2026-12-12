@@ -117,6 +117,25 @@ def test_create_order_and_capture():
     assert result["payer_email"] == "buyer@example.com"
 
 
+def test_no_tax_means_no_breakdown():
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if str(request.url).endswith("/v1/oauth2/token"):
+            return httpx.Response(200, json={"access_token": "tok", "expires_in": 3600})
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(201, json={"id": "O0", "status": "CREATED",
+                                         "links": [{"rel": "approve", "href": "https://paypal.test/a"}]})
+
+    _client(handler).create_order(
+        amount_cents=29700, description="Starter", reference_id="rail-sub-starter",
+        return_url="https://x/r", cancel_url="https://x/c",
+    )
+    amount = seen["body"]["purchase_units"][0]["amount"]
+    assert amount["value"] == "297.00"
+    assert "breakdown" not in amount
+
+
 def test_capture_declined_is_not_ok():
     def handler(request: httpx.Request) -> httpx.Response:
         if str(request.url).endswith("/v1/oauth2/token"):
