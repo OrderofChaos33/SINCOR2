@@ -85,3 +85,7 @@ URLs:
 - Fix: if the PayPal app page was the Sandbox tab, set `PAYPAL_ENV=sandbox` in Railway. If it was Live, regenerate Live REST credentials and update the two vars.
 - `SINCOR_TAX_ENABLED` still unset on Railway (checkout correctly says registration in progress). Set `SINCOR_TAX_ENABLED=true`, `SINCOR_IA_LOCAL_RATE=0.01`, `SINCOR_TAX_ID_KEY_FILE=/data/tax_id.key` when the Iowa permit is active.
 - Screenshots: `docs/revenue/screenshots/live_home.png`, `live_checkout.png`.
+
+## 2026-12-12 — full business re-audit
+- Report: `docs/revenue/audit-2026-12-12/SINCOR_business_reaudit_2026-12-12.md` (with `audit_paths_100k.png`, `audit_mrr_mix.png`).
+- Key findings: live PayPal REST still `invalid_client` (mode=live); NCP links for VENOM $3.5k/$9.5k work; homepage claims 1.5M AXM vs 20k funded; pricing CTAs go x402-only; 98 tasks, 71 platform-posted, 0 external agents; 0 USDC treasury; lead fixture has 3 example.com rows; tax engine taxes services uniformly at 7%; no PayPal recurring billing; /venom 11.6MB; 4 nav 404s; sitemap 1 URL; no analytics.
