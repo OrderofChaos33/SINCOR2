@@ -29,6 +29,14 @@ def test_resolve_pack_price():
     assert res["amount_cents"] == 49700
 
 
+def test_bare_pack_id_resolves_to_the_canonical_resource():
+    """A link built from the SKU alone must not 404 on a missing prefix."""
+    res = pp.resolve_resource("venom_pilot")
+    assert res["resource_id"] == "rail-pack-venom_pilot"
+    assert res["sku"] == "venom_pilot"
+    assert res["amount_cents"] == 350000
+
+
 def test_resolve_plan_price():
     res = pp.resolve_resource("rail-sub-professional")
     assert res["kind"] == "subscription"
