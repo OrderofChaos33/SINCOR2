@@ -1102,6 +1102,18 @@ def init_db():
         updated_at TEXT,
         metadata TEXT
     )''')
+    # Post-sale chain (Loop L1, 2026-12-11): one order per PayPal
+    # transaction. Partial index (legacy rows share empty ids); a
+    # legacy duplicate must never break startup, hence the guard.
+    try:
+        db.execute('''CREATE UNIQUE INDEX IF NOT EXISTS
+            idx_orders_paypal_txn ON orders(paypal_order_id)
+            WHERE paypal_order_id IS NOT NULL AND paypal_order_id != '' ''')
+    except Exception as idx_err:
+        # Loop round-2 N6: never silent — a legacy-duplicate DB runs
+        # without the index, and that must be visible in the logs.
+        logger.warning('[ORDERS] paypal_order_id unique index not '
+                       'created (legacy duplicates?): %s', idx_err)
     db.execute('''CREATE TABLE IF NOT EXISTS stripe_webhook_events (
         event_id TEXT PRIMARY KEY,
         event_type TEXT,
@@ -1253,6 +1265,28 @@ PRODUCT_CATALOG = {
     'Professional': {'type': 'subscription', 'agents': 25, 'features': ['All Starter features']},
     'Enterprise': {'type': 'subscription', 'agents': 42, 'features': ['All 42 AI Agents']},
     'Operator': {'type': 'internal', 'agents': 42, 'features': ['Full swarm']},
+    # Current offers (post-sale chain, 2026-12-11). The canonical offer
+    # records live in sincor2.postsale.OFFERS; these entries route
+    # trigger_fulfillment to the postsale branches. Types are distinct
+    # from the legacy 'subscription' type on purpose: a current offer
+    # must never receive the legacy agent-tier thank-you email.
+    'VENOM Pilot': {'type': 'postsale_service', 'postsale_key': 'venom-pilot'},
+    'Flagship BITE': {'type': 'postsale_service', 'postsale_key': 'venom-flagship'},
+    'Indie BITE': {'type': 'postsale_service', 'postsale_key': 'indie-bite'},
+    'ANTIVENOM Sentinel': {'type': 'postsale_subscription', 'postsale_key': 'antivenom-sentinel'},
+    'ANTIVENOM Warden': {'type': 'postsale_subscription', 'postsale_key': 'antivenom-warden'},
+    'ANTIVENOM Apex': {'type': 'postsale_subscription', 'postsale_key': 'antivenom-apex'},
+    'Shield': {'type': 'postsale_service', 'postsale_key': 'shield'},
+    'AI Governance Template Suite': {'type': 'postsale_digital', 'postsale_key': 'governance-suite'},
+    'Compliance Roadmap': {'type': 'postsale_digital', 'postsale_key': 'compliance-roadmap'},
+    'Growth Forecast Template': {'type': 'postsale_digital', 'postsale_key': 'growth-forecast'},
+    'AUD-01 Forensic Audit': {'type': 'postsale_service', 'postsale_key': 'aud-01'},
+    'OBS-02 Audit Trail': {'type': 'postsale_subscription', 'postsale_key': 'obs-02'},
+    'AUD-02 Monthly Review': {'type': 'postsale_subscription', 'postsale_key': 'aud-02'},
+    'AUD-02 Setup': {'type': 'postsale_service', 'postsale_key': 'aud-02-setup'},
+    'Industry Vertical Swarms Engagement': {'type': 'postsale_service', 'postsale_key': 'p51-engagement'},
+    'Industry Vertical Swarms Platform': {'type': 'postsale_subscription', 'postsale_key': 'p51-platform'},
+    'Best-Execution DEX Aggregator Engagement': {'type': 'postsale_service', 'postsale_key': 'p36-engagement'},
 }
 
 

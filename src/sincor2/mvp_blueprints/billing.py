@@ -1491,6 +1491,178 @@ def payment_webhook():
     return jsonify({'success': True, 'order_id': order_id}), 200
 
 
+def _fulfill_postsale_order(order_id, email, product_name, product_info,
+                            result):
+    """Fulfill a current-offer order (post-sale chain, 2026-12-11).
+
+    Sends the ONE buyer email for the purchase (what they bought, what
+    happens next, the single next step). Digital products are delivered
+    in that same email via an auto-minted storefront download token —
+    no human step stands between payment and product. What "fulfilled"
+    records depends on the kind (Loop H2): digital products and
+    subscriptions are delivered by the email itself, so a confirmed
+    send marks the order delivered with delivered_at recorded (the
+    caller carries it into payments-inbox.jsonl and the CRM cadence
+    anchors on it). A human service is only CONFIRMED at payment —
+    confirmed_at is recorded, delivery stays 'processing', and
+    delivered_at waits for the delivery itself to be recorded, so
+    the cadence and the Pilot credit window anchor on the truth.
+    A failed (or stub-mode, i.e. unconfigured) send records neither:
+    the payment stays captured and the order stays 'processing'.
+    """
+    from sincor2 import postsale as _postsale
+
+    offer = _postsale.OFFERS_BY_KEY.get(product_info.get('postsale_key'))
+    if offer is None:
+        logger.error(f"[POSTSALE] No offer record for {product_name} "
+                     f"(order {order_id}) — fulfillment skipped")
+        result['message'] = 'Order received and being processed.'
+        result['delivered'] = False
+        return result
+
+    first_name = (product_info.get('buyer_first_name')
+                  or _postsale.first_name_from({}, email))
+    buyer_name = (product_info.get('buyer_name')
+                  or _postsale.first_name_from({}, email))
+
+    delivery_url = f'/my-orders?email={email}'
+    if offer['kind'] == 'digital':
+        try:
+            from sincor2.storefront import mint_download_token
+            try:
+                from flask import current_app
+                secret = current_app.config.get('SECRET_KEY', '')
+            except Exception:
+                secret = os.environ.get('SECRET_KEY', '')
+            token = mint_download_token(offer['store_slug'],
+                                        secret=secret)
+            delivery_url = (f"{_postsale.SITE_BASE}/store/download/"
+                            f"{offer['store_slug']}?token={token}")
+        except Exception as exc:
+            logger.error(f"[POSTSALE] Token mint failed for {order_id}: "
+                         f"{exc}")
+            result['message'] = 'Order received and being processed.'
+            result['delivered'] = False
+            return result
+
+    subject, text_body = _postsale.build_purchase_email(
+        offer, first_name, order_id,
+        delivery_url if offer['kind'] == 'digital' else '')
+
+    email_sent = False
+    if email_sender:
+        try:
+            email_result = email_sender.send_purchase_email(
+                customer_email=email,
+                customer_name=buyer_name,
+                subject=subject,
+                text_content=text_body,
+                order_id=order_id,
+                product_key=offer['key'],
+            )
+            # Loop M2 (2026-12-11): 'stub' means the email service is
+            # NOT configured and nothing was sent. Counting it as sent
+            # would mark orders delivered with the only copy of a
+            # download token sitting in an unsent email.
+            email_sent = email_result.get('status') == 'sent'
+            if email_result.get('status') == 'stub':
+                logger.critical(
+                    f"[POSTSALE] Email service not configured — "
+                    f"purchase email for {order_id} ({offer['key']}) "
+                    f"was NOT sent; order left unconfirmed/undelivered")
+            logger.info(f"[POSTSALE] Purchase email for {order_id} "
+                        f"({offer['key']}): {email_result.get('status')}")
+        except Exception as exc:
+            logger.error(f"[POSTSALE] Purchase email failed for "
+                         f"{order_id}: {exc}")
+    result['email_sent'] = email_sent
+    result['next_steps'] = [offer['next_step']]
+
+    if not email_sent:
+        result['message'] = 'Order received and being processed.'
+        result['delivered'] = False
+        return result
+
+    if offer['kind'] == 'service':
+        # Loop H2 (2026-12-11): a human service is NOT delivered at
+        # payment time — the scope call / review has not happened.
+        # Record the truthful anchor (confirmed_at: paid + booked in,
+        # buyer emailed) and leave delivery_status='processing' with
+        # delivered_at unset until the delivery itself is recorded,
+        # so the CRM cadence and the Pilot credit window anchor on
+        # the delivery, not the payment. Subscriptions and digital
+        # products ARE delivered by the email itself and keep the
+        # delivered block below.
+        confirmed_at = datetime.utcnow().isoformat()
+        try:
+            db = get_db()
+            row = db.execute(
+                "SELECT metadata FROM orders WHERE order_id=?",
+                (order_id,)).fetchone()
+            metadata = {}
+            if row is not None:
+                try:
+                    metadata = json.loads(row[0] or '{}')
+                except (TypeError, ValueError):
+                    metadata = {}
+            metadata['confirmed_at'] = confirmed_at
+            metadata['postsale_product'] = offer['key']
+            db.execute(
+                "UPDATE orders SET metadata=?, updated_at=? "
+                "WHERE order_id=?",
+                (json.dumps(metadata),
+                 datetime.utcnow().isoformat(), order_id))
+            db.commit()
+        except Exception as exc:
+            logger.error(f"[POSTSALE] Confirmation record failed for "
+                         f"{order_id}: {exc}")
+            result['delivered'] = False
+            return result
+        result['message'] = (f"Your {product_name} purchase is "
+                             f"confirmed and booked in.")
+        result['confirmed'] = True
+        result['confirmed_at'] = confirmed_at
+        result['delivered'] = False
+        logger.info(f"[POSTSALE] Confirmed {offer['key']} order "
+                    f"{order_id} for {email} (delivery pending)")
+        return result
+
+    delivered_at = datetime.utcnow().isoformat()
+    try:
+        db = get_db()
+        row = db.execute(
+            "SELECT metadata FROM orders WHERE order_id=?",
+            (order_id,)).fetchone()
+        metadata = {}
+        if row is not None:
+            try:
+                metadata = json.loads(row[0] or '{}')
+            except (TypeError, ValueError):
+                metadata = {}
+        metadata['delivered_at'] = delivered_at
+        metadata['postsale_product'] = offer['key']
+        db.execute(
+            "UPDATE orders SET delivery_status='delivered', "
+            "delivery_url=?, metadata=?, updated_at=? WHERE order_id=?",
+            (delivery_url, json.dumps(metadata),
+             datetime.utcnow().isoformat(), order_id))
+        db.commit()
+    except Exception as exc:
+        logger.error(f"[POSTSALE] Delivery record failed for "
+                     f"{order_id}: {exc}")
+        result['delivered'] = False
+        return result
+
+    result['message'] = (f"Your {product_name} purchase is confirmed "
+                         f"and delivered.")
+    result['delivered'] = True
+    result['delivered_at'] = delivered_at
+    result['delivery_url'] = delivery_url
+    logger.info(f"[POSTSALE] Delivered {offer['key']} order {order_id} "
+                f"to {email}")
+    return result
+
+
 def trigger_fulfillment(order_id, email, product_name, amount, order_type, product_info):
     """
     Trigger asset delivery based on product type.
@@ -1537,6 +1709,15 @@ def trigger_fulfillment(order_id, email, product_name, amount, order_type, produ
             order_id, gate_reason)
         result['message'] = 'Fulfillment blocked by governance gate.'
         return result
+
+    # Current offers (post-sale chain, 2026-12-11): the buyer receives
+    # the plain-words purchase email, digital products are delivered by
+    # an auto-minted download token, and the delivery is recorded on
+    # the order so the CRM cadence can anchor on it.
+    if order_type in ('postsale_service', 'postsale_subscription',
+                      'postsale_digital'):
+        return _fulfill_postsale_order(
+            order_id, email, product_name, product_info, result)
 
     # First, determine all the delivery details
     agent_count = product_info.get('agents', 10)
@@ -2515,6 +2696,62 @@ def cancel_subscription():
 # PAYPAL DISPUTE / IPN WEBHOOK
 # ============================================================================
 
+#: The store's configured email: postsale/storefront mail runs as
+#: this address, and it is SINCOR's PayPal merchant email unless
+#: PAYPAL_MERCHANT_EMAIL overrides it (W-250 receiver binding).
+_PAYPAL_DEFAULT_MERCHANT_EMAIL = 'court@getsincor.com'
+
+
+def _paypal_sandbox_mode() -> bool:
+    return (os.environ.get('PAYPAL_SANDBOX', 'false').lower() == 'true'
+            or os.environ.get('PAYPAL_ENV', 'live') == 'sandbox')
+
+
+def _paypal_merchant_emails() -> set:
+    """Merchant receiver emails an IPN may be addressed to (W-250).
+
+    PAYPAL_MERCHANT_EMAIL (comma-separated) wins. Otherwise the
+    store's configured email. Empty only in sandbox mode with
+    nothing configured: the sandbox account's receiver is its
+    sandbox address, which this deployment cannot know — and
+    sandbox moves no real money.
+    """
+    raw = os.environ.get('PAYPAL_MERCHANT_EMAIL', '')
+    emails = {part.strip().lower() for part in raw.split(',')
+              if part.strip()}
+    if emails:
+        return emails
+    if _paypal_sandbox_mode():
+        return set()
+    return {_PAYPAL_DEFAULT_MERCHANT_EMAIL}
+
+
+def _ipn_receiver_is_ours(ipn_data: dict) -> bool:
+    """W-250: is this verified IPN addressed to SINCOR's account?
+
+    VERIFIED (cmd=_notify-validate) proves PayPal generated the
+    message — not that SINCOR was the payee. A genuine IPN always
+    carries receiver_email / receiver_id; a missing receiver is a
+    mismatch. A configured PAYPAL_MERCHANT_ID binds on receiver_id
+    alone (immutable per account); otherwise receiver_email must
+    match the configured merchant email(s).
+    """
+    receiver_email = (ipn_data.get('receiver_email')
+                      or '').strip().lower()
+    receiver_id = (ipn_data.get('receiver_id') or '').strip()
+    merchant_id = os.environ.get('PAYPAL_MERCHANT_ID', '').strip()
+    if merchant_id and receiver_id and receiver_id == merchant_id:
+        return True
+    emails = _paypal_merchant_emails()
+    if not emails:
+        # Sandbox with no configured merchant: nothing to bind
+        # against. Loud, never silent.
+        logger.warning("[PAYPAL-IPN] Receiver binding skipped "
+                       "(sandbox mode, PAYPAL_MERCHANT_EMAIL unset)")
+        return True
+    return bool(receiver_email) and receiver_email in emails
+
+
 @bp.route('/api/paypal/webhook', methods=['POST'])
 @limiter.limit("500 per minute")
 def paypal_webhook():
@@ -2571,6 +2808,21 @@ def paypal_webhook():
         logger.error(f"[PAYPAL-IPN] Could not verify IPN: {verify_err}")
         return make_response('ERROR', 200)
 
+    # W-250 (2026-12-12): bind the verified message to SINCOR's
+    # merchant account before ANY handling. An attacker who pays
+    # THEMSELVES harvests a genuine IPN whose receiver is their own
+    # account; replaying it here must not create, fulfill, renew, or
+    # revoke anything. 200 so PayPal does not retry a message that
+    # can never become valid for us.
+    if not _ipn_receiver_is_ours(ipn_data):
+        logger.critical(
+            f"[PAYPAL-IPN] Receiver mismatch — IPN rejected: "
+            f"receiver_email={ipn_data.get('receiver_email', '')!r} "
+            f"receiver_id={ipn_data.get('receiver_id', '')!r} "
+            f"txn_id={ipn_data.get('txn_id', '')!r} "
+            f"txn_type={txn_type!r} payment_status={payment_status!r}")
+        return make_response('REJECTED', 200)
+
     # Process verified IPN
     if payment_status == 'Completed':
         _handle_paypal_ipn_payment(ipn_data)
@@ -2579,8 +2831,12 @@ def paypal_webhook():
     elif payment_status == 'Refunded':
         # Base44 fix #3: a verified IPN refund revokes the entitlement,
         # same as any other refund path (was previously a bare log line).
+        # A real refund IPN carries a NEW txn_id of its own; the
+        # original payment's id is in parent_txn_id — that is the key
+        # the order is stored under (Loop H5, 2026-12-11).
         _handle_paypal_refund({
-            'sale_id': ipn_data.get('txn_id', ''),
+            'sale_id': ipn_data.get('parent_txn_id')
+                       or ipn_data.get('txn_id', ''),
             'amount': {'total': ipn_data.get('mc_gross', '')},
             'payer_email': ipn_data.get('payer_email', ''),
         })
@@ -2748,37 +3004,420 @@ def _handle_paypal_refund(resource: dict):
     _revoke_refunded_entitlements(sale_id, resource)
 
 
+def _postsale_stamp_metadata(db, order_id, updates):
+    """Merge updates into an order's metadata JSON. Returns the merged
+    metadata, or None on failure (logged, never raised)."""
+    try:
+        row = db.execute(
+            "SELECT metadata FROM orders WHERE order_id=?",
+            (order_id,)).fetchone()
+        metadata = {}
+        if row is not None:
+            try:
+                metadata = json.loads(row[0] or '{}')
+            except (TypeError, ValueError):
+                metadata = {}
+        metadata.update(updates)
+        db.execute(
+            "UPDATE orders SET metadata=?, updated_at=? WHERE order_id=?",
+            (json.dumps(metadata), datetime.utcnow().isoformat(),
+             order_id))
+        db.commit()
+        return metadata
+    except Exception as exc:
+        logger.error(f"[POSTSALE] Metadata stamp failed for "
+                     f"{order_id}: {exc}")
+        return None
+
+
+def _postsale_append_inbox(db, order_id, entry):
+    """Append a payment line to payments-inbox.jsonl and stamp the
+    outcome on the order (Loop M3, 2026-12-11): a failed append means
+    no alert and no CRM capture for a real payment, so it is flagged
+    on the order itself and logged critical — never swallowed."""
+    from sincor2 import postsale as _postsale
+    if _postsale.append_payments_inbox(entry):
+        _postsale_stamp_metadata(db, order_id, {'inbox_appended': True})
+    else:
+        logger.critical(
+            f"[POSTSALE] payments-inbox append FAILED for order "
+            f"{order_id} (event {entry.get('event_id')}) — the alert "
+            f"watch and CRM capture will miss this payment")
+        _postsale_stamp_metadata(db, order_id,
+                                 {'inbox_append_failed': True})
+
+
+def _resume_postsale_order(db, ipn_data, row, payer_email, payer_name):
+    """Finish an order a redelivered IPN finds unfinished (Loop H3).
+
+    The order row is committed before fulfillment and the inbox
+    append; a crash in between must not strand a paid buyer. On
+    redelivery: fulfill if the order is an identified postsale order
+    still awaiting it, and append the inbox line if it never landed.
+    Fully processed orders are left alone.
+
+    Round-2 hardening (N3/N5): resume re-verifies what the fresh
+    path verified — the stored amount/currency must match the
+    catalog (a row written by anything else is not fulfilled on
+    trust), payment_status must still be 'completed', fulfillment
+    addresses the order's own customer_email, and a subscription
+    whose sibling payment already delivered is marked as the renewal
+    it is instead of emailing a second welcome.
+    """
+    from sincor2 import postsale as _postsale
+    (order_id, product_name, delivery_status, raw_meta,
+     amount, currency, payment_status, customer_email) = row
+    try:
+        metadata = json.loads(raw_meta or '{}')
+    except (TypeError, ValueError):
+        metadata = {}
+    if metadata.get('source') != 'paypal_ipn':
+        return
+    if payment_status != 'completed':
+        logger.warning(f"[PAYPAL-IPN] Resume skipped for {order_id}: "
+                       f"payment_status={payment_status}")
+        return
+    offer = _postsale.OFFERS_BY_KEY.get(metadata.get('postsale_product'))
+    delivered_at = metadata.get('delivered_at')
+    needs_fulfillment = (
+        offer is not None and delivery_status == 'processing'
+        and not metadata.get('renewal')
+        and not metadata.get('confirmed_at') and not delivered_at)
+    if needs_fulfillment and (
+            currency != 'USD'
+            or abs(amount - offer['price_usd']) > 0.01):
+        logger.critical(f"[PAYPAL-IPN] Resume blocked for {order_id}: "
+                        f"stored {amount} {currency} != catalog "
+                        f"{offer['price_usd']} USD for {offer['key']}")
+        _postsale_stamp_metadata(db, order_id, {
+            'resume_blocked': 'price_or_currency_mismatch'})
+        needs_fulfillment = False
+    if needs_fulfillment and offer['kind'] == 'subscription' \
+            and metadata.get('subscr_id'):
+        # N5: a sibling payment of this same subscription already
+        # delivered (e.g. this payment's welcome failed and the NEXT
+        # payment was treated as the first). This order is a renewal.
+        siblings = db.execute(
+            "SELECT metadata FROM orders WHERE customer_email=? AND "
+            "product_name=? AND delivery_status='delivered'",
+            (customer_email, product_name)).fetchall()
+        for srow in siblings:
+            try:
+                smeta = json.loads(srow[0] or '{}')
+            except (TypeError, ValueError):
+                continue
+            if smeta.get('subscr_id') == metadata['subscr_id']:
+                _postsale_stamp_metadata(db, order_id, {
+                    'renewal': True, 'resumed_as_renewal': True})
+                try:
+                    db.execute(
+                        "UPDATE orders SET delivery_status='delivered', "
+                        "updated_at=? WHERE order_id=?",
+                        (datetime.utcnow().isoformat(), order_id))
+                    db.commit()
+                except Exception as exc:
+                    logger.error(f"[PAYPAL-IPN] Renewal mark failed "
+                                 f"for {order_id}: {exc}")
+                metadata['renewal'] = True
+                needs_fulfillment = False
+                break
+    if needs_fulfillment:
+        product_info = dict(PRODUCT_CATALOG.get(product_name, {}))
+        product_info['buyer_first_name'] = _postsale.first_name_from(
+            ipn_data, customer_email)
+        product_info['buyer_name'] = payer_name
+        try:
+            result = trigger_fulfillment(
+                order_id, customer_email, product_name, amount,
+                product_info.get('type', 'paypal'), product_info)
+            if result and result.get('delivered'):
+                delivered_at = result.get('delivered_at')
+        except Exception as exc:
+            logger.error(f"[PAYPAL-IPN] Resume fulfillment failed for "
+                         f"{order_id}: {exc}")
+        fresh = db.execute(
+            "SELECT metadata FROM orders WHERE order_id=?",
+            (order_id,)).fetchone()
+        if fresh is not None:
+            try:
+                metadata = json.loads(fresh[0] or '{}')
+                delivered_at = metadata.get('delivered_at',
+                                            delivered_at)
+            except (TypeError, ValueError):
+                pass
+    if not metadata.get('inbox_appended') \
+            and not _postsale.inbox_contains(metadata.get('txn_id')):
+        now = datetime.utcnow().isoformat()
+        if offer is None:
+            entry = {
+                'event_id': metadata.get('txn_id'), 'ts': now,
+                'payer_email': customer_email,
+                'payer_name': payer_name,
+                'tier': 'unknown', 'product': None,
+                'product_line': None, 'amount': amount,
+                'amount_usd': amount, 'currency': currency,
+                'source': 'paypal-ipn', 'delivered_at': None,
+            }
+        else:
+            entry = {
+                'event_id': metadata.get('txn_id'), 'ts': now,
+                'payer_email': customer_email,
+                'payer_name': payer_name,
+                'tier': offer['tier'], 'product': offer['key'],
+                'product_line': offer['product_line'],
+                'amount': amount, 'amount_usd': amount,
+                'currency': currency, 'source': 'paypal-ipn',
+                'delivered_at': delivered_at,
+            }
+        _postsale_append_inbox(db, order_id, entry)
+        logger.info(f"[PAYPAL-IPN] Resumed unfinished order {order_id} "
+                    f"on redelivery")
+
+
+def _handle_ipn_insert_race(db, ipn_data, payer_email, payer_name):
+    """A duplicate-txn INSERT lost the race to the unique
+    paypal_order_id index (W-250 hardening): the winning delivery's
+    row is the one true order for this txn. Re-read it and hand it
+    to the redelivery path, which finishes it if it is unfinished
+    and leaves it alone if it is done — never a second order, never
+    a second fulfillment."""
+    try:
+        db.rollback()
+    except Exception:
+        pass
+    txn_id = ipn_data.get('txn_id', '')
+    row = db.execute(
+        "SELECT order_id, product_name, delivery_status, metadata, "
+        "amount, currency, payment_status, customer_email FROM orders "
+        "WHERE paypal_order_id=? LIMIT 1",
+        (txn_id,)).fetchone()
+    if row is None:
+        logger.error(f"[PAYPAL-IPN] Insert race for txn {txn_id} "
+                     f"but no winning row found — recorded nowhere")
+        return
+    logger.warning(f"[PAYPAL-IPN] Duplicate txn {txn_id} insert "
+                   f"raced; routed to the redelivery path")
+    _resume_postsale_order(db, ipn_data, row, payer_email, payer_name)
+
+
 def _handle_paypal_ipn_payment(ipn_data: dict):
-    """Handle verified PayPal IPN payment_status=Completed."""
+    """Handle verified PayPal IPN payment_status=Completed.
+
+    Post-sale chain (2026-12-11): the product is identified from the
+    IPN (sincor2.postsale.resolve_paypal_product) AND price-checked
+    against the catalog (Loop H1), a real order record replaces the
+    old anonymous 'PayPal IPN Purchase' row, fulfillment runs for
+    current offers (buyer email + digital delivery), and the payment
+    is appended to payments-inbox.jsonl so the alert watch fires and
+    the CRM captures the customer. Idempotent on txn_id, with a
+    resume path: a redelivery that finds the order unfinished
+    finishes it instead of ignoring it (Loop H3).
+    """
+    from sincor2 import postsale as _postsale
+
     txn_id = ipn_data.get('txn_id', '')
     payer_email = validate_email(ipn_data.get('payer_email', ''))
-    amount = float(ipn_data.get('mc_gross', 0))
+    try:
+        amount = float(ipn_data.get('mc_gross', 0))
+    except (TypeError, ValueError):
+        amount = 0.0
     currency = ipn_data.get('mc_currency', 'USD')
+    payer_name = ' '.join(part for part in (
+        (ipn_data.get('first_name') or '').strip(),
+        (ipn_data.get('last_name') or '').strip()) if part)
+    now = datetime.utcnow().isoformat()
 
     logger.info(f"[PAYPAL-IPN] Payment completed: txn_id={txn_id} | ${amount} | {payer_email}")
 
-    if payer_email and amount > 0:
-        order_id = f"IPN-{datetime.utcnow().strftime('%Y%m%d%H%M%S')}-{txn_id[:8]}"
-        db = get_db()
+    if not payer_email or amount <= 0 or not txn_id:
+        logger.warning("[PAYPAL-IPN] Completed IPN missing payer, "
+                       "amount, or txn_id — recorded nowhere")
+        return
+
+    db = get_db()
+    existing = db.execute(
+        "SELECT order_id, product_name, delivery_status, metadata, "
+        "amount, currency, payment_status, customer_email FROM orders "
+        "WHERE paypal_order_id=? LIMIT 1",
+        (txn_id,)).fetchone()
+    if existing is not None:
+        # Redelivery. A finished order is a true duplicate; an
+        # unfinished one is a rescue (Loop H3).
+        _resume_postsale_order(db, ipn_data, existing, payer_email,
+                               payer_name)
+        return
+
+    offer, evidence = _postsale.resolve_paypal_product(ipn_data)
+
+    # Loop H1 + L2 (2026-12-11): identification by name/code/plan is
+    # not proof of payment. The amount must equal the catalog price
+    # and the currency must be USD, or the payment is recorded as
+    # unidentified for operator review — never fulfilled. (A $0.01
+    # payment carrying the Pilot's item name must not mint the Pilot
+    # onboarding with its written $3,500 credit promise.)
+    mismatch = None
+    if offer is not None:
+        if currency != 'USD':
+            mismatch = f"currency {currency} is not USD"
+        elif abs(amount - offer['price_usd']) > 0.01:
+            mismatch = (f"paid {amount} != catalog "
+                        f"{offer['price_usd']} for {offer['key']}")
+    if mismatch:
+        logger.critical(f"[PAYPAL-IPN] Price/currency mismatch for "
+                        f"txn {txn_id}: {mismatch} — recorded as "
+                        f"unidentified, NOT fulfilled")
+        offer = None
+    # Full txn_id, never a prefix: a truncated id beside a
+    # seconds-resolution timestamp collided for burst payments whose
+    # txn ids shared an 8-char prefix, and the UNIQUE constraint
+    # silently ate the second payment (regression-tested).
+    order_id = f"IPN-{datetime.utcnow().strftime('%Y%m%d%H%M%S')}-{txn_id}"
+
+    if offer is None:
+        # Unidentified: record honestly, alert via the inbox, never
+        # guess a fulfillment. An operator identifies it by hand.
+        item_name = (ipn_data.get('item_name') or '').strip()
         try:
             db.execute(
-                '''INSERT OR IGNORE INTO orders
+                '''INSERT INTO orders
                    (order_id, paypal_order_id, customer_email, product_name, amount,
                     currency, payment_status, delivery_status, delivery_url, order_type,
                     created_at, updated_at, metadata)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
-                (order_id, txn_id, payer_email, 'PayPal IPN Purchase', amount, currency,
-                 'completed', 'processing', f'/my-orders?email={payer_email}', 'paypal',
-                 datetime.utcnow().isoformat(), datetime.utcnow().isoformat(),
-                 json.dumps({'txn_id': txn_id, 'source': 'paypal_ipn'}))
-            )
+                (order_id, txn_id, payer_email,
+                 item_name or 'Unidentified PayPal Purchase', amount,
+                 currency, 'completed', 'processing',
+                 f'/my-orders?email={payer_email}', 'paypal', now, now,
+                 json.dumps({'txn_id': txn_id, 'source': 'paypal_ipn',
+                             'unidentified': True,
+                             'item_name': item_name,
+                             'item_number':
+                                 ipn_data.get('item_number', ''),
+                             'price_mismatch': mismatch})))
             db.commit()
+        except sqlite3.IntegrityError:
+            # W-250 hardening: the unique paypal_order_id index
+            # fired — a concurrent delivery of this same txn won
+            # the insert race. One txn, one order: hand the row to
+            # the redelivery path instead of erroring out.
+            _handle_ipn_insert_race(db, ipn_data, payer_email,
+                                    payer_name)
+            return
         except Exception as e:
             logger.error(f"[PAYPAL-IPN] DB error: {e}")
+            return
+        _postsale_append_inbox(db, order_id, {
+            'event_id': txn_id, 'ts': now, 'payer_email': payer_email,
+            'payer_name': payer_name, 'tier': 'unknown',
+            'product': None, 'product_line': None,
+            'amount': amount, 'amount_usd': amount,
+            'currency': currency, 'source': 'paypal-ipn',
+            'delivered_at': None,
+        })
+        logger.warning(f"[PAYPAL-IPN] Unidentified product for txn "
+                       f"{txn_id} (${amount}) — order {order_id} "
+                       f"flagged for operator review")
+        return
+
+    product_name = offer['product_name']
+    product_info = dict(PRODUCT_CATALOG.get(product_name, {}))
+    order_type = product_info.get('type', 'paypal')
+    product_info['buyer_first_name'] = _postsale.first_name_from(
+        ipn_data, payer_email)
+    product_info['buyer_name'] = payer_name
+
+    # A subscription renewal is a new payment, not a new welcome: the
+    # first delivered order for THIS subscription already carried the
+    # onboarding email and the delivered_at anchor. Loop M1
+    # (2026-12-11): the match is on subscr_id, not email + product —
+    # a second, distinct subscription from the same buyer (OBS-02 is
+    # sold per deployment) is a new purchase and gets its welcome.
+    # No subscr_id on the IPN: treat as a first payment rather than
+    # guessing a renewal.
+    is_renewal = False
+    if offer['kind'] == 'subscription':
+        subscr_id = ipn_data.get('subscr_id', '')
+        if subscr_id:
+            priors = db.execute(
+                "SELECT metadata FROM orders WHERE customer_email=? "
+                "AND product_name=? AND delivery_status='delivered'",
+                (payer_email, product_name)).fetchall()
+            for prow in priors:
+                try:
+                    pmeta = json.loads(prow[0] or '{}')
+                except (TypeError, ValueError):
+                    continue
+                if pmeta.get('subscr_id') == subscr_id:
+                    is_renewal = True
+                    break
+
+    metadata = {'txn_id': txn_id, 'source': 'paypal_ipn',
+                'postsale_product': offer['key'],
+                'identified_by': evidence}
+    if is_renewal:
+        metadata['renewal'] = True
+    if ipn_data.get('subscr_id'):
+        metadata['subscr_id'] = ipn_data['subscr_id']
+    try:
+        db.execute(
+            '''INSERT INTO orders
+               (order_id, paypal_order_id, customer_email, product_name, amount,
+                currency, payment_status, delivery_status, delivery_url, order_type,
+                created_at, updated_at, metadata)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+            (order_id, txn_id, payer_email, product_name, amount,
+             currency, 'completed',
+             'delivered' if is_renewal else 'processing',
+             f'/my-orders?email={payer_email}', order_type, now, now,
+             json.dumps(metadata)))
+        db.commit()
+    except sqlite3.IntegrityError:
+        # W-250 hardening: unique paypal_order_id index — a
+        # concurrent delivery of this same txn won the insert race.
+        # Route the winning row through the redelivery path so the
+        # txn still ends with exactly one order and one fulfillment.
+        _handle_ipn_insert_race(db, ipn_data, payer_email, payer_name)
+        return
+    except Exception as e:
+        logger.error(f"[PAYPAL-IPN] DB error: {e}")
+        return
+
+    delivered_at = None
+    if not is_renewal:
+        try:
+            fulfill_result = trigger_fulfillment(
+                order_id, payer_email, product_name, amount,
+                order_type, product_info)
+            if fulfill_result and fulfill_result.get('delivered'):
+                delivered_at = fulfill_result.get('delivered_at')
+        except Exception as e:
+            # The payment is real and recorded; fulfillment failure
+            # must not lose it. The order stays 'processing' and the
+            # CRM delivery check is the safety net.
+            logger.error(f"[PAYPAL-IPN] Fulfillment failed for "
+                         f"{order_id}: {e}")
+
+    _postsale_append_inbox(db, order_id, {
+        'event_id': txn_id, 'ts': now, 'payer_email': payer_email,
+        'payer_name': payer_name, 'tier': offer['tier'],
+        'product': offer['key'], 'product_line': offer['product_line'],
+        'amount': amount, 'amount_usd': amount, 'currency': currency,
+        'source': 'paypal-ipn', 'delivered_at': delivered_at,
+    })
 
 
 def _handle_paypal_ipn_subscription_event(ipn_data: dict):
-    """Handle PayPal IPN subscription cancellation / EOT / failure."""
+    """Handle PayPal IPN subscription cancellation / EOT / failure.
+
+    Loop M6 (2026-12-11): postsale orders are keyed by txn_id in
+    paypal_order_id; the subscr_id lives in order metadata. Match on
+    it (the old paypal_order_id=subscr_id update matched nothing for
+    these orders), mark matched orders cancelled, and append a
+    cancellation line the CRM care sender reads so renewal prompts
+    stop for the cancelled subscription.
+    """
+    from sincor2 import postsale as _postsale
+
     txn_type = ipn_data.get('txn_type', '')
     subscr_id = ipn_data.get('subscr_id', '')
     payer_email = ipn_data.get('payer_email', '')
@@ -2793,3 +3432,59 @@ def _handle_paypal_ipn_subscription_event(ipn_data: dict):
         db.commit()
     except Exception as e:
         logger.warning(f"[PAYPAL-IPN] Could not update subscription record: {e}")
+
+    # subscr_failed is deliberately NOT a cancellation: PayPal
+    # retries failed subscription payments, and a single failure must
+    # not cancel the customer's state or stop their prompts.
+    if not subscr_id or txn_type not in ('subscr_cancel', 'subscr_eot'):
+        return
+    # Round-2 N4: match on the subscr_id itself, scanned across
+    # orders — never on the raw payer_email, whose case or absence
+    # in the cancel IPN must not silently miss the subscription.
+    try:
+        rows = db.execute(
+            "SELECT order_id, customer_email, product_name, metadata "
+            "FROM orders").fetchall()
+    except Exception as e:
+        logger.warning(f"[PAYPAL-IPN] Cancellation match failed: {e}")
+        return
+    matched = []
+    for order_id, email, product_name, raw_meta in rows:
+        try:
+            metadata = json.loads(raw_meta or '{}')
+        except (TypeError, ValueError):
+            continue
+        if metadata.get('subscr_id') != subscr_id:
+            continue
+        matched.append((order_id, email, product_name, metadata))
+        _postsale_stamp_metadata(db, order_id, {
+            'subscription_cancelled': True,
+            'cancelled_at': datetime.utcnow().isoformat(),
+            'cancel_event': txn_type,
+        })
+        try:
+            db.execute(
+                "UPDATE orders SET delivery_status='cancelled', "
+                "payment_status='cancelled', updated_at=? "
+                "WHERE order_id=?",
+                (datetime.utcnow().isoformat(), order_id))
+            db.commit()
+        except Exception as e:
+            logger.warning(f"[PAYPAL-IPN] Cancellation status update "
+                           f"failed for {order_id}: {e}")
+    if matched:
+        # ONE line per cancellation event, however many payment
+        # orders the subscription has (the sender loads a set, but
+        # the file stays truthful).
+        order_id, email, product_name, metadata = matched[0]
+        offer = _postsale.OFFERS_BY_KEY.get(
+            metadata.get('postsale_product'))
+        _postsale.append_subscription_cancellation({
+            'ts': datetime.utcnow().isoformat(),
+            'payer_email': email, 'subscr_id': subscr_id,
+            'tier': offer['tier'] if offer else product_name,
+            'event': txn_type,
+        })
+        logger.info(f"[PAYPAL-IPN] Subscription {subscr_id} "
+                    f"{txn_type}: {len(matched)} order(s) cancelled, "
+                    f"cancellation recorded for the care sender")

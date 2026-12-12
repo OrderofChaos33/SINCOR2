@@ -326,7 +326,15 @@ def mint_download_token(
 
 
 def verify_download_token(token: str, slug: str, *, secret: str | None = None) -> bool:
-    """True only for an untampered, unexpired token minted for `slug`."""
+    """True only for an untampered, unexpired token minted for `slug`.
+
+    Accepted limitation (Loop round 1/2, 2026-12-11): tokens are
+    stateless HMAC payloads (slug + expiry + nonce) and are NOT bound
+    to order state, so a token already emailed to a buyer keeps
+    working until its expiry even if the payment is later refunded
+    and the order revoked. Binding tokens to order state is a
+    separate design decision, not yet taken.
+    """
     if not token or not isinstance(token, str):
         return False
     parts = token.split(".")

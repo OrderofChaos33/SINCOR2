@@ -119,6 +119,8 @@ class TestIpnPathIntact:
             "payer_email": "buyer@example.com",
             "mc_gross": "49.00",
             "mc_currency": "USD",
+            # W-250: a genuine IPN carries the merchant receiver.
+            "receiver_email": "court@getsincor.com",
         })
         assert resp.status_code == 200
         conn = sqlite3.connect(orders_db)
@@ -157,6 +159,8 @@ class TestRefundRevokesEntitlement:
             "txn_id": SALE_ID,
             "payer_email": "buyer@example.com",
             "mc_gross": "49.00",
+            # W-250: a genuine IPN carries the merchant receiver.
+            "receiver_email": "court@getsincor.com",
         })
         assert resp.status_code == 200
         order = _order(orders_db)

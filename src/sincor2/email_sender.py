@@ -197,9 +197,53 @@ https://getsincor.com
             metadata={'order_id': order_id, 'type': 'welcome', 'company': company_name}
         )
 
+    def send_purchase_email(self, customer_email: str, customer_name: str,
+                            subject: str, text_content: str,
+                            order_id: str = '',
+                            product_key: str = '') -> Dict[str, str]:
+        """
+        Send the post-purchase delivery email for a current offer.
+
+        Post-sale mail goes out as the founder (Court Jansma
+        <court@getsincor.com>) — a buyer hears from a person, at the
+        address every SINCOR offer names as the contact. The body is
+        plain words built by sincor2.postsale.build_purchase_email;
+        the HTML below is the same text in paragraphs, nothing more.
+        """
+        import html as _html
+        paragraphs = []
+        for line in text_content.split('\n'):
+            line = line.strip()
+            if not line:
+                continue
+            if line.startswith('http://') or line.startswith('https://'):
+                paragraphs.append(
+                    f'<p><a href="{_html.escape(line, quote=True)}">'
+                    f'{_html.escape(line)}</a></p>')
+            else:
+                paragraphs.append(f'<p>{_html.escape(line)}</p>')
+        html_content = (
+            '<div style="font-family:Georgia,serif;max-width:600px;'
+            'margin:0 auto;color:#1a1a1a;line-height:1.6">'
+            + ''.join(paragraphs) + '</div>')
+
+        return self.send_email(
+            to_email=customer_email,
+            to_name=customer_name,
+            subject=subject,
+            html_content=html_content,
+            text_content=text_content,
+            metadata={'order_id': order_id, 'type': 'purchase_delivery',
+                      'product': product_key},
+            from_email='court@getsincor.com',
+            from_name='Court Jansma',
+        )
+
     def send_email(self, to_email: str, to_name: str, subject: str,
                   html_content: str, text_content: Optional[str] = None,
-                  metadata: Optional[Dict] = None) -> Dict[str, str]:
+                  metadata: Optional[Dict] = None,
+                  from_email: Optional[str] = None,
+                  from_name: Optional[str] = None) -> Dict[str, str]:
         """
         Send email via SendGrid.
 
@@ -210,23 +254,27 @@ https://getsincor.com
             html_content: HTML email body
             text_content: Plain text email body (optional)
             metadata: Custom metadata dict (for tracking)
+            from_email: Sender address override (default: configured)
+            from_name: Sender name override (default: configured)
 
         Returns:
             {'status': 'sent|failed|stub', 'message_id': '...', 'error': '...'}
         """
         metadata = metadata or {}
+        eff_from_email = from_email or self.from_email
+        eff_from_name = from_name if from_name is not None else self.from_name
 
         if self.mode == 'resend':
             # Send via Resend
             try:
-                from_addr = f"{self.from_name} <{self.from_email}>" if self.from_name else self.from_email
+                from_addr = f"{eff_from_name} <{eff_from_email}>" if eff_from_name else eff_from_email
                 response = resend_sdk.Emails.send({
                     "from": from_addr,
                     "to": [to_email],
                     "subject": subject,
                     "html": html_content,
                     "text": text_content,
-                    "reply_to": self.from_email
+                    "reply_to": eff_from_email
                 })
 
                 msg_id = getattr(response, "id", None) or (
@@ -250,7 +298,7 @@ https://getsincor.com
         elif self.mode == 'sendgrid':
             # Send via SendGrid
             try:
-                from_email_obj = Email(self.from_email, self.from_name)
+                from_email_obj = Email(eff_from_email, eff_from_name)
                 to_email_obj = Email(to_email, to_name)
                 content = Content("text/html", html_content)
 
