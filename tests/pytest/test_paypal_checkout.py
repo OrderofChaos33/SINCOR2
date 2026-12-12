@@ -301,3 +301,18 @@ def test_buy_page_shows_sales_tax_note_when_configured(mvp_app_obj, monkeypatch)
     assert "Iowa sales tax" in html
     assert "local option rate" in html
     assert "exemption certificate" in html
+
+
+def test_safe_reason_exposes_only_paypal_error_identity(monkeypatch):
+    from sincor2.blueprints import paypal_buy
+
+    monkeypatch.setenv("PAYPAL_ENV", "sandbox")
+    exc = RuntimeError(
+        'token 401: {"name":"AUTHENTICATION_FAILURE","message":"bad","debug_id":"dbg123"}'
+    )
+    reason = paypal_buy._safe_paypal_reason(exc)
+    assert "AUTHENTICATION_FAILURE" in reason
+    assert "mode=sandbox" in reason
+    assert "dbg123" in reason
+    assert "token 401" not in reason
+    assert "bad" not in reason

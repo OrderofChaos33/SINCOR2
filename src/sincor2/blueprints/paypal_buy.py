@@ -6,6 +6,7 @@ and the same server-side prices.
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 
@@ -29,6 +30,24 @@ def _store() -> pp.PayPalOrderStore:
 
 def _root() -> str:
     return request.url_root.rstrip("/")
+
+
+def _safe_paypal_reason(exc: Exception) -> str:
+    """Extract only PayPal's error name/debug id — never tokens or headers."""
+    text = str(exc)
+    name = ""
+    debug_id = ""
+    start = text.find("{")
+    if start != -1:
+        try:
+            payload = json.loads(text[start:])
+        except ValueError:
+            payload = {}
+        name = str(payload.get("name") or "")
+        debug_id = str(payload.get("debug_id") or "")
+    mode = "sandbox" if "sandbox" in _client().base_url else "live"
+    parts = [p for p in (name, f"mode={mode}", f"debug_id={debug_id}" if debug_id else "") if p]
+    return ", ".join(parts) or "unrecognized PayPal response"
 
 
 @paypal_buy_bp.get("/paypal/buy/<resource_id>")
@@ -68,14 +87,18 @@ def start(resource_id: str):
             return_url=f"{_root()}/payment/paypal/return",
             cancel_url=f"{_root()}/payment/paypal/cancel",
         )
-    except Exception:
-        logger.exception("PayPal order creation failed for %s", resource["resource_id"])
+    except Exception as exc:
+        reason = _safe_paypal_reason(exc)
+        logger.exception("PayPal order creation failed for %s (%s)", resource["resource_id"], reason)
         return (
             render_template(
                 "paypal_result.html",
                 ok=False,
                 title="PayPal could not start the checkout",
-                message="Nothing was charged. Try again, or use the USDC option on the buy page.",
+                message=(
+                    f"Nothing was charged. PayPal said: {reason}. "
+                    "Send this line to support if it keeps happening."
+                ),
             ),
             502,
         )
