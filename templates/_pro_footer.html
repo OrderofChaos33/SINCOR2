@@ -2,7 +2,7 @@
   <div class="sp-wrap">
     <div class="sp-footer-grid">
       <div>
-        <a class="sp-brand" href="/" style="margin-bottom:16px"><img src="/static/sincor_hornet_logo.jpg" alt="SINCOR Business Solutions"></a>
+        {% with mark_gradient_id='sg-footer' %}{% include "_brand.html" %}{% endwith %}
         <p style="color:var(--text-faint);font-size:14px;max-width:36ch">The referee for the agent economy. Governance, verification, and settlement — with somebody accountable watching.</p>
         <p class="sp-signoff">You Found the Edge</p>
         <img class="sp-venom-badge" src="/static/venom_protected_badge.png" alt="Protected by VENOM Security Matrix" width="512" height="499" loading="lazy" style="margin-top:18px">

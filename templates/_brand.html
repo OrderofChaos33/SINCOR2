@@ -1,0 +1,17 @@
+<a class="sp-brand {{ brand_class|default('') }}" href="/" aria-label="SINCOR Business Solutions — home">
+  <svg class="sp-mark" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id="{{ mark_gradient_id|default('sg') }}" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+        <stop stop-color="#f6d57e"></stop>
+        <stop offset="0.5" stop-color="#d4a94e"></stop>
+        <stop offset="1" stop-color="#9a7426"></stop>
+      </linearGradient>
+    </defs>
+    <path d="M32 3 57 17.5v29L32 61 7 46.5v-29L32 3Z" stroke="url(#{{ mark_gradient_id|default('sg') }})" stroke-opacity="0.5" stroke-width="1.5"></path>
+    <path d="M43 21H26.5L21 26.5v3L26.5 35H37.5L43 40.5v3L37.5 47H20" stroke="url(#{{ mark_gradient_id|default('sg') }})" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"></path>
+  </svg>
+  <span class="sp-wordmark">
+    <span class="sp-wordmark-name">SINCOR</span>
+    <span class="sp-wordmark-sub">Business Solutions</span>
+  </span>
+</a>

@@ -1,6 +1,6 @@
 <nav class="sp-nav">
   <div class="sp-nav-inner">
-    <a class="sp-brand" href="/"><img src="/static/sincor_hornet_logo.jpg" alt="SINCOR Business Solutions"></a>
+    {% with mark_gradient_id='sg-nav' %}{% include "_brand.html" %}{% endwith %}
     <button class="sp-nav-toggle" id="sp-nav-toggle" aria-label="Menu" aria-expanded="false">☰</button>
     <div class="sp-links" id="sp-nav-links">
       <a href="/venom">VENOM</a>
