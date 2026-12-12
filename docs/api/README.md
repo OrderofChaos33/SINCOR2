@@ -31,7 +31,7 @@ SINCOR2 uses two primary authentication patterns:
 | GET | `/api/auth/profile` | Authenticated profile lookup |
 | GET | `/api/auth/admin/users` | Authenticated admin listing placeholder |
 | POST | `/api/payment/stripe/create-checkout` | Stripe checkout session creation |
-| POST | `/api/payment/paypal/create-order` | PayPal order creation |
+| GET | `/paypal/buy/<resource_id>` | PayPal Orders v2 checkout (redirect to PayPal) |
 | POST | `/api/waitlist` | Waitlist registration |
 | POST | `/api/waitlist/join` | Alternate waitlist registration path |
 | GET | `/health` | Service health probe |
@@ -228,29 +228,20 @@ Creates a Stripe checkout session.
 - `currency` must be a three-letter uppercase code.
 - `description` must be at least three characters.
 
-### `POST /api/payment/paypal/create-order`
-Creates a lightweight PayPal order preview.
+### `GET /paypal/buy/<resource_id>`
+Starts a real PayPal Orders v2 checkout for a pack (`rail-pack-<sku>`) or a
+30-day plan (`rail-sub-<plan>`). The price is resolved server-side from
+`PACK_SKUS` or `PLAN_PRICE_CENTS`; the request cannot choose it.
 
-#### Request
+The route creates the order through `https://api.paypal.com/v2/checkout/orders`
+and redirects the buyer to PayPal's approval link. PayPal returns the buyer to
+`/payment/paypal/return`, which captures the order, verifies the captured
+amount, records it once, and emails the owner and buyer. The order status is
+readable at `GET /api/payment/paypal/status/<order_id>`.
 
-```json
-{
-  "amount": 250.0,
-  "currency": "USD"
-}
-```
-
-#### Response
-
-```json
-{
-  "success": true,
-  "order_id": "PAY-AB12CD34",
-  "amount": "250.00",
-  "currency": "USD",
-  "approval_url": "https://www.paypal.com/checkoutnow?token=PAY-AB12CD34"
-}
-```
+The route answers 503 until `PAYPAL_REST_API_ID` and `PAYPAL_REST_API_SECRET`
+are set, and the buy page hides the PayPal links until then. There is no
+order-preview endpoint: an order exists only after PayPal issues it.
 
 ## Waitlist endpoint
 
