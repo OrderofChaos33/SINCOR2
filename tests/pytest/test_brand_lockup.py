@@ -31,8 +31,8 @@ def _body(app, path):
 
 def test_home_uses_the_shared_hero_lockup(mvp_app_obj):
     body = _body(mvp_app_obj, "/")
-    assert "sp-brand-hero" in body
-    assert "sp-wordmark-name" in body
+    assert "sp-hero-lockup" in body
+    assert "sincor_lockup.webp" in body
     assert "sincor_hero_logo.png" not in body
 
 
