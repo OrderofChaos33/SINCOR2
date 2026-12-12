@@ -37,6 +37,7 @@ def _safe_paypal_reason(exc: Exception) -> str:
     text = str(exc)
     name = ""
     debug_id = ""
+    detail = ""
     start = text.find("{")
     if start != -1:
         try:
@@ -45,8 +46,25 @@ def _safe_paypal_reason(exc: Exception) -> str:
             payload = {}
         name = str(payload.get("name") or "")
         debug_id = str(payload.get("debug_id") or "")
+        detail = str(payload.get("message") or "")
+    if not detail:
+        detail = text
+    for secret_name in ("PAYPAL_REST_API_ID", "PAYPAL_REST_API_SECRET"):
+        secret = (os.environ.get(secret_name) or "").strip()
+        if secret:
+            detail = detail.replace(secret, "[redacted]")
+    detail = " ".join(detail.split())[:160]
     mode = "sandbox" if "sandbox" in _client().base_url else "live"
-    parts = [p for p in (name, f"mode={mode}", f"debug_id={debug_id}" if debug_id else "") if p]
+    parts = [
+        p
+        for p in (
+            name,
+            f"mode={mode}",
+            f"debug_id={debug_id}" if debug_id else "",
+            f"detail: {detail}" if detail else "",
+        )
+        if p
+    ]
     return ", ".join(parts) or "unrecognized PayPal response"
 
 

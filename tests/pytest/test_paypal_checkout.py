@@ -315,4 +315,17 @@ def test_safe_reason_exposes_only_paypal_error_identity(monkeypatch):
     assert "mode=sandbox" in reason
     assert "dbg123" in reason
     assert "token 401" not in reason
-    assert "bad" not in reason
+    assert "detail: bad" in reason
+
+
+def test_safe_reason_redacts_credentials(monkeypatch):
+    from sincor2.blueprints import paypal_buy
+
+    monkeypatch.setenv("PAYPAL_ENV", "live")
+    monkeypatch.setenv("PAYPAL_REST_API_ID", "cid-should-not-leak")
+    monkeypatch.setenv("PAYPAL_REST_API_SECRET", "secret-should-not-leak")
+    exc = RuntimeError("Illegal header value b'Basic cid-should-not-leak:secret-should-not-leak'")
+    reason = paypal_buy._safe_paypal_reason(exc)
+    assert "cid-should-not-leak" not in reason
+    assert "secret-should-not-leak" not in reason
+    assert "[redacted]" in reason
