@@ -57,7 +57,7 @@ Legend: **DONE** = code merged and tested; **LIVE** = needs deploy and a live pr
 |---|---|---|---|
 | 6 | One-page VENOM Pilot sheet | **DONE / LIVE** | `/venom/pilot` has scope, 14-day timeline, deliverables, what is excluded, FAQ, the $3,500 NCP link, the B2B checkout link, and a scope-call CTA. Linked from `/pricing` and the VENOM store page. |
 | 7 | Fulfillment checklist + intake queue | **DONE** | `docs/fulfillment/FULFILLMENT_CHECKLIST.md` covers every SKU, the NCP gap, response clocks, post-sale touches, and a pre-sale dry run. The intake endpoint is live at `/api/admin/intakes`. |
-| 8 | Per-SKU taxability map | **DONE** | `billing_tax.SKU_TAXABILITY`: services 0%, SaaS/digital at the Iowa ZIP rate, unknown SKUs taxable. `calculate_totals(..., sku=...)` is wired into checkout and PayPal. Tax stays off until the permit lands (`SINCOR_TAX_ENABLED`). |
+| 8 | Per-SKU taxability map | **DONE** | `billing_tax.SKU_TAXABILITY`: services 0%, SaaS/digital at the Iowa ZIP rate, unknown SKUs taxable. `calculate_totals(..., sku=...)` is wired into checkout and PayPal. Tax stays off until the permit lands (`SINCOR_TAX_ENABLED`). When tax is on, taxable SKUs are blocked from the USDC page (409 to `/checkout`) because x402 cannot collect a ZIP-level address; services still use either rail. |
 
 ### C. The close
 

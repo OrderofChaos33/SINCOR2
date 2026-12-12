@@ -76,3 +76,16 @@ def test_pageview_beacon_records_checkout_event(client, monkeypatch, tmp_path):
     assert len(lines) == 1
     assert '"event":"checkout_view"' in lines[0]
     assert '"path":"/checkout/rail-pack-venom_pilot"' in lines[0]
+
+
+def test_taxable_sku_is_blocked_on_usdc_page_when_tax_enabled(client, monkeypatch):
+    monkeypatch.setenv("SINCOR_TAX_ENABLED", "true")
+    resp = client.get("/rail/pay/rail-sub-starter")
+    assert resp.status_code == 409
+    assert "billing address" in resp.get_data(as_text=True)
+
+
+def test_service_sku_still_reaches_usdc_page(client, monkeypatch):
+    monkeypatch.setenv("SINCOR_TAX_ENABLED", "true")
+    resp = client.get("/rail/pay/rail-pack-venom_pilot")
+    assert resp.status_code == 200

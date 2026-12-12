@@ -32,6 +32,26 @@ _RESOURCE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_\-]{0,63}$")
 def rail_pay_page(resource_id: str):
     if not _RESOURCE_RE.match(resource_id or ""):
         return "Not found", 404
+    # Tax guard: the x402 rail has no billing address, so it cannot compute
+    # Iowa ZIP tax. Once tax collection is on, taxable SKUs must go through
+    # /checkout, which collects the address and records the tax.
+    from sincor2 import billing_tax
+    from sincor2.paypal_checkout import resolve_resource
+
+    resource = resolve_resource(resource_id)
+    if (
+        resource
+        and billing_tax.tax_enabled()
+        and billing_tax.taxability_for(resource.get("sku")) != "service"
+    ):
+        return (
+            "<!doctype html><title>Use the tax-compliant checkout</title>"
+            "<main style=\"font-family:system-ui;max-width:640px;margin:80px auto;padding:0 24px\">"
+            "<h1>This item needs a billing address</h1>"
+            f"<p>{resource['name']} is taxable in Iowa. The USDC rail cannot collect "
+            "ZIP-level sales tax, so this order must go through the B2B checkout.</p>"
+            f"<p><a href=\"/checkout/{resource_id}\">Continue to checkout →</a></p></main>"
+        ), 409
     bootstrap = {
         "resource_id": resource_id,
         "onramp_configured": is_configured(),

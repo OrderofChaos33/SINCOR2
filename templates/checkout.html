@@ -71,7 +71,8 @@
         <div class="price-row"><span>Subtotal</span><span>${{ '%.2f'|format(totals.subtotal_cents / 100) }}</span></div>
         <div class="price-row">
             <span>
-                {% if totals.tax_status == 'exempt_verified' %}Iowa sales tax — exempt
+                {% if totals.taxability == 'service' %}Sales tax — service (not taxable)
+                {% elif totals.tax_status == 'exempt_verified' %}Iowa sales tax — exempt
                 {% elif totals.tax_status == 'out_of_state_zero' %}Sales tax — out of state
                 {% else %}Iowa sales tax{% endif %}
                 <span class="badge {{ 'exempt' if totals.tax_cents == 0 else 'taxable' }}">{{ '0%' if totals.tax_cents == 0 else (totals.tax_rate|float * 100)|round(2) ~ '%' }}</span>
@@ -79,8 +80,10 @@
             <span>${{ '%.2f'|format(totals.tax_cents / 100) }}</span>
         </div>
         <div class="price-row"><span>Total</span><span>${{ '%.2f'|format(totals.total_cents / 100) }}</span></div>
-        {% if not paypal_enabled %}
+        {% if not paypal_enabled and (not totals.tax_enabled or totals.taxability == 'service') %}
         <a class="usdc" href="/rail/pay/{{ resource.resource_id }}">Pay with USDC on Base (tax-inclusive) →</a>
+        {% elif not paypal_enabled %}
+        <p class="note">USDC checkout is unavailable for taxable orders until a billing address can be collected. Set the PayPal keys to take this order.</p>
         {% endif %}
     </div>
     {% endif %}

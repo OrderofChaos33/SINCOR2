@@ -92,6 +92,7 @@ def test_service_pack_is_not_taxable(app):
     assert resp.status_code == 200
     html = resp.get_data(as_text=True)
     assert "34.79" not in html
+    assert "service (not taxable)" in html
     with client.session_transaction() as sess:
         profile = billing_tax.get_profile(sess["billing_profile_id"])
     totals = billing_tax.calculate_totals(profile["id"], 49700, sku="webbuilder_site")
