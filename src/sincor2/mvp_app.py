@@ -126,9 +126,16 @@ def inject_payment_rails():
         enabled = is_configured()
     except Exception:
         enabled = False
+    try:
+        from sincor2.sales_tax import note as sales_tax_note
+
+        tax_note = sales_tax_note()
+    except Exception:
+        tax_note = ''
     return {
         'paypal_enabled': enabled,
         'pay_rails': 'PayPal or USDC on Base' if enabled else 'USDC on Base',
+        'sales_tax_note': tax_note,
     }
 
 

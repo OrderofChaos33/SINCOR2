@@ -12,6 +12,7 @@ import os
 from flask import Blueprint, abort, jsonify, redirect, render_template, request
 
 from sincor2 import paypal_checkout as pp
+from sincor2 import sales_tax
 
 logger = logging.getLogger("sincor.paypal.routes")
 
@@ -52,8 +53,10 @@ def start(resource_id: str):
         )
 
     try:
+        tax_cents = sales_tax.tax_cents(resource["amount_cents"])
         order = _client().create_order(
             amount_cents=resource["amount_cents"],
+            tax_cents=tax_cents,
             description=resource["name"],
             reference_id=resource["resource_id"],
             return_url=f"{_root()}/payment/paypal/return",
@@ -83,12 +86,18 @@ def start(resource_id: str):
             502,
         )
 
-    _store().create(order["id"], resource["resource_id"], resource["amount_cents"])
+    _store().create(
+        order["id"],
+        resource["resource_id"],
+        resource["amount_cents"],
+        tax_cents=tax_cents,
+    )
     logger.info(
-        "PayPal order %s created for %s ($%.2f)",
+        "PayPal order %s created for %s ($%.2f + $%.2f tax)",
         order["id"],
         resource["resource_id"],
         resource["amount_cents"] / 100,
+        tax_cents / 100,
     )
     return redirect(order["approve_url"], code=302)
 
@@ -128,7 +137,7 @@ def capture():
             402,
         )
 
-    expected = int(row["amount_cents"])
+    expected = int(row["amount_cents"]) + int(row.get("tax_cents") or 0)
     captured = int(result.get("amount_cents") or 0)
     if captured < expected:
         store.mark_failed(order_id, "amount_mismatch", f"expected {expected}, captured {captured}")
@@ -171,6 +180,8 @@ def status(order_id: str):
             "order_id": row["order_id"],
             "resource_id": row["resource_id"],
             "amount_cents": row["amount_cents"],
+            "tax_cents": row["tax_cents"],
+            "total_cents": int(row["amount_cents"]) + int(row["tax_cents"]),
             "status": row["status"],
             "capture_id": row["capture_id"],
             "payer_email": row["payer_email"],
@@ -180,7 +191,8 @@ def status(order_id: str):
 
 def _notify(row: dict, result: dict) -> None:
     """Tell the owner and the buyer. A mail failure never blocks a capture."""
-    amount = f"${int(row['amount_cents']) / 100:,.2f}"
+    tax_cents = int(row.get("tax_cents") or 0)
+    amount = f"${(int(row['amount_cents']) + tax_cents) / 100:,.2f}"
     try:
         from sincor2.email_sender import EmailSender
 
@@ -196,7 +208,7 @@ def _notify(row: dict, result: dict) -> None:
                 "<p>A PayPal payment settled.</p><ul>"
                 f"<li>Order: {row['order_id']}</li>"
                 f"<li>Item: {row['resource_id']}</li>"
-                f"<li>Amount: {amount}</li>"
+                f"<li>Amount: {amount} (tax ${tax_cents / 100:,.2f})</li>"
                 f"<li>Buyer: {buyer}</li>"
                 f"<li>Capture: {result.get('capture_id')}</li>"
                 "</ul><p>Fulfill from the admin intakes page.</p>"

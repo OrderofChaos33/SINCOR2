@@ -63,7 +63,10 @@ def test_create_order_and_capture():
         if url.endswith("/v2/checkout/orders"):
             body = json.loads(request.content)
             assert body["intent"] == "CAPTURE"
-            assert body["purchase_units"][0]["amount"]["value"] == "497.00"
+            amount = body["purchase_units"][0]["amount"]
+            assert amount["value"] == "531.79"
+            assert amount["breakdown"]["item_total"]["value"] == "497.00"
+            assert amount["breakdown"]["tax_total"]["value"] == "34.79"
             return httpx.Response(
                 201,
                 json={
@@ -85,7 +88,7 @@ def test_create_order_and_capture():
                                     {
                                         "id": "CAP1",
                                         "status": "COMPLETED",
-                                        "amount": {"value": "497.00", "currency_code": "USD"},
+                                        "amount": {"value": "531.79", "currency_code": "USD"},
                                     }
                                 ]
                             }
@@ -98,6 +101,7 @@ def test_create_order_and_capture():
     client = _client(handler)
     order = client.create_order(
         amount_cents=49700,
+        tax_cents=3479,
         description="WebBuilder Site",
         reference_id="rail-pack-webbuilder_site",
         return_url="https://getsincor.com/payment/paypal/return",
@@ -108,7 +112,7 @@ def test_create_order_and_capture():
 
     result = client.capture_order("ORDER1")
     assert result["ok"] is True
-    assert result["amount_cents"] == 49700
+    assert result["amount_cents"] == 53179
     assert result["capture_id"] == "CAP1"
     assert result["payer_email"] == "buyer@example.com"
 
@@ -138,6 +142,15 @@ def test_store_capture_is_idempotent(tmp_path):
     row = store.get("O1")
     assert row["status"] == "captured"
     assert row["capture_id"] == "C1"
+    assert row["tax_cents"] == 0
+
+
+def test_store_records_tax(tmp_path):
+    store = pp.PayPalOrderStore(tmp_path / "orders.db")
+    store.create("O2", "rail-pack-webbuilder_site", 49700, tax_cents=3479)
+    row = store.get("O2")
+    assert row["amount_cents"] == 49700
+    assert row["tax_cents"] == 3479
 
 
 def test_parse_capture_amount():
@@ -181,6 +194,7 @@ def test_start_route_redirects_to_paypal(paypal_app):
     class FakeClient:
         def create_order(self, **kwargs):
             assert kwargs["amount_cents"] == 49700
+            assert kwargs["tax_cents"] == 0
             return {"id": "O9", "approve_url": "https://paypal.test/approve"}
 
     monkeypatch.setattr(module, "_client", lambda: FakeClient())
@@ -226,3 +240,10 @@ def test_buy_page_hides_paypal_links_when_unconfigured(mvp_app_obj, monkeypatch)
     html = mvp_app_obj.test_client().get("/buy").get_data(as_text=True)
     assert "/paypal/buy/" not in html
     assert "USDC on Base" in html
+
+
+def test_buy_page_shows_sales_tax_note_when_configured(mvp_app_obj, monkeypatch):
+    monkeypatch.setenv("SINCOR_TAX_RATE", "0.07")
+    html = mvp_app_obj.test_client().get("/buy").get_data(as_text=True)
+    assert "Iowa sales tax (7%)" in html
+    assert "exemption certificate" in html

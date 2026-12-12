@@ -84,6 +84,13 @@ class StripeCheckout:
                 'metadata': meta,
             }
 
+            # Sales tax: Stripe Tax calculates the rate from the buyer's
+            # address once the account has tax registrations configured.
+            # Off by default so an unconfigured account never blocks checkout.
+            if os.environ.get('STRIPE_AUTOMATIC_TAX', '').lower() == 'true':
+                session_params['automatic_tax'] = {'enabled': True}
+                session_params['billing_address_collection'] = 'required'
+
             if customer_email:
                 session_params['customer_email'] = customer_email
 

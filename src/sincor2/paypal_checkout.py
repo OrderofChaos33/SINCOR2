@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS paypal_orders (
     order_id      TEXT PRIMARY KEY,
     resource_id   TEXT NOT NULL,
     amount_cents  INTEGER NOT NULL,
+    tax_cents     INTEGER NOT NULL DEFAULT 0,
     status        TEXT NOT NULL,
     capture_id    TEXT,
     payer_email   TEXT,
@@ -188,11 +189,13 @@ class PayPalClient:
         self,
         *,
         amount_cents: int,
+        tax_cents: int = 0,
         description: str,
         reference_id: str,
         return_url: str,
         cancel_url: str,
     ) -> dict[str, Any]:
+        total_cents = int(amount_cents) + int(tax_cents)
         body = {
             "intent": "CAPTURE",
             "purchase_units": [
@@ -201,7 +204,17 @@ class PayPalClient:
                     "description": description[:127],
                     "amount": {
                         "currency_code": "USD",
-                        "value": f"{amount_cents / 100:.2f}",
+                        "value": f"{total_cents / 100:.2f}",
+                        "breakdown": {
+                            "item_total": {
+                                "currency_code": "USD",
+                                "value": f"{int(amount_cents) / 100:.2f}",
+                            },
+                            "tax_total": {
+                                "currency_code": "USD",
+                                "value": f"{int(tax_cents) / 100:.2f}",
+                            },
+                        },
                     },
                 }
             ],
@@ -271,20 +284,31 @@ class PayPalOrderStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
             conn.execute(_SCHEMA)
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(paypal_orders)")}
+            if "tax_cents" not in columns:
+                conn.execute(
+                    "ALTER TABLE paypal_orders ADD COLUMN tax_cents INTEGER NOT NULL DEFAULT 0"
+                )
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path, timeout=15)
         conn.row_factory = sqlite3.Row
         return conn
 
-    def create(self, order_id: str, resource_id: str, amount_cents: int) -> None:
+    def create(
+        self,
+        order_id: str,
+        resource_id: str,
+        amount_cents: int,
+        tax_cents: int = 0,
+    ) -> None:
         now = time.time()
         with self._connect() as conn:
             conn.execute(
                 "INSERT OR IGNORE INTO paypal_orders "
-                "(order_id, resource_id, amount_cents, status, created_at, updated_at) "
-                "VALUES (?, ?, ?, 'created', ?, ?)",
-                (order_id, resource_id, int(amount_cents), now, now),
+                "(order_id, resource_id, amount_cents, tax_cents, status, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, 'created', ?, ?)",
+                (order_id, resource_id, int(amount_cents), int(tax_cents), now, now),
             )
 
     def get(self, order_id: str) -> Optional[dict[str, Any]]:

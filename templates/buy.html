@@ -293,6 +293,12 @@
 
     <div id="payment-status"></div>
 
+    {% if sales_tax_note %}
+    <div class="rail-note" id="sales-tax-note">
+        <strong>Sales tax:</strong> {{ sales_tax_note }}
+    </div>
+    {% endif %}
+
     <div class="rail-note" id="b2b-packs">
         <strong>Checkout desk:</strong> Payments are handled through {{ pay_rails }}. The prices below are the live prices, and each link opens the payment page for that pack.
         <div class="b2b-grid">
