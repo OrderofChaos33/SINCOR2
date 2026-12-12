@@ -13,8 +13,10 @@ Rules:
 
 The tax ID on the certificate is encrypted at rest with Fernet. Set
 ``SINCOR_TAX_ID_KEY`` to a urlsafe base64 32-byte key; generate one with
-``python -m sincor2.billing_tax keygen``. Without the key, exemption
-certificates are refused rather than stored in plaintext.
+``python -m sincor2.billing_tax keygen``. Alternatively set
+``SINCOR_TAX_ID_KEY_FILE`` to a path on the persistent volume and the first
+worker creates the key there (0600) and reuses it afterwards. Without either,
+exemption certificates are refused rather than stored in plaintext.
 
 Database: SQLite at SINCOR_BILLING_DB (default data/billing.db).
 """
@@ -145,6 +147,10 @@ init_db()
 def _fernet():
     key = (os.environ.get("SINCOR_TAX_ID_KEY") or "").strip()
     if not key:
+        key_file = (os.environ.get("SINCOR_TAX_ID_KEY_FILE") or "").strip()
+        if key_file:
+            key = _read_or_create_key_file(key_file)
+    if not key:
         raise TaxIdKeyMissing(
             "SINCOR_TAX_ID_KEY is not set; refusing to store a tax ID in plaintext"
         )
@@ -154,6 +160,29 @@ def _fernet():
         return Fernet(key.encode("ascii"))
     except Exception as exc:  # invalid key material
         raise BillingError("SINCOR_TAX_ID_KEY is not a valid Fernet key") from exc
+
+
+def _read_or_create_key_file(path: str) -> str:
+    """Return the Fernet key stored at ``path``, creating it on first use."""
+    from cryptography.fernet import Fernet
+
+    target = Path(path).expanduser()
+    try:
+        existing = target.read_text(encoding="ascii").strip()
+    except FileNotFoundError:
+        existing = ""
+    if existing:
+        return existing
+    key = Fernet.generate_key().decode("ascii")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        fd = os.open(str(target), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        # Another worker won the race; read the key it wrote.
+        return target.read_text(encoding="ascii").strip()
+    with os.fdopen(fd, "w", encoding="ascii") as fh:
+        fh.write(key + "\n")
+    return key
 
 
 def encrypt_tax_id(value: str) -> tuple[str, str]:

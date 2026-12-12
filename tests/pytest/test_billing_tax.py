@@ -1,6 +1,9 @@
 """Billing gate: profile, Iowa 31-014 exemption, ZIP tax, immutable ledger."""
 from __future__ import annotations
 
+import os
+import stat
+
 import pytest
 
 from sincor2 import billing_tax
@@ -115,6 +118,34 @@ def test_certificate_refused_without_encryption_key(db, monkeypatch):
     monkeypatch.delenv("SINCOR_TAX_ID_KEY", raising=False)
     with pytest.raises(db.TaxIdKeyMissing):
         _certificate(db, profile["id"])
+
+
+def test_key_file_is_created_on_first_use(db, tmp_path, monkeypatch):
+    profile = _profile(db)
+    key_path = tmp_path / "secrets" / "tax_id.key"
+    monkeypatch.delenv("SINCOR_TAX_ID_KEY", raising=False)
+    monkeypatch.setenv("SINCOR_TAX_ID_KEY_FILE", str(key_path))
+
+    cert = _certificate(db, profile["id"])
+    assert key_path.exists()
+    assert stat.S_IMODE(os.stat(key_path).st_mode) == 0o600
+
+    stored = db.get_certificate(cert["id"])
+    with db._conn() as conn:
+        row = conn.execute(
+            "SELECT tax_id_encrypted FROM tax_exemption_certificates WHERE id=?",
+            (cert["id"],),
+        ).fetchone()
+    # A second call re-reads the same file, so the ciphertext still decrypts.
+    assert db.decrypt_tax_id(row["tax_id_encrypted"]) == "123456789"
+
+
+def test_env_key_wins_over_key_file(db, tmp_path, monkeypatch):
+    profile = _profile(db)
+    key_path = tmp_path / "tax_id.key"
+    monkeypatch.setenv("SINCOR_TAX_ID_KEY_FILE", str(key_path))
+    _certificate(db, profile["id"])
+    assert not key_path.exists()
 
 
 def test_expired_certificate_falls_back_to_taxable(db):
