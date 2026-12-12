@@ -259,10 +259,9 @@
                 </div>
                 
                 <div class="bg-white p-4 rounded border">
-                    <h3 class="font-medium text-gray-800 mb-2">💰 Stripe Payments</h3>
-                    <p class="text-xs text-gray-600 mb-3">Process real credit card payments and invoicing</p>
-                    <button onclick="connectPayments()" class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded text-xs">Connect Stripe</button>
-                    <div id="payments-status" class="mt-2 text-xs hidden"></div>
+                    <h3 class="font-medium text-gray-800 mb-2">💰 Payment Rails</h3>
+                    <p class="text-xs text-gray-600 mb-3">Customers pay at /buy: USDC on Base via x402, or PayPal with a card, Apple Pay, Venmo, or crypto balance.</p>
+                    <a href="/buy" class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded text-xs inline-block">Open checkout</a>
                 </div>
                 
                 <div class="bg-white p-4 rounded border">
@@ -460,37 +459,6 @@
                 console.error('Calendar connection error:', error);
                 button.disabled = false;
                 button.textContent = 'Connect Calendar';
-            });
-        }
-
-        function connectPayments() {
-            const button = event.target;
-            button.disabled = true;
-            button.textContent = 'Connecting...';
-            
-            fetch('/connect-payments', {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json'}
-            })
-            .then(response => response.json())
-            .then(data => {
-                const statusDiv = document.getElementById('payments-status');
-                statusDiv.classList.remove('hidden');
-                
-                if (data.success && data.connected) {
-                    statusDiv.innerHTML = `<span class="text-green-700">✅ Connected to Stripe - ${data.recent_payments}</span>`;
-                    button.textContent = 'Connected';
-                    button.className = 'bg-green-600 text-white px-3 py-1 rounded text-xs';
-                } else if (data.stripe_signup_url) {
-                    statusDiv.innerHTML = `<a href="${data.stripe_signup_url}" target="_blank" class="text-blue-700 underline">Sign up for Stripe account</a>`;
-                    button.textContent = 'Sign Up';
-                    button.disabled = false;
-                }
-            })
-            .catch(error => {
-                console.error('Payments connection error:', error);
-                button.disabled = false;
-                button.textContent = 'Connect Stripe';
             });
         }
 
