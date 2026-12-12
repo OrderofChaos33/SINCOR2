@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VENOM Pilot — 14-day security review, $3,500 — SINCOR</title>
+<meta name="description" content="The VENOM Pilot: a 14-day security review for one bounded system. Working proof-of-concept for every finding, a complete technical manual, the fix included, and SINCOR certification. $3,500, credited in full toward the Flagship BITE.">
+<link rel="shortcut icon" href="/static/sincor_favicon.png">
+<link rel="canonical" href="https://getsincor.com/venom/pilot">
+<meta property="og:title" content="VENOM Pilot — 14 days. $3,500. Proof, not opinions.">
+<meta property="og:description" content="One bounded system. Every finding demonstrated with a working proof-of-concept. Complete technical manual, fix included, certified. $3,500 credited toward the Flagship BITE.">
+<meta property="og:image" content="https://getsincor.com/static/sincor_og_1200x630.jpg">
+<meta name="theme-color" content="#0a0c10">
+<link rel="stylesheet" href="/static/sincor-pro.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Sora:wght@600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  .vp-hero { padding: 72px 0 28px; position: relative; overflow: hidden; }
+  .vp-hero::before { content:""; position:absolute; inset:0; pointer-events:none;
+    background: radial-gradient(680px 340px at 20% -60px, rgba(212,169,78,.16), transparent 65%),
+                radial-gradient(700px 360px at 90% -80px, rgba(61,220,132,.07), transparent 65%); }
+  .vp-eyebrow { display:inline-flex; align-items:center; gap:9px; font-family:"JetBrains Mono",monospace; font-size:12px;
+    letter-spacing:.18em; text-transform:uppercase; color:var(--gold-bright,#e8c877); border:1px solid rgba(212,169,78,.28);
+    border-radius:999px; padding:7px 14px; background:rgba(212,169,78,.06); }
+  .vp-h1 { font-family:var(--font-display,"Sora",sans-serif); font-size:clamp(36px,5.2vw,60px); line-height:1.07;
+    font-weight:800; margin:20px 0 14px; letter-spacing:-.01em; color:#fff; }
+  .vp-h1 .gold { background:linear-gradient(120deg,#f0d38a,#d4a94e 55%,#9a7429); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .vp-lede { font-size:19px; line-height:1.7; color:#aeb6c7; max-width:760px; }
+  .vp-price { display:flex; align-items:baseline; gap:12px; margin:26px 0 8px; }
+  .vp-price strong { font-family:"Sora",sans-serif; font-size:44px; color:#fff; }
+  .vp-price span { color:#8b93a7; font-size:14px; }
+  .vp-cta { display:flex; flex-wrap:wrap; gap:12px; margin:18px 0 8px; }
+  .vp-note { font-size:13px; color:#8b93a7; }
+  .vp-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:18px; margin:30px 0 10px; }
+  .vp-card { border:1px solid rgba(255,255,255,.08); background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,.015));
+    border-radius:16px; padding:22px; }
+  .vp-card h3 { font-family:"Sora",sans-serif; color:#fff; font-size:17px; margin:0 0 10px; }
+  .vp-card p, .vp-card li { color:#aeb6c7; font-size:14.5px; line-height:1.7; }
+  .vp-card ul { margin:0; padding-left:18px; }
+  .vp-section { margin:42px 0; }
+  .vp-section h2 { font-family:"Sora",sans-serif; color:#fff; font-size:26px; margin:0 0 14px; }
+  .vp-section p, .vp-section li { color:#aeb6c7; line-height:1.75; font-size:15.5px; }
+  .vp-timeline { list-style:none; padding:0; margin:0; border-left:2px solid rgba(212,169,78,.35); }
+  .vp-timeline li { padding:0 0 18px 20px; position:relative; }
+  .vp-timeline li::before { content:""; position:absolute; left:-7px; top:6px; width:12px; height:12px; border-radius:50%;
+    background:#d4a94e; box-shadow:0 0 0 3px rgba(212,169,78,.18); }
+  .vp-timeline strong { color:#fff; display:block; font-family:"JetBrains Mono",monospace; font-size:12px; letter-spacing:.12em; text-transform:uppercase; margin-bottom:4px; }
+  .vp-faq { border-top:1px solid rgba(255,255,255,.08); }
+  .vp-faq details { border-bottom:1px solid rgba(255,255,255,.08); padding:16px 0; }
+  .vp-faq summary { color:#fff; font-weight:600; cursor:pointer; }
+  .vp-faq p { margin:10px 0 0; }
+</style>
+</head>
+<body>
+<main class="sp-wrap">
+  <div style="padding-top:22px; display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap">
+    <a href="/" style="display:inline-flex; align-items:center; gap:10px; text-decoration:none">
+      <img src="/static/sincor_favicon.png" alt="SINCOR" width="30" height="30">
+      <span style="font-family:Sora,sans-serif; font-weight:800; letter-spacing:.14em; color:#fff; font-size:14px">SINCOR</span>
+    </a>
+    <div style="display:flex; gap:18px; font-size:13.5px">
+      <a href="/venom" style="color:#aeb6c7; text-decoration:none">VENOM</a>
+      <a href="/store/venom-security-review" style="color:#aeb6c7; text-decoration:none">Store</a>
+      <a href="/pricing" style="color:#aeb6c7; text-decoration:none">Pricing</a>
+    </div>
+  </div>
+
+  <header class="vp-hero">
+    <span class="vp-eyebrow"><span style="width:7px;height:7px;border-radius:50%;background:#3ddc84;box-shadow:0 0 10px #3ddc84"></span> VENOM · Pilot engagement</span>
+    <h1 class="vp-h1">14 days. $3,500.<br><span class="gold">Proof, not opinions.</span></h1>
+    <p class="vp-lede">The VENOM Pilot is a deep security review of one bounded system. Every finding comes with a working proof-of-concept, a complete technical manual written in long form, the fix included, and SINCOR certification. If we cannot prove it, we label it a suspicion — we do not sell you a maybe.</p>
+    <div class="vp-price"><strong>$3,500</strong><span>one-time · 100% credited toward the Flagship BITE within 30 days of Pilot delivery</span></div>
+    <div class="vp-cta">
+      <a class="sp-btn sp-btn-gold" href="https://www.paypal.com/ncp/payment/KDEQPUQKQH46W" rel="noopener">Start the Pilot — $3,500 →</a>
+      {% if paypal_enabled %}<a class="sp-btn" href="{{ pay_url('venom_pilot') }}">Prefer the B2B checkout? Start here →</a>{% endif %}
+      <a class="sp-btn" href="mailto:court@getsincor.com?subject=VENOM%20Pilot%20scope%20call">Book a scope call</a>
+    </div>
+    <p class="vp-note">PayPal checkout: card, Apple Pay, Venmo, or PayPal balance. The scope is fixed in writing before work starts. No payment link is the contract — the scope call is.</p>
+  </header>
+
+  <div class="vp-grid">
+    <div class="vp-card">
+      <h3>What you get</h3>
+      <ul>
+        <li>Deep scan across one bounded system, money paths first</li>
+        <li>A working proof-of-concept bound to every finding</li>
+        <li>Complete technical manual: what it is, why it matters, how it would be exploited, full detail</li>
+        <li>The fix, written by the team that built the attack</li>
+        <li>Independent re-test until each proof is dead</li>
+        <li>SINCOR-certified report, signed by the reviewing team</li>
+      </ul>
+    </div>
+    <div class="vp-card">
+      <h3>Who it is for</h3>
+      <p>Protocol teams shipping contracts on Base, agent builders with money paths, and founders who need a real security answer before a launch, a raise, or a treasury move. One system, fixed in writing, so the price and the timeline are real.</p>
+    </div>
+    <div class="vp-card">
+      <h3>Why the Pilot exists</h3>
+      <p>It is the on-ramp, not a sunk cost. The full $3,500 is credited toward the Flagship BITE ($9,500) within 30 days of Pilot delivery. You get a complete, useful review either way — and if you continue, you are not paying twice for the same work.</p>
+    </div>
+  </div>
+
+  <section class="vp-section">
+    <h2>The 14-day clock</h2>
+    <ol class="vp-timeline">
+      <li><strong>Day 0 — Scope call</strong>One bounded system, written scope, success criteria, and access. No work starts until both sides sign off on the scope.</li>
+      <li><strong>Days 1–4 — The Bite</strong>Static review, threat model, money-path tracing, access-control and upgrade-surface checks, dependency and secrets exposure.</li>
+      <li><strong>Days 5–7 — The Proof</strong>Every ranked finding gets a working proof-of-concept against a local fork or the client's test environment. Unproven items are labeled suspicions, not findings.</li>
+      <li><strong>Days 8–11 — The Manual</strong>Long-form write-up for every finding, the Proof Appendix, and an honest "what we did not find" section.</li>
+      <li><strong>Days 12–13 — Antivenom</strong>The fix, written by the reviewing team, plus an independent re-test seat that re-runs each original proof against the fixed code.</li>
+      <li><strong>Day 14 — Certification</strong>The manual is certified and signed. You get a debrief call and a prioritized remediation plan.</li>
+    </ol>
+  </section>
+
+  <section class="vp-section">
+    <h2>What is not included</h2>
+    <p>The Pilot covers one bounded system. Multi-contract protocol surfaces, economic-attack simulation, differential fuzzing, forensic drain-scenario replays, the 5-day Flagship clock, and twelve months of nested defensive swarm coverage live in the <a href="/store/venom-security-review" style="color:#e8c877">Flagship BITE ($9,500)</a>. If your surface is bigger than one system, we will say so on the scope call and quote the Flagship instead of overselling the Pilot.</p>
+  </section>
+
+  <section class="vp-section">
+    <h2>Questions buyers ask</h2>
+    <div class="vp-faq">
+      <details><summary>Do you need mainnet access or private keys?</summary><p>No. We work on code you provide, a local fork, or your public bounty scope. We never ask for keys and never touch unauthorized live systems.</p></details>
+      <details><summary>What if you find nothing?</summary><p>You still get the manual, the methodology, the evidence trail, and the certification. A clean result inside the agreed scope is a real result — and the completeness guarantee is governed by the Security Engagements section of our Terms.</p></details>
+      <details><summary>Can we start this week?</summary><p>Yes, subject to the scope call and queue. Pay here or email court@getsincor.com with "VENOM Pilot" in the subject and we will send scope-call times within one business day.</p></details>
+      <details><summary>How does the credit work?</summary><p>If you move to the Flagship BITE within 30 days of Pilot delivery, the full $3,500 is credited against the $9,500. The credit is applied in writing on the Flagship scope.</p></details>
+      <details><summary>Refunds?</summary><p>Full refund before kickoff; unused portion during the review; final sale after delivery, with defects fixed at no charge. The full policy is at <a href="/refunds" style="color:#e8c877">getsincor.com/refunds</a>.</p></details>
+    </div>
+  </section>
+
+  <section class="vp-section" style="text-align:center; border:1px solid rgba(212,169,78,.3); border-radius:18px; padding:34px 22px; background:rgba(212,169,78,.05)">
+    <h2 style="margin-bottom:8px">Start with the Pilot.</h2>
+    <p style="max-width:620px; margin:0 auto 18px">Fourteen days. One system. A working proof for every finding, the fix included, and the full fee credited if you continue.</p>
+    <a class="sp-btn sp-btn-gold" href="https://www.paypal.com/ncp/payment/KDEQPUQKQH46W" rel="noopener">Pay $3,500 with PayPal →</a>
+    <p class="vp-note" style="margin-top:12px">Or email <a href="mailto:court@getsincor.com" style="color:#e8c877">court@getsincor.com</a> — scope call within one business day.</p>
+  </section>
+</main>
+{% include "_pro_footer.html" %}
+</body>
+</html>

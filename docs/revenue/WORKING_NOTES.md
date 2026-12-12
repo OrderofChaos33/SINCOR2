@@ -89,3 +89,11 @@ URLs:
 ## 2026-12-12 — full business re-audit
 - Report: `docs/revenue/audit-2026-12-12/SINCOR_business_reaudit_2026-12-12.md` (with `audit_paths_100k.png`, `audit_mrr_mix.png`).
 - Key findings: live PayPal REST still `invalid_client` (mode=live); NCP links for VENOM $3.5k/$9.5k work; homepage claims 1.5M AXM vs 20k funded; pricing CTAs go x402-only; 98 tasks, 71 platform-posted, 0 external agents; 0 USDC treasury; lead fixture has 3 example.com rows; tax engine taxes services uniformly at 7%; no PayPal recurring billing; /venom 11.6MB; 4 nav 404s; sitemap 1 URL; no analytics.
+
+## 2026-12-12 — Builder F-to-A checklist review (in progress)
+- Checklist source: `/home/ubuntu/upload/f-to-a-checklist-2026-12-12.md`. Review verdict: approve direction, amend facts, execute in-repo items.
+- Fact corrections: `/sitemap.xml` already has 35 URLs on one line (not 1; `grep -c "<loc>"` counts lines). Homepage has 33 internal links, all 200; direct `/platform` `/economy` `/defi` `/tokens` are 404 but not linked from the homepage nav (nav uses `/#platform`, `/#tokens`, `/#defi`). Need full crawl result for other pages.
+- Unverified in checklist: 3,125 CRM records, 53 warm replies, Jeremy Green 15% window, Pendle finding, W-250 fix, 821 branches, Meta One Max $500/mo. Need receipts.
+- Blocked on Court: item 1 PayPal live REST keys / PAYPAL_ENV=sandbox; item 3 W-250 receipt; items 9–12 CRM/lead bank and sends; item 12 case study needs first sale.
+- Can complete: item 2 pricing CTAs (context processor `pay_url` added to mvp_app.py), item 4 NCP ledger script, item 5 refund page, item 6 VENOM Pilot one-pager, item 7 fulfillment checklist, item 8 per-SKU tax map, item 13 nav fixes, item 14 VENOM page weight (parts decode to MP4; template line 359), item 15 sitemap additions + analytics, item 10 sequence doc.
+- Decisions recommended: D1 bind to /status (20,000), D2 70/day cap governs until domain warms, D3 freeze yes, D4 VENOM Pilot first, D5 use NCP for sales now + live REST keys today.

@@ -35,6 +35,7 @@
         <h4>Company</h4>
         <a href="/privacy">Privacy</a>
         <a href="/terms">Terms</a>
+        <a href="/refunds">Refunds</a>
         <a href="/security">Security</a>
       </div>
     </div>
@@ -45,4 +46,18 @@
     </div>
     <p class="sp-disclaimer">SINC and AXM are utility tokens for accessing the SINCOR platform and settling agent work. They are not investments and carry no profit expectation. Nothing here is an offer to sell securities or financial advice. Crypto assets are volatile; only use what you can afford to lose.</p>
   </div>
+  <script>
+  (function () {
+    if (navigator.doNotTrack === "1" || window.__sincorPx) return;
+    window.__sincorPx = true;
+    var path = location.pathname;
+    var event = path.indexOf("success") >= 0 ? "checkout_success"
+      : (path.indexOf("/checkout/") === 0 || path.indexOf("/paypal/") === 0) ? "checkout_view" : "pageview";
+    var body = JSON.stringify({ event: event, path: path, ref: document.referrer ? new URL(document.referrer).host : "" });
+    try {
+      if (navigator.sendBeacon) navigator.sendBeacon("/api/px", new Blob([body], { type: "application/json" }));
+      else fetch("/api/px", { method: "POST", headers: { "Content-Type": "application/json" }, body: body, keepalive: true });
+    } catch (e) {}
+  })();
+  </script>
 </footer>

@@ -450,7 +450,31 @@ def checkout_note() -> str:
     )
 
 
-def calculate_totals(profile_id: str, subtotal_cents: int) -> dict[str, Any]:
+SKU_TAXABILITY: dict[str, str] = {
+    # Iowa: professional/website/security services are generally not taxable.
+    "credentialing_launch": "service",
+    "chroma_compliance": "service",
+    "sadas_execution": "service",
+    "webbuilder_site": "service",
+    "venom_pilot": "service",
+    # Digital goods and SaaS subscriptions are taxable at the Iowa rate.
+    "digital_bi_template_pack": "digital",
+    "digital_ai_agent_bundle": "digital",
+    "digital_growth_forecast": "digital",
+    "starter": "saas",
+    "professional": "saas",
+    "enterprise": "saas",
+}
+
+
+def taxability_for(sku: Optional[str]) -> str:
+    """Classify a SKU; unknown SKUs stay taxable (fail conservative)."""
+    return SKU_TAXABILITY.get((sku or "").strip(), "taxable")
+
+
+def calculate_totals(
+    profile_id: str, subtotal_cents: int, sku: Optional[str] = None
+) -> dict[str, Any]:
     """The single source of tax truth for every rail."""
     profile = get_profile(profile_id)
     if not profile:
@@ -461,11 +485,16 @@ def calculate_totals(profile_id: str, subtotal_cents: int) -> dict[str, Any]:
 
     status = tax_status(profile)
     cert = active_certificate(profile) if status == "exempt_verified" else None
+    taxability = taxability_for(sku)
 
     rate = Decimal("0")
     jurisdiction = "OUT_OF_STATE"
-    if status == "taxable" and tax_enabled():
+    if status == "taxable" and tax_enabled() and taxability != "service":
         rate = STATE_RATE + _local_rate(profile["postal_code"])
+        jurisdiction = "IA"
+    elif status == "taxable" and taxability == "service":
+        # No tax is due on services; keep the Iowa jurisdiction on the record
+        # so the ledger still shows where the sale was sourced.
         jurisdiction = "IA"
 
     tax = int((Decimal(subtotal) * rate).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
@@ -476,6 +505,8 @@ def calculate_totals(profile_id: str, subtotal_cents: int) -> dict[str, Any]:
         "total_cents": subtotal + tax,
         "tax_rate": str(rate),
         "tax_status": status,
+        "taxability": taxability,
+        "sku": sku,
         "tax_enabled": tax_enabled(),
         "jurisdiction": jurisdiction,
         "exemption_id": cert["id"] if cert else None,

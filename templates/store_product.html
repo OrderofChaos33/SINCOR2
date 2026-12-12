@@ -125,6 +125,9 @@
       </section>
       {% endif %}
     </div>
+      {% if product.slug == "venom-security-review" %}
+      <a href="/venom/pilot" style="display:block; margin-bottom:14px; padding:12px 14px; border:1px solid rgba(212,169,78,.35); border-radius:10px; background:rgba(212,169,78,.06); color:#e8c877; font-size:13.5px; text-decoration:none">See the full Pilot scope — 14-day timeline, deliverables, credit →</a>
+      {% endif %}
     <aside class="pd-buy" id="checkout" aria-label="Purchase">
       {% if product.hide_price %}
       <div class="pd-price" style="font-size:31px">One engagement.<small>{{ product.price_qualifier }} — priced in the meeting, fixed in writing before work starts</small></div>

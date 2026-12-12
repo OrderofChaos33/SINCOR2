@@ -55,6 +55,11 @@ def privacy():
     return render_template("privacy.html")
 
 
+@pages_bp.get("/refunds")
+def refunds():
+    return render_template("refunds.html")
+
+
 @pages_bp.get("/axiom")
 def axiom():
     return render_template("axiom.html")

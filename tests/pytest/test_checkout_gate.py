@@ -72,17 +72,31 @@ def test_unknown_resource_is_404(app):
 def test_taxable_submission_saves_profile_and_shows_tax(app):
     flask_app, billing_tax = app
     client = flask_app.test_client()
-    resp = client.post("/checkout/rail-pack-webbuilder_site", data=BASE_FORM)
+    resp = client.post("/checkout/rail-sub-starter", data=BASE_FORM)
     assert resp.status_code == 200
     html = resp.get_data(as_text=True)
     assert "Iowa sales tax" in html
-    assert "34.79" in html
+    assert "20.79" in html
 
     with client.session_transaction() as sess:
         profile = billing_tax.get_profile(sess["billing_profile_id"])
     assert profile["tax_status"] == "taxable"
-    totals = billing_tax.calculate_totals(profile["id"], 49700)
-    assert totals["tax_cents"] == 3479
+    totals = billing_tax.calculate_totals(profile["id"], 29700, sku="starter")
+    assert totals["tax_cents"] == 2079
+
+
+def test_service_pack_is_not_taxable(app):
+    flask_app, billing_tax = app
+    client = flask_app.test_client()
+    resp = client.post("/checkout/rail-pack-webbuilder_site", data=BASE_FORM)
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    assert "34.79" not in html
+    with client.session_transaction() as sess:
+        profile = billing_tax.get_profile(sess["billing_profile_id"])
+    totals = billing_tax.calculate_totals(profile["id"], 49700, sku="webbuilder_site")
+    assert totals["tax_cents"] == 0
+    assert totals["taxability"] == "service"
 
 
 def test_exempt_submission_creates_certificate_and_zero_tax(app):

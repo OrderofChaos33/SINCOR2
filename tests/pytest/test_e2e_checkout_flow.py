@@ -112,7 +112,7 @@ def _billing_form() -> dict:
 
 def test_full_checkout_flow_writes_tax_ledger(e2e_app):
     app, state = e2e_app
-    rid = "rail-pack-credentialing_launch"
+    rid = "rail-sub-starter"
     resource = pp.resolve_resource(rid)
     subtotal = resource["amount_cents"]
     expected_tax = round(subtotal * 0.07)  # IA 6% + Clinton 1%

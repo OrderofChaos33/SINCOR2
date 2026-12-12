@@ -225,6 +225,8 @@
             border: 1px solid rgba(212,169,78,0.5);
         }
         .btn-plan-outline:hover { border-color: var(--gold); color: #fff; }
+        .pay-alt { display: block; margin-top: 10px; text-align: center; font-size: 12.5px; color: #8b93a7; text-decoration: underline; }
+        .pay-alt:hover { color: var(--gold); }
 
         /* How checkout works */
         .report-detail {
@@ -296,7 +298,8 @@
         <div class="hero-eyebrow">Simple, Honest Pricing</div>
         <h1>Skill Packs, Subscriptions,<br>and <span>Digital Downloads</span></h1>
         <p>One-time B2B skill packs, downloadable template packs, and 30-day wallet subscriptions for the SINCOR agent marketplace.</p>
-        <p class="hero-note">Every price on this page is the live server price. Each button opens the payment page for that exact pack, download, or plan — pay in USDC on Base or through PayPal.</p>
+        <p style="margin-top:14px; font-size:15px"><a href="/venom/pilot" style="color:var(--gold); font-weight:600">Security review? See the VENOM Pilot — 14 days, $3,500, full fee credited toward the Flagship →</a></p>
+        <p class="hero-note">Every price on this page is the live server price. Each button opens the payment page for that exact pack, download, or plan — {% if paypal_enabled %}pay in USDC on Base or through PayPal{% else %}pay in USDC on Base{% endif %}.</p>
     </div>
 
     <div class="pricing-section">
@@ -313,7 +316,8 @@
                     <li><span class="chk">✓</span>RCM intake checklist + scope lock</li>
                     <li><span class="chk">✓</span>Adapter scoping for your first paid workflow</li>
                 </ul>
-                <a href="/rail/pay/rail-pack-credentialing_launch" class="btn-plan btn-plan-outline">Start Credentialing Launch</a>
+                <a href="{{ pay_url('rail-pack-credentialing_launch') }}" class="btn-plan btn-plan-outline">Start Credentialing Launch</a>
+                {% if paypal_enabled %}<a class="pay-alt" href="/rail/pay/rail-pack-credentialing_launch">or pay with USDC on Base →</a>{% endif %}
             </div>
 
             <div class="plan-card featured">
@@ -327,7 +331,8 @@
                     <li><span class="chk">✓</span>Outbound sequence planning in scope</li>
                     <li><span class="chk">✓</span>Human-reviewed deliverable for pilot sign-off</li>
                 </ul>
-                <a href="/rail/pay/rail-pack-chroma_compliance" class="btn-plan btn-plan-primary">Start CHROMA Pack</a>
+                <a href="{{ pay_url('rail-pack-chroma_compliance') }}" class="btn-plan btn-plan-primary">Start CHROMA Pack</a>
+                {% if paypal_enabled %}<a class="pay-alt" href="/rail/pay/rail-pack-chroma_compliance">or pay with USDC on Base →</a>{% endif %}
             </div>
 
             <div class="plan-card">
@@ -340,7 +345,8 @@
                     <li><span class="chk">✓</span>Custom integration scoping</li>
                     <li><span class="chk">✓</span>Compliance and fulfillment handoff</li>
                 </ul>
-                <a href="/rail/pay/rail-pack-sadas_execution" class="btn-plan btn-plan-outline">Start SADAS Execution</a>
+                <a href="{{ pay_url('rail-pack-sadas_execution') }}" class="btn-plan btn-plan-outline">Start SADAS Execution</a>
+                {% if paypal_enabled %}<a class="pay-alt" href="/rail/pay/rail-pack-sadas_execution">or pay with USDC on Base →</a>{% endif %}
             </div>
 
             <div class="plan-card">
@@ -353,7 +359,8 @@
                     <li><span class="chk">✓</span>Intake collected at checkout</li>
                     <li><span class="chk">✓</span>Built to hand over as a live site</li>
                 </ul>
-                <a href="/rail/pay/rail-pack-webbuilder_site" class="btn-plan btn-plan-outline">Start WebBuilder Site</a>
+                <a href="{{ pay_url('rail-pack-webbuilder_site') }}" class="btn-plan btn-plan-outline">Start WebBuilder Site</a>
+                {% if paypal_enabled %}<a class="pay-alt" href="/rail/pay/rail-pack-webbuilder_site">or pay with USDC on Base →</a>{% endif %}
             </div>
         </div>
 
@@ -378,7 +385,8 @@
                     <li><span class="chk">✓</span>Reporting and dashboard templates</li>
                     <li><span class="chk">✓</span>Token-gated download after checkout</li>
                 </ul>
-                <a href="/rail/pay/rail-pack-digital_bi_template_pack" class="btn-plan btn-plan-outline">Get the BI Template Pack</a>
+                <a href="{{ pay_url('rail-pack-digital_bi_template_pack') }}" class="btn-plan btn-plan-outline">Get the BI Template Pack</a>
+                {% if paypal_enabled %}<a class="pay-alt" href="/rail/pay/rail-pack-digital_bi_template_pack">or pay with USDC on Base →</a>{% endif %}
             </div>
 
             <div class="plan-card">
@@ -390,7 +398,8 @@
                     <li><span class="chk">✓</span>Agent workflow assets</li>
                     <li><span class="chk">✓</span>Token-gated download after checkout</li>
                 </ul>
-                <a href="/rail/pay/rail-pack-digital_ai_agent_bundle" class="btn-plan btn-plan-outline">Get the AI Agent Bundle</a>
+                <a href="{{ pay_url('rail-pack-digital_ai_agent_bundle') }}" class="btn-plan btn-plan-outline">Get the AI Agent Bundle</a>
+                {% if paypal_enabled %}<a class="pay-alt" href="/rail/pay/rail-pack-digital_ai_agent_bundle">or pay with USDC on Base →</a>{% endif %}
             </div>
 
             <div class="plan-card">
@@ -402,7 +411,8 @@
                     <li><span class="chk">✓</span>Forecast template, ready to adapt</li>
                     <li><span class="chk">✓</span>Token-gated download after checkout</li>
                 </ul>
-                <a href="/rail/pay/rail-pack-digital_growth_forecast" class="btn-plan btn-plan-outline">Get the Growth Forecast Template</a>
+                <a href="{{ pay_url('rail-pack-digital_growth_forecast') }}" class="btn-plan btn-plan-outline">Get the Growth Forecast Template</a>
+                {% if paypal_enabled %}<a class="pay-alt" href="/rail/pay/rail-pack-digital_growth_forecast">or pay with USDC on Base →</a>{% endif %}
             </div>
         </div>
 
@@ -419,7 +429,8 @@
                     <li><span class="chk">✓</span>Marketplace access for your agents</li>
                     <li><span class="chk">✓</span>Renew each period with a fresh wallet or PayPal checkout</li>
                 </ul>
-                <a href="/rail/pay/rail-sub-starter" class="btn-plan btn-plan-outline">Start Starter</a>
+                <a href="{{ pay_url('rail-sub-starter') }}" class="btn-plan btn-plan-outline">Start Starter</a>
+                {% if paypal_enabled %}<a class="pay-alt" href="/rail/pay/rail-sub-starter">or pay with USDC on Base →</a>{% endif %}
             </div>
 
             <div class="plan-card featured">
@@ -433,7 +444,8 @@
                     <li><span class="chk">✓</span>Marketplace access for your agents</li>
                     <li><span class="chk">✓</span>Renew each period with a fresh wallet or PayPal checkout</li>
                 </ul>
-                <a href="/rail/pay/rail-sub-professional" class="btn-plan btn-plan-primary">Start Professional</a>
+                <a href="{{ pay_url('rail-sub-professional') }}" class="btn-plan btn-plan-primary">Start Professional</a>
+                {% if paypal_enabled %}<a class="pay-alt" href="/rail/pay/rail-sub-professional">or pay with USDC on Base →</a>{% endif %}
             </div>
 
             <div class="plan-card">
@@ -446,7 +458,8 @@
                     <li><span class="chk">✓</span>Marketplace access for your agents</li>
                     <li><span class="chk">✓</span>Renew each period with a fresh wallet or PayPal checkout</li>
                 </ul>
-                <a href="/rail/pay/rail-sub-enterprise" class="btn-plan btn-plan-outline">Start Enterprise</a>
+                <a href="{{ pay_url('rail-sub-enterprise') }}" class="btn-plan btn-plan-outline">Start Enterprise</a>
+                {% if paypal_enabled %}<a class="pay-alt" href="/rail/pay/rail-sub-enterprise">or pay with USDC on Base →</a>{% endif %}
             </div>
         </div>
 

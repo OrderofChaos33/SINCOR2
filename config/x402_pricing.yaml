@@ -100,6 +100,11 @@ resources:
     token: USDC
     amount_usdc: 497.0
     description: "B2B skill pack: WebBuilder Site — x402 USDC payment on Base"
+  rail-pack-venom_pilot:
+    label: "VENOM Pilot (14-day security review)"
+    token: USDC
+    amount_usdc: 3500.0
+    description: "VENOM Pilot — 14-day security review and remediation report; x402 USDC payment on Base"
 
   # Web Search + Page Read (skills gap G5): one sourced,
   # timestamped search or page read served by

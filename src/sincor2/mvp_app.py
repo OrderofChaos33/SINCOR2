@@ -76,6 +76,25 @@ if os.environ.get('RAILWAY_ENVIRONMENT') or os.environ.get('TRUST_PROXY', '').lo
 
 
 @app.context_processor
+def inject_payment_links():
+    """PayPal-first payment links for every public offer.
+
+    When PayPal is configured the primary CTA goes through the B2B
+    checkout gate; otherwise it falls back to the x402 wallet page. The
+    templates render the other rail as the secondary link.
+    """
+    from sincor2 import paypal_checkout
+
+    enabled = paypal_checkout.is_configured()
+
+    def pay_url(resource_id: str) -> str:
+        prefix = "/checkout" if enabled else "/rail/pay"
+        return f"{prefix}/{resource_id}"
+
+    return {"paypal_enabled": enabled, "pay_url": pay_url}
+
+
+@app.context_processor
 def inject_social_links():
     from sincor2.social_links import SOCIAL_LINKS
     return {'social_links': SOCIAL_LINKS}

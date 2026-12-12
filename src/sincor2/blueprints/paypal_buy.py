@@ -95,7 +95,7 @@ def start(resource_id: str):
         return redirect(f"/checkout/{resource_id}", code=303)
 
     try:
-        totals = billing_tax.calculate_totals(profile_id, resource["amount_cents"])
+        totals = billing_tax.calculate_totals(profile_id, resource["amount_cents"], sku=resource.get("sku"))
         tax_cents = totals["tax_cents"]
         order = _client().create_order(
             amount_cents=resource["amount_cents"],

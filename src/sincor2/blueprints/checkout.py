@@ -41,7 +41,7 @@ def checkout_page(resource_id: str):
     totals = None
     if profile:
         try:
-            totals = billing_tax.calculate_totals(profile["id"], resource["amount_cents"])
+            totals = billing_tax.calculate_totals(profile["id"], resource["amount_cents"], sku=resource.get("sku"))
         except billing_tax.BillingError:
             profile = None
     return render_template(
@@ -112,7 +112,7 @@ def checkout_submit(resource_id: str):
             400,
         )
 
-    totals = billing_tax.calculate_totals(profile["id"], resource["amount_cents"])
+    totals = billing_tax.calculate_totals(profile["id"], resource["amount_cents"], sku=resource.get("sku"))
     if paypal_checkout.is_configured():
         return redirect(f"/paypal/buy/{resource_id}", code=303)
     return render_template(

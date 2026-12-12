@@ -234,17 +234,17 @@ def test_start_route_redirects_to_paypal(paypal_app):
 
     class FakeClient:
         def create_order(self, **kwargs):
-            assert kwargs["amount_cents"] == 49700
-            assert kwargs["tax_cents"] == 3479
+            assert kwargs["amount_cents"] == 29700
+            assert kwargs["tax_cents"] == 2079
             return {"id": "O9", "approve_url": "https://paypal.test/approve"}
 
     monkeypatch.setattr(module, "_client", lambda: FakeClient())
-    resp = _client_with_profile(app, profile["id"]).get("/paypal/buy/rail-pack-webbuilder_site")
+    resp = _client_with_profile(app, profile["id"]).get("/paypal/buy/rail-sub-starter")
     assert resp.status_code == 302
     assert resp.headers["Location"] == "https://paypal.test/approve"
     row = module._store().get("O9")
     assert row["status"] == "created"
-    assert row["tax_cents"] == 3479
+    assert row["tax_cents"] == 2079
     assert row["billing_profile_id"] == profile["id"]
     assert row["tax_jurisdiction"] == "IA"
 

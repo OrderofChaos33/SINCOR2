@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import os
 from datetime import date, datetime, timezone
-from flask import Blueprint, current_app, jsonify, make_response
+from flask import Blueprint, current_app, jsonify, make_response, redirect
 
 bp = Blueprint("mvp_pages", __name__)
 
@@ -555,6 +555,11 @@ def terms_page():
     return render_template("terms.html")
 
 
+@bp.route("/refunds")
+def refunds_page():
+    return render_template("refunds.html")
+
+
 @bp.route("/security")
 def security_page():
     return render_template("security.html")
@@ -573,6 +578,33 @@ def live_page():
 @bp.route("/venom")
 def venom_page():
     return render_template("venom.html", pool_stats=_pool_stats())
+
+
+@bp.route("/venom/pilot")
+def venom_pilot_page():
+    return render_template("venom_pilot.html")
+
+
+# Friendly redirects for the section names people type directly. The nav
+# links to the home-page anchors, but a bare /platform or /tokens used to 404.
+@bp.route("/platform")
+def platform_redirect():
+    return redirect("/#platform")
+
+
+@bp.route("/economy")
+def economy_redirect():
+    return redirect("/#tokens")
+
+
+@bp.route("/tokens")
+def tokens_redirect():
+    return redirect("/#tokens")
+
+
+@bp.route("/defi")
+def defi_redirect():
+    return redirect("/#defi")
 
 
 @bp.route("/seal")
@@ -645,6 +677,38 @@ def sitemap_page():
     return render_template("sitemap.html")
 
 
+@bp.route("/api/px", methods=["POST"])
+def pageview_beacon():
+    """First-party pageview counter: no cookies, no IP, no query strings."""
+    import json
+    from datetime import datetime, timezone
+    from pathlib import Path
+    from flask import request
+    from sincor2.data_paths import data_dir
+
+    payload = request.get_json(silent=True) or {}
+    path = str(payload.get("path") or "/")[:300]
+    if not path.startswith("/"):
+        path = "/"
+    ref = str(payload.get("ref") or "")[:200]
+    event = str(payload.get("event") or "pageview")
+    if event not in ("pageview", "checkout_view", "checkout_success"):
+        event = "pageview"
+    row = {
+        "t": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "event": event,
+        "path": path.split("?")[0],
+        "ref": ref,
+    }
+    target = Path(data_dir()) / "pageviews.jsonl"
+    try:
+        with open(target, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(row, separators=(",", ":")) + "\n")
+    except OSError:
+        pass
+    return ("", 204)
+
+
 # Public pages listed in the machine-readable sitemap. Every path here is
 # asserted against this app's route table by
 # tests/pytest/test_sitemap_truth.py — do not add a path that does not
@@ -657,7 +721,8 @@ _SITEMAP_XML_PATHS = (
     "/sinc", "/axiom", "/sin-airdrop",
     "/x402-live", "/live", "/register", "/audit-express",
     "/terms", "/privacy", "/security", "/shield", "/sitemap", "/seal", "/seal/check", "/blog",
-    "/blog/memory-protection",
+    "/blog/memory-protection", "/store", "/store/venom-security-review", "/venom",
+    "/venom/pilot", "/refunds", "/marketplace",
 )
 
 

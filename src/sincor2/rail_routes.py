@@ -79,6 +79,13 @@ PACK_SKUS: Dict[str, Dict[str, Any]] = {
         "module": "webbuilder_studio.py",
         "price_cents": 49700,
     },
+    # VENOM Pilot: 14-day security review (service; not taxable in Iowa).
+    # Court's $3,500 NCP link carries sales until live REST keys are set.
+    "venom_pilot": {
+        "name": "VENOM Pilot",
+        "module": "verticals/security",
+        "price_cents": 350000,
+    },
 }
 
 # Revenue stream label used for pack purchases.
