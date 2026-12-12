@@ -251,6 +251,20 @@ def _validated_provider_redirect(response):
             _parts.hostname.encode('idna')
         except Exception:
             return None
+        # Re-check 2026-12-11 ~17:09 CST seats 1+2 LOW-1: a bracketed
+        # netloc must be a real IPv6 literal. RFC 3986 IPvFuture forms
+        # ("[v1.fe80]") are not WHATWG hosts: urlsplit strips their
+        # brackets into a colon-free hostname, so they fell through to
+        # the domain checks and were emitted WITHOUT brackets — a
+        # different host than the one validated, and one browsers
+        # reject outright. Validate the literal itself.
+        if _parts.netloc.startswith('['):
+            import ipaddress
+
+            try:
+                ipaddress.IPv6Address(_parts.hostname)
+            except Exception:
+                return None
         # Re-check 2026-12-11 ~15:21 CST seat E LOW-1/LOW-2: Python's
         # idna codec passes pure-ASCII labels unchecked, so hosts with
         # WHATWG-forbidden domain code points (C0 controls, space,
@@ -276,6 +290,13 @@ def _validated_provider_redirect(response):
             try:
                 _wire_host = _host.encode('idna').decode('ascii')
             except Exception:
+                return None
+            # Re-check 2026-12-11 ~17:09 CST seat 2 LOW-2: the idna
+            # codec enforces the 63-char per-label limit but not the
+            # 253-char total domain length WHATWG/DNS enforce; an
+            # over-long host passed verbatim and stranded the browser
+            # on an unresolvable name.
+            if len(_wire_host) > 253:
                 return None
             if any(
                 ord(c) <= 0x1F or ord(c) == 0x7F or c in ' #%/:<>?@[\\]^|'
@@ -310,8 +331,9 @@ def _validated_provider_redirect(response):
                 return None
 
             def _looks_numeric(s):
-                # WHATWG "ends in a number" test: all-decimal, or a
-                # 0x prefix followed only by hex digits (or nothing).
+                # WHATWG "ends in a number" test: all-decimal, or any
+                # 0x-prefixed label (its rest is validated, and
+                # rejected when non-hex, by _ipv4_number).
                 # "08"/"09" ARE numeric by this test (all digits) even
                 # though they then FAIL octal parsing — both shapes
                 # must route into IPv4 validation, which rejects them
@@ -319,7 +341,13 @@ def _validated_provider_redirect(response):
                 if s.isdigit():
                     return True
                 if s.lower().startswith('0x'):
-                    return all(c in '0123456789abcdefABCDEF' for c in s[2:])
+                    # Any 0x-prefixed final label routes into IPv4
+                    # validation regardless of the rest charset, so
+                    # lenient-parser shapes like "0x7f_1" are rejected
+                    # by _ipv4_number instead of escaping as a domain
+                    # label (re-check 2026-12-11 ~19:12 CST seat 1
+                    # LOW-1; the multi-piece form was already caught).
+                    return True
                 return False
 
             _labels = _wire_host.split('.')

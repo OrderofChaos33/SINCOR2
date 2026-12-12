@@ -689,6 +689,33 @@ def test_oauth_start_hex_piece_int_leniency_not_passed_through(
 @pytest.mark.parametrize(
     "location",
     [
+        "https://0x7f_1/x",
+        "https://0x_1/x",
+        "https://0xg1/x",
+        "https://0x7f.0x1_0/x",
+    ],
+)
+def test_oauth_start_single_label_hex_evasion_not_passed_through(
+    mvp_client, whitespace_location_oauth, path, location
+):
+    # Regression (re-check 2026-12-11 ~19:12 CST, seat 1 LOW-1): a
+    # single-label host like "0x7f_1" escaped IPv4 routing because
+    # _looks_numeric required the post-0x rest to be pure hex digits,
+    # so the label was treated as an ordinary domain and passed
+    # verbatim — while the identical token in a multi-piece host was
+    # rejected. Any 0x-prefixed final label must route into IPv4
+    # validation, which rejects non-hex rests fail-closed.
+    whitespace_location_oauth(location)
+    r = mvp_client.get(path, follow_redirects=False)
+    assert r.status_code == 302, (path, repr(location), r.status_code)
+    assert r.headers["Location"].endswith("/signup?error=oauth_failed"), r.headers["Location"]
+    assert b"provider-body-marker" not in r.data
+
+
+@pytest.mark.parametrize("path", ["/auth/google", "/auth/github"])
+@pytest.mark.parametrize(
+    "location",
+    [
         "https://[::1]/authorize",
         "https://[2001:db8::1]:443/authorize",
     ],
@@ -704,6 +731,55 @@ def test_oauth_start_ipv6_literal_location_still_passes(
     r = mvp_client.get(path, follow_redirects=False)
     assert r.status_code == 302, (path, repr(location), r.status_code)
     assert r.headers["Location"].startswith(location), r.headers["Location"]
+
+
+@pytest.mark.parametrize("path", ["/auth/google", "/auth/github"])
+@pytest.mark.parametrize(
+    "location",
+    [
+        "https://[v1.fe80]/x",
+        "https://[vF.abc]:443/x",
+        "https://[v7.a-b_c]/x",
+        "https://[v1.fe80::]/authorize",
+    ],
+)
+def test_oauth_start_ipvfuture_location_not_passed_through(
+    mvp_client, whitespace_location_oauth, path, location
+):
+    # Regression (re-check 2026-12-11 ~17:09 CST, seats 1+2 LOW-1):
+    # RFC 3986 IPvFuture literals ("[v1.fe80]") are not WHATWG hosts.
+    # urlsplit strips the brackets into a colon-free hostname, so the
+    # host was validated as an ordinary domain and Werkzeug emitted it
+    # WITHOUT brackets — a different host than the one validated, and
+    # one browsers reject outright. Bracketed netlocs must parse as
+    # real IPv6 literals or fail closed.
+    whitespace_location_oauth(location)
+    r = mvp_client.get(path, follow_redirects=False)
+    assert r.status_code == 302, (path, repr(location), r.status_code)
+    assert r.headers["Location"].endswith("/signup?error=oauth_failed"), r.headers["Location"]
+    assert b"provider-body-marker" not in r.data
+
+
+@pytest.mark.parametrize("path", ["/auth/google", "/auth/github"])
+@pytest.mark.parametrize(
+    "location",
+    [
+        "https://" + ".".join(["a" * 63] * 4 + ["example"]) + "/x",
+    ],
+)
+def test_oauth_start_overlong_host_location_not_passed_through(
+    mvp_client, whitespace_location_oauth, path, location
+):
+    # Regression (re-check 2026-12-11 ~17:09 CST, seat 2 LOW-2): the
+    # idna codec enforces the 63-char per-label limit but not the
+    # 253-char total domain length WHATWG/DNS enforce, so a 263-char
+    # host passed verbatim and stranded the browser on an
+    # unresolvable name. Total wire-host length must be checked.
+    whitespace_location_oauth(location)
+    r = mvp_client.get(path, follow_redirects=False)
+    assert r.status_code == 302, (path, repr(location), r.status_code)
+    assert r.headers["Location"].endswith("/signup?error=oauth_failed"), r.headers["Location"]
+    assert b"provider-body-marker" not in r.data
 
 
 @pytest.mark.parametrize("path", ["/auth/google", "/auth/github"])
