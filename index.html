@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MoebiusX — Owner Action: Send to Treasury (personal_sign) — Real Funds</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 16px; max-width: 680px; color: #111; }
+  h1 { font-size: 20px; } h2 { font-size: 16px; margin-top: 28px; }
+  .card { border: 1px solid #ccc; border-radius: 10px; padding: 12px; margin: 12px 0; }
+  .warn { border-color: #c00; background: #fff5f5; }
+  .real { border-color: #b8860b; background: #fffaf0; }
+  button { font-size: 16px; padding: 12px 16px; margin: 6px 0; width: 100%; border-radius: 8px; border: 1px solid #333; background: #111; color: #fff; }
+  button.secondary { background: #fff; color: #111; }
+  button:disabled { opacity: .4; }
+  code, .mono { font-family: ui-monospace, monospace; font-size: 12px; word-break: break-all; }
+  .ok { color: #087008; } .bad { color: #c00; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  td { border-top: 1px solid #eee; padding: 4px 6px; vertical-align: top; }
+  td:first-child { color: #555; width: 38%; }
+  li { margin: 4px 0; }
+</style>
+</head>
+<body>
+<h1>MoebiusX — owner action: send to Treasury (REAL FUNDS) — phone version</h1>
+<p><b>Open this page in your normal phone browser.</b> Tap Connect and choose <b>Rainbow</b> in the WalletConnect popup — Rainbow opens so you can approve the connection and the signature. The signature is a <code>personal_sign</code> — the same kind that worked for your v1/v3 Signature 1 and the earlier owner actions. This page <b>never</b> asks for the typed-data signing route.</p>
+<p><b>What this is:</b> your agent wallet holds <b>USDC and WETH</b>. The trading session key can only swap those two tokens back and forth — it is not permitted to transfer tokens out of the wallet to anyone. Only you, the account owner, can move them out. This page holds <b>one prepared operation</b> that sends both token balances to your <b>Treasury</b> in a single batched operation:</p>
+<ul>
+  <li><b>USDC:</b> the full balance, <b><span id="amtUsdc"></span></b>, to the Treasury.</li>
+  <li><b>WETH:</b> the full balance, <b><span id="amtWeth"></span></b>, to the Treasury.</li>
+  <li><b>Native ETH is NOT moved.</b> It stays in the agent wallet as the gas reserve that pays for this operation itself.</li>
+</ul>
+<p>The operation is embedded in this file, exactly as generated — byte-identical to the packet the operator verified. <b>Nothing moves when you sign</b> — the signature is off-chain; the operator submits the operation afterwards and confirms the result on-chain.</p>
+<p><b>Base Mainnet only (chain 8453).</b> This page works with real funds on Base.
+The only external code this page loads is the WalletConnect connection library and the ethers signature-check library (both from the unpkg CDN) — used solely to reach your wallet and to check your signature against your wallet address on this page as a first look only. Neither can change the payload below. <b>Whatever Rainbow returns is kept</b> — this page never deletes a signature; the copy box unlocks the moment a signature comes back, and the operator re-checks everything server-side before anything is submitted.</p>
+
+<div class="card real">
+  <h2>Figure sheet — rendered from the embedded packet</h2>
+  <table><tbody id="sheetBody"></tbody></table>
+  <p class="mono" id="generatedNote"></p>
+</div>
+
+<div class="card warn">
+  <h2>⚠ Do-not-sign rule</h2>
+  <p>Compare Rainbow's screen against this sheet before signing. Sign only if every value matches:</p>
+  <ul id="checkList"></ul>
+  <p>If anything on Rainbow's screen differs — <b>do not sign</b>. Stop and tell the operator.
+  That check working is the product.</p>
+</div>
+
+<div class="card">
+  <h2>0 · Connect</h2>
+  <button id="connectBtn" class="secondary">Connect wallet (Base Mainnet)</button>
+  <div id="connStatus" class="mono"></div>
+</div>
+
+<div class="card">
+  <h2>Send USDC + WETH to Treasury</h2>
+  <p>One <code>personal_sign</code> of the operation hash below. This signature authorizes ONE
+  batched operation inside your agent wallet: transfer <b><span id="amtUsdc2"></span></b> and
+  <b><span id="amtWeth2"></span></b> to the Treasury — this exact address, and no other:</p>
+  <p class="mono" id="destT" style="font-size:13px;"></p>
+  <p>The agent wallet's native ETH stays where it is, as the gas reserve.</p>
+  <p>Operation hash — Rainbow must show exactly this:</p>
+  <p class="mono" id="hashSweep" style="font-size:13px;"></p>
+  <button id="signSweepBtn" disabled>Sign — send USDC + WETH to Treasury</button>
+  <div id="sigStatusSweep" class="mono"></div>
+</div>
+
+<div class="card">
+  <h2>Send the signature to the operator</h2>
+  <button id="downloadSigBtn" class="secondary" disabled>⬇ Download owner-action-signature.json</button>
+  <p>On a phone the download can be hard to retrieve — use the copy box instead:</p>
+  <textarea id="sigOut" readonly rows="6" style="width:100%;font-family:ui-monospace,monospace;font-size:11px;" placeholder="Your signature appears here the moment Rainbow returns it — the operation hash and the signature"></textarea>
+  <button id="copySigBtn" class="secondary" disabled>📋 Copy signature</button>
+  <p>Send the downloaded file — or the copied JSON — back to the operator.</p>
+</div>
+
+<script id="packet-json" type="application/json">{"kind":"moebiusx-owner-action/requests","round":3,"action":"treasury-sweep","status":"PREPARED — NOT SIGNED, NOT BROADCAST, NO FUNDS MOVED","purpose":"Empty the MoebiusX agent wallet's token balances back to Treasury. The v3 session key can only swap USDC<->WETH through SwapRouter02 — its Call Policy denies direct token transfers out, so the session cannot do this itself. Only the account owner (founder EOA, the account's sudo validator) can authorize the sweep. This packet prepares ONE owner userOp batching both transfers; the founder signs it once and the operator relays it in a separate step. The account's native ETH is deliberately NOT moved: it stays as the EntryPoint prefund / gas reserve that pays for this op.","generatedAt":"2026-12-12T02:03:44.911Z","freshnessNote":"Figures are live at generation. The op pins the CURRENT sudo nonce and the EXACT live balances below. If either token balance, the account ETH, or the sudo nonce moves before the signature comes back, this packet is STALE and must be regenerated and re-signed — the hash the founder signs pins every figure; nothing can be altered after signing.","network":{"chainId":8453,"chainIdHex":"0x2105","name":"Base","rpcUrl":"https://mainnet.base.org","explorer":"https://basescan.org","currencySymbol":"ETH"},"founder":"0x9763c76151caf39d8c33adb1ca42993eefd7599e","accountAddress":"0xb8Aa30Ad72d79Da4D7Be7edc8fa380f746CBC50e","entryPoint":"0x0000000071727De22E5E9d8BAf0edAc6f37da032","destination":"0x09E2891432827D8835d2E9b83B25e2a5ba9612Ac","signingMethod":"personal_sign over the op's userOpHash (raw 32 bytes) — the exact form this account validated onchain for the v3 setup op and both prior owner-action kits. The typed-data route is never used.","chainSnapshotAtGeneration":{"block":"69253243","baseFeeWei":"5002834","accountEthWei":"615697360004987","accountUsdcRaw":"11373718","accountWethWei":"2255891037217881","entryPointDepositWei":"289954120000000","sudoNonce":"913479994650515257524606220465835134743662536739504622017003723935449094"},"figures":{"usdcSwept":"11.373718 USDC","usdcSweptRaw":"11373718","wethSwept":"0.002255891037217881 WETH","wethSweptWei":"2255891037217881","destination":"0x09E2891432827D8835d2E9b83B25e2a5ba9612Ac","accountEthBalance":"0.000615697360004987 ETH (NOT moved — stays as prefund / gas reserve)","entryPointDeposit":"0.00028995412 ETH (NOT moved)","worstCasePrefund":"0.000195 ETH at the packet fee caps (covered by account ETH + EntryPoint deposit)","afterBalance":"agent wallet USDC and WETH go to zero; Treasury receives exactly 11.373718 USDC and 0.002255891037217881 WETH; the agent account keeps its native ETH minus the op's actual gas cost"},"options":{"SWEEP":{"label":"Send USDC + WETH to Treasury","description":"personal_sign this hash to authorize the sweep op — one batched owner op: USDC.transfer(0x09E2891432827D8835d2E9b83B25e2a5ba9612Ac, 11373718 raw = 11.373718 USDC) and WETH.transfer(0x09E2891432827D8835d2E9b83B25e2a5ba9612Ac, 2255891037217881 wei = 0.002255891037217881 WETH). Native ETH is not moved.","userOpHash":"0x058972102f50893ff81631803a50afc521fa47784d9541826b62d266f810c350","userOp":{"sender":"0xb8Aa30Ad72d79Da4D7Be7edc8fa380f746CBC50e","nonce":"0x845adb2c711129d4f3966735ed98a9f09fc4ce5700000000000000000006","callData":"0xe9ae5c530100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004000000000000000000000000000000000000000000000000000000000000002400000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000120000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda02913000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000000044a9059cbb00000000000000000000000009e2891432827d8835d2e9b83b25e2a5ba9612ac0000000000000000000000000000000000000000000000000000000000ad8c96000000000000000000000000000000000000000000000000000000000000000000000000000000004200000000000000000000000000000000000006000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000000044a9059cbb00000000000000000000000009e2891432827d8835d2e9b83b25e2a5ba9612ac000000000000000000000000000000000000000000000000000803b88fece45900000000000000000000000000000000000000000000000000000000","callGasLimit":"0xc3500","verificationGasLimit":"0xf4240","preVerificationGas":"0x249f0","maxFeePerGas":"0x5f5e100","maxPriorityFeePerGas":"0x989680"}}}}</script>
+<script src="https://unpkg.com/@walletconnect/ethereum-provider@2.21.1/dist/index.umd.js"></script>
+<script src="https://unpkg.com/ethers@6.13.2/dist/ethers.umd.min.js"></script>
+<script>
+const PACKET = JSON.parse(document.getElementById("packet-json").textContent);
+const $ = (id) => document.getElementById(id);
+// ONE personal_sign over ONE prepared owner-operation hash — the
+// Treasury sweep. The signature form is the one this account
+// validated onchain for the v3 setup op (personal_sign over the raw
+// userOpHash bytes); the typed-data route is never requested by
+// this page.
+// This page NEVER discards a signature: whatever Rainbow returns is
+// stored, shown in the copy box, and copy/download unlock
+// immediately. The on-page check is a first look only — it reports
+// WHICH address the signature recovers to, and the operator
+// re-verifies server-side (hash, nonce, balances, recovery) before
+// anything is submitted.
+const HASH_SWEEP = "0x058972102f50893ff81631803a50afc521fa47784d9541826b62d266f810c350";
+const chosen = {};
+// Stale keys from older pages and stale WalletConnect sessions on
+// this shared origin are wiped so the connection below starts
+// fresh; this page's own key is kept (and restored below).
+try {
+  const kill = [];
+  for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && (k.startsWith("wc@") || k.toLowerCase().includes("walletconnect") || (k.startsWith("moebiusx-") && k !== "moebiusx-owner-action-sweep-v1"))) kill.push(k); }
+  kill.forEach((k) => localStorage.removeItem(k));
+} catch (e) {}
+function persistChosen() {
+  try { localStorage.setItem("moebiusx-owner-action-sweep-v1", JSON.stringify(chosen)); } catch (e) {}
+  if (chosen.signature) {
+    $("sigOut").value = JSON.stringify({
+      kind: "moebiusx-owner-action/signature",
+      option: chosen.option,
+      userOpHash: chosen.userOpHash,
+      signature: chosen.signature,
+    }, null, 2);
+    $("downloadSigBtn").disabled = false; $("copySigBtn").disabled = false;
+  }
+}
+function recoverOver(hashBytes, sig) {
+  // Returns the address the personal_sign signature recovers to
+  // (over the given 32-byte hash), or null when the checker library
+  // is unavailable or the signature cannot be parsed. Never throws.
+  try {
+    if (!window.ethers || !window.ethers.verifyMessage) return null;
+    return window.ethers.verifyMessage(window.ethers.getBytes(hashBytes), sig);
+  } catch (e) { return null; }
+}
+function reportSigStatus(el, label, sig, hashBytes) {
+  const rec = recoverOver(hashBytes, sig);
+  if (rec && rec.toLowerCase() === PACKET.founder.toLowerCase()) {
+    el.innerHTML = "<span class='ok'>✓ " + label + " verified against your wallet</span> — it is in the copy box below.";
+  } else if (rec) {
+    el.innerHTML = "<span class='bad'>⚠ Rainbow signed from a DIFFERENT address: " + rec + "</span><br>" +
+      "Your account is " + PACKET.founder + ". <b>The signature is still kept in the copy box below — send it to the operator</b>, " +
+      "who will inspect it. Do not keep retrying.";
+  } else {
+    el.innerHTML = "<span class='ok'>" + label + " received.</span> The on-page checker could not run — " +
+      "<b>it is kept in the copy box below; send it anyway</b>; the operator verifies it server-side.";
+  }
+}
+let account = null;
+let activeProvider = null;
+let wcProvider = null;
+const getEth = () => window.ethereum;
+const WC_PROJECT_ID = "9c4b700dd46cd03cabd4ccf6f61acbce";
+async function getWcProvider() {
+  if (wcProvider) return wcProvider;
+  const ns = window["@walletconnect/ethereum-provider"];
+  const EP = (ns && ns.EthereumProvider) || window.EthereumProvider;
+  if (!EP || !EP.init) throw new Error("WalletConnect library failed to load — check your connection and reload the page.");
+  wcProvider = await EP.init({
+    projectId: WC_PROJECT_ID,
+    chains: [PACKET.network.chainId],
+    showQrModal: true,
+    methods: ["personal_sign"],
+    events: ["chainChanged", "accountsChanged"],
+  });
+  return wcProvider;
+}
+
+function renderSheet() {
+  const f = PACKET.figures, snap = PACKET.chainSnapshotAtGeneration;
+  const rows = [
+    ["Network", "Base Mainnet (chain " + PACKET.network.chainId + ")"],
+    ["Owner (you)", PACKET.founder],
+    ["Agent wallet (smart account)", PACKET.accountAddress + " (already deployed)"],
+    ["USDC sent to Treasury", f.usdcSwept + " (raw " + f.usdcSweptRaw + ")"],
+    ["WETH sent to Treasury", f.wethSwept + " (wei " + f.wethSweptWei + ")"],
+    ["Destination (Treasury)", f.destination],
+    ["Agent wallet ETH — NOT moved", f.accountEthBalance],
+    ["EntryPoint deposit — NOT moved", f.entryPointDeposit],
+    ["Worst-case gas charge", f.worstCasePrefund],
+    ["Operation number (nonce)", snap.sudoNonce + " (block " + snap.block + ")"],
+  ];
+  $("sheetBody").innerHTML = rows.map(([k, val]) =>
+    "<tr><td>" + k + "</td><td class='mono'>" + val + "</td></tr>").join("");
+  $("generatedNote").textContent = "Packet generated: " + PACKET.generatedAt + " · " + PACKET.freshnessNote;
+  $("checkList").innerHTML = [
+    "USDC: " + f.usdcSwept + " to the Treasury — letter-for-letter",
+    "WETH: " + f.wethSwept + " to the Treasury — letter-for-letter",
+    "Destination: " + f.destination + " — the Treasury, and no other address",
+    "Native ETH is not part of this operation — it stays in the agent wallet",
+    "The hash Rainbow shows must match the hash printed on this page",
+    "Connected wallet must be " + PACKET.founder,
+  ].map((x) => "<li>" + x + "</li>").join("");
+  $("amtUsdc").textContent = f.usdcSwept;
+  $("amtWeth").textContent = f.wethSwept;
+  $("amtUsdc2").textContent = f.usdcSwept;
+  $("amtWeth2").textContent = f.wethSwept;
+  $("destT").textContent = f.destination;
+  $("hashSweep").textContent = HASH_SWEEP;
+}
+renderSheet();
+
+async function ensureChain() {
+  const eth = activeProvider || getEth();
+  const n = PACKET.network;
+  const chainId = await eth.request({ method: "eth_chainId" });
+  if (chainId !== n.chainIdHex) {
+    try {
+      await eth.request({ method: "wallet_switchEthereumChain", params: [{ chainId: n.chainIdHex }] });
+    } catch (e) {
+      await eth.request({ method: "wallet_addEthereumChain", params: [{
+        chainId: n.chainIdHex, chainName: n.name,
+        rpcUrls: [n.rpcUrl], blockExplorerUrls: [n.explorer],
+        nativeCurrency: { name: "Ether", symbol: n.currencySymbol, decimals: 18 },
+      }]});
+    }
+  }
+}
+
+$("connectBtn").addEventListener("click", async () => {
+  const st = $("connStatus");
+  try {
+    let accts;
+    if (getEth()) {
+      activeProvider = getEth();
+      accts = await activeProvider.request({ method: "eth_requestAccounts" });
+    } else {
+      st.textContent = "Opening WalletConnect — choose Rainbow in the popup and approve the connection in Rainbow…";
+      const p = await getWcProvider();
+      await p.connect();
+      activeProvider = p;
+      accts = p.accounts;
+    }
+    account = accts && accts[0];
+    if (!account) { st.innerHTML = "<span class='bad'>✗ The wallet returned no account — stop, do not sign.</span>"; return; }
+    await ensureChain();
+    const okAddr = account && account.toLowerCase() === PACKET.founder.toLowerCase();
+    st.innerHTML = "Connected: <span class='mono'>" + account + "</span> " +
+      (okAddr ? "<span class='ok'>✓ matches the founder wallet address</span>"
+              : "<span class='bad'>✗ NOT the founder wallet address — stop, do not sign</span>");
+    if (okAddr) { $("signSweepBtn").disabled = false; }
+  } catch (e) { st.innerHTML = "<span class='bad'>✗ " + (e.message || e) + "</span>"; }
+});
+
+async function signSweep(hash) {
+  const st = $("sigStatusSweep");
+  try {
+    if (!account) { st.textContent = "Connect Rainbow first."; return; }
+    const sig = await activeProvider.request({
+      method: "personal_sign",
+      params: [hash, account],
+    });
+    if (!sig) { st.innerHTML = "<span class='bad'>✗ Rainbow returned no signature — nothing was signed.</span>"; return; }
+    chosen.option = "SWEEP";
+    chosen.userOpHash = hash;
+    chosen.signature = sig;
+    persistChosen();
+    reportSigStatus(st, "Sweep signature", sig, hash);
+  } catch (e) { st.innerHTML = "<span class='bad'>✗ " + (e.message || e) + "</span>"; }
+}
+$("signSweepBtn").addEventListener("click", () => signSweep(HASH_SWEEP));
+
+function download(name, obj) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2)], { type: "application/json" }));
+  a.download = name; a.click();
+}
+$("downloadSigBtn").addEventListener("click", () => download("owner-action-signature.json", {
+  kind: "moebiusx-owner-action/signature",
+  option: chosen.option,
+  userOpHash: chosen.userOpHash,
+  signature: chosen.signature,
+}));
+$("copySigBtn").addEventListener("click", async () => {
+  const t = $("sigOut"); t.select();
+  try { await navigator.clipboard.writeText(t.value); $("copySigBtn").textContent = "✓ Copied"; }
+  catch (e) { document.execCommand("copy"); $("copySigBtn").textContent = "✓ Copied (select-all fallback)"; }
+});
+try {
+  const saved = JSON.parse(localStorage.getItem("moebiusx-owner-action-sweep-v1") || "{}");
+  if (saved.signature && saved.option === "SWEEP") {
+    chosen.option = saved.option; chosen.userOpHash = saved.userOpHash; chosen.signature = saved.signature;
+    reportSigStatus($("sigStatusSweep"),
+      "Sweep signature (restored from this browser)", saved.signature, saved.userOpHash);
+  }
+} catch (e) {}
+persistChosen();
+</script>
+</body>
+</html>
