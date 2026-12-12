@@ -76,3 +76,12 @@ URLs:
 - Mock endpoints: POST /v1/oauth2/token; POST /v2/checkout/orders (echo amount); POST /v2/checkout/orders/{id}/capture; GET /v2/checkout/orders/{id}.
 - parse_capture needs status COMPLETED + purchase_units[].payments.captures[].amount.value/id/status.
 - Checkout POST fields: billing profile + optional 31-014; session key billing_profile_id; tax gate SINCOR_TAX_ENABLED=true.
+
+## 2026-12-12 00:00 — merged and deployed
+- #820 and #821 merged to main; CI green (python, forge, codeql).
+- Tag `revenue-hardening-2026-12-11` pins the verified work.
+- Live check: `/checkout/<rid>` 200 for all 10 packs/plans; `/buy` has 10 PayPal links, 0 Stripe; new brand lockup + spider favicon serving; homepage old assets gone.
+- Live smoke: POST `/checkout/rail-pack-webbuilder_site` -> 303 `/paypal/buy/...`; GET `/paypal/buy/...` -> 502 with PayPal live API error `invalid_client` ("Client Authentication failed"). So `PAYPAL_REST_API_ID/SECRET` on Railway are sandbox credentials (or a revoked live app) while `PAYPAL_ENV` is unset/live.
+- Fix: if the PayPal app page was the Sandbox tab, set `PAYPAL_ENV=sandbox` in Railway. If it was Live, regenerate Live REST credentials and update the two vars.
+- `SINCOR_TAX_ENABLED` still unset on Railway (checkout correctly says registration in progress). Set `SINCOR_TAX_ENABLED=true`, `SINCOR_IA_LOCAL_RATE=0.01`, `SINCOR_TAX_ID_KEY_FILE=/data/tax_id.key` when the Iowa permit is active.
+- Screenshots: `docs/revenue/screenshots/live_home.png`, `live_checkout.png`.
