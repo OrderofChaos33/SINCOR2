@@ -716,13 +716,29 @@ def pageview_beacon():
 _SITEMAP_XML_PATHS = (
     "/", "/pricing", "/signup", "/contact", "/docs", "/whitepaper",
     "/products", "/products/starter", "/products/professional",
-    "/products/enterprise", "/dashboard", "/agents", "/tasks", "/pool",
+    "/products/enterprise", "/products/intel", "/products/report",
+    "/agents", "/tasks", "/pool",
     "/catalog", "/agent-card", "/register-agent", "/toa", "/webbuilder",
-    "/sinc", "/axiom", "/sin-airdrop",
+    "/verticals/webbuilder",
+    "/sinc", "/axiom", "/sin-airdrop", "/sinc/vs-agent-tokens", "/refer",
     "/x402-live", "/live", "/register", "/audit-express",
     "/terms", "/privacy", "/security", "/shield", "/sitemap", "/seal", "/seal/check", "/blog",
     "/blog/memory-protection", "/store", "/store/venom-security-review", "/venom",
     "/venom/pilot", "/refunds", "/marketplace",
+    "/buy", "/earn", "/guides", "/launch/partners", "/pitch", "/scan",
+    # Storefront product pages linked from /store (each returns 200).
+    "/store/parahelion", "/store/avs-tranching", "/store/bridge-optimizer",
+    "/store/clmm-manager", "/store/credit-underwriting",
+    "/store/dao-governance-optimizer", "/store/defi-compliance-automation",
+    "/store/defi-risk-mutual", "/store/delta-neutral-yield",
+    "/store/dex-aggregator", "/store/flash-arbitrage-engine",
+    "/store/intent-solver-dark-pool", "/store/lending-optimizer",
+    "/store/mev-protection-capture", "/store/nftfi-liquidity-pools",
+    "/store/options-protocol", "/store/perp-hedge-swarm",
+    "/store/prediction-market-automation", "/store/rwa-vaults",
+    "/store/self-improving-defi-os", "/store/stablecoin-yield-maximizer",
+    "/store/structured-product-vaults", "/store/twamm-engine",
+    "/store/vertical-swarms", "/store/yield-aggregator-vault",
 )
 
 
