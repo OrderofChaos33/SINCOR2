@@ -53,7 +53,12 @@ def test_venom_pilot_page(client, monkeypatch):
     html = resp.get_data(as_text=True)
     assert "14 days. $3,500." in html
     assert "paypal.com/ncp/payment/KDEQPUQKQH46W" in html
-    assert "/checkout/venom_pilot" in html
+    assert "/checkout/rail-pack-venom_pilot" in html
+    # The B2B button must open a working page, not a 404.
+    assert client.get("/checkout/rail-pack-venom_pilot").status_code == 200
+    # Bare SKU links already in the wild resolve to the canonical id.
+    alias = client.get("/checkout/venom_pilot")
+    assert alias.status_code == 200
 
 
 def test_section_redirects(client):

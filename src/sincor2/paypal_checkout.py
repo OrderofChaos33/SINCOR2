@@ -85,21 +85,29 @@ def resolve_resource(resource_id: str) -> Optional[dict[str, Any]]:
             "amount_cents": int(PLAN_PRICE_CENTS[plan]),
         }
 
+    # Imported lazily: rail_routes pulls the full rail stack at import.
+    from sincor2.rail_routes import PACK_SKUS
+
     if rid.startswith("rail-pack-"):
         sku = rid[len("rail-pack-"):]
-        # Imported lazily: rail_routes pulls the full rail stack at import.
-        from sincor2.rail_routes import PACK_SKUS
+    elif rid in PACK_SKUS:
+        # Bare pack ids are accepted and normalized to the canonical
+        # "rail-pack-" id. A link built from the SKU alone must never 404
+        # on a prefix the caller did not know about.
+        sku = rid
+    else:
+        return None
 
-        pack = PACK_SKUS.get(sku)
-        if not pack:
-            return None
-        return {
-            "resource_id": rid,
-            "kind": "pack",
-            "sku": sku,
-            "name": str(pack["name"]),
-            "amount_cents": int(pack["price_cents"]),
-        }
+    pack = PACK_SKUS.get(sku)
+    if not pack:
+        return None
+    return {
+        "resource_id": f"rail-pack-{sku}",
+        "kind": "pack",
+        "sku": sku,
+        "name": str(pack["name"]),
+        "amount_cents": int(pack["price_cents"]),
+    }
 
     return None
 
