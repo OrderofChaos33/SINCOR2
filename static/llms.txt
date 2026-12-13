@@ -27,7 +27,6 @@ The machine endpoints below are open regardless.
 - Trust stack:             https://getsincor.com/.well-known/trust-stack.json
 - A2A surface description: https://getsincor.com/docs/a2a
 - Token list:              https://getsincor.com/.well-known/tokenlist.json
-- SINC token metadata:     https://getsincor.com/.well-known/sinc-token.json
 - Security contact:        https://getsincor.com/.well-known/security.txt
 
 ## Skills (17, priced in AXM, exact prices per skill at the quote endpoint)

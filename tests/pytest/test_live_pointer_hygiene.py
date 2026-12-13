@@ -271,8 +271,11 @@ def test_live_pages_render_canonical_addresses() -> None:
                 sinc_spot_label="$0.15 floor",
                 walletconnect_project_id="",
             )
-            if name != "axiom.html":
-                assert SINC_TOKEN in body, name
+            # SINC was shut down 2026-12-07 and stripped from the public
+            # pages 2026-12-13 (founder order): no public page may render
+            # the SINC contract address anymore.
+            assert SINC_TOKEN not in body, name
+            assert SINC_TOKEN.lower() not in body.lower(), name
             if name in ("home.html", "axiom.html", "whitepaper.html"):
                 assert AXIOM_TOKEN.lower() in body.lower(), name
             assert RETIRED_SINC.lower() not in body.lower(), name
