@@ -494,9 +494,46 @@ def pitch_page():
     return render_template("pitch.html")
 
 
+# The pricing page's three platform plans (rail-sub-starter /
+# rail-sub-professional / rail-sub-enterprise) are the same tiers the
+# store catalog sells as P50 "Agent Fleet Subscriptions": identical
+# display names and prices in plan_gate, and the catalog records a
+# PayPal subscription-plan checkout for each tier ("the working
+# checkout is the PayPal plan for your tier"). Resolve those recorded
+# links through storefront.checkout_options — the same env-override
+# resolution the store uses — so /pricing and /store can never drift,
+# and a card buyer gets a real PayPal path instead of being forced
+# into the /rail/pay wallet flow when the REST rail is unconfigured.
+_PLAN_PAYPAL_ENVS = {
+    "SINCOR_STORE_PAYPAL_P50_STARTER": "starter",
+    "SINCOR_STORE_PAYPAL_P50_PROFESSIONAL": "professional",
+    "SINCOR_STORE_PAYPAL_P50_ENTERPRISE": "enterprise",
+}
+
+
+def _plan_paypal_links() -> dict[str, str]:
+    """plan slug -> resolved PayPal subscribe URL ('' entries omitted)."""
+    from sincor2.storefront import checkout_options, get_product
+
+    product = get_product("agent-fleet-subscriptions")
+    if product is None:
+        return {}
+    links: dict[str, str] = {}
+    for opt in checkout_options(product):
+        plan = _PLAN_PAYPAL_ENVS.get(opt.get("env") or "")
+        if (
+            plan
+            and opt.get("kind") == "paypal"
+            and opt.get("enabled")
+            and opt.get("url")
+        ):
+            links[plan] = opt["url"]
+    return links
+
+
 @bp.route("/pricing")
 def pricing_page():
-    return render_template("pricing.html")
+    return render_template("pricing.html", plan_paypal_links=_plan_paypal_links())
 
 
 @bp.route("/marketplace")

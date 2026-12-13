@@ -132,7 +132,9 @@ def test_docs_header_nav_points_at_pricing_and_products():
     src = _source("docs.html")
     header = src.split("</header>", 1)[0]
     assert '<a href="/pricing">Plans</a>' in header
-    assert '<a href="/products">SINC</a>' in header
+    # The /products nav link was labeled "SINC" until the token was shut
+    # down (2026-12-07) and stripped from public pages (2026-12-13).
+    assert '<a href="/products">Products</a>' in header
 
 
 def test_pro_footer_blurb_is_control_plane_copy():

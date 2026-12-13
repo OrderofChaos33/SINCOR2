@@ -95,10 +95,11 @@ def test_no_live_price_stat_or_fetch_script(body):
     assert 'id="axm-price"' not in body
     assert "axm-price" not in body
     assert "fetchAXMPrice" not in body
-    # The price-fetch API endpoint is gone; the Dexscreener *link* card in
-    # Links & Resources is an external market link and stays.
+    # The price-fetch API endpoint is gone, and the Dexscreener market link
+    # was removed 2026-12-13 (founder order): AXM is internal accounting
+    # only, with no DEX market to chart.
     assert "api.dexscreener.com" not in body
-    assert "dexscreener.com/base/" in body
+    assert "dexscreener.com/base/" not in body
 
 
 def test_disclaimer_uses_use_not_invest(body):

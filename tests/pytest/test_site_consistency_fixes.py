@@ -73,7 +73,10 @@ def _render(name: str) -> str:
 
 def test_homepage_serves_canonical_addresses():
     body = _render("home.html")
-    assert SINC in body
+    # SINC was shut down 2026-12-07 and stripped from the public pages
+    # 2026-12-13 (founder order): the homepage must not serve the SINC
+    # contract address anymore. AXM remains the canonical live pointer.
+    assert SINC not in body
     assert AXM.lower() in body.lower()
     assert WRONG_SINC not in body
     assert WRONG_AXM not in body
