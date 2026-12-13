@@ -494,9 +494,46 @@ def pitch_page():
     return render_template("pitch.html")
 
 
+# The pricing page's three platform plans (rail-sub-starter /
+# rail-sub-professional / rail-sub-enterprise) are the same tiers the
+# store catalog sells as P50 "Agent Fleet Subscriptions": identical
+# display names and prices in plan_gate, and the catalog records a
+# PayPal subscription-plan checkout for each tier ("the working
+# checkout is the PayPal plan for your tier"). Resolve those recorded
+# links through storefront.checkout_options — the same env-override
+# resolution the store uses — so /pricing and /store can never drift,
+# and a card buyer gets a real PayPal path instead of being forced
+# into the /rail/pay wallet flow when the REST rail is unconfigured.
+_PLAN_PAYPAL_ENVS = {
+    "SINCOR_STORE_PAYPAL_P50_STARTER": "starter",
+    "SINCOR_STORE_PAYPAL_P50_PROFESSIONAL": "professional",
+    "SINCOR_STORE_PAYPAL_P50_ENTERPRISE": "enterprise",
+}
+
+
+def _plan_paypal_links() -> dict[str, str]:
+    """plan slug -> resolved PayPal subscribe URL ('' entries omitted)."""
+    from sincor2.storefront import checkout_options, get_product
+
+    product = get_product("agent-fleet-subscriptions")
+    if product is None:
+        return {}
+    links: dict[str, str] = {}
+    for opt in checkout_options(product):
+        plan = _PLAN_PAYPAL_ENVS.get(opt.get("env") or "")
+        if (
+            plan
+            and opt.get("kind") == "paypal"
+            and opt.get("enabled")
+            and opt.get("url")
+        ):
+            links[plan] = opt["url"]
+    return links
+
+
 @bp.route("/pricing")
 def pricing_page():
-    return render_template("pricing.html")
+    return render_template("pricing.html", plan_paypal_links=_plan_paypal_links())
 
 
 @bp.route("/marketplace")
@@ -716,13 +753,29 @@ def pageview_beacon():
 _SITEMAP_XML_PATHS = (
     "/", "/pricing", "/signup", "/contact", "/docs", "/whitepaper",
     "/products", "/products/starter", "/products/professional",
-    "/products/enterprise", "/dashboard", "/agents", "/tasks", "/pool",
+    "/products/enterprise", "/products/intel", "/products/report",
+    "/agents", "/tasks", "/pool",
     "/catalog", "/agent-card", "/register-agent", "/toa", "/webbuilder",
-    "/sinc", "/axiom", "/sin-airdrop",
+    "/verticals/webbuilder",
+    "/sinc", "/axiom", "/sin-airdrop", "/sinc/vs-agent-tokens", "/refer",
     "/x402-live", "/live", "/register", "/audit-express",
     "/terms", "/privacy", "/security", "/shield", "/sitemap", "/seal", "/seal/check", "/blog",
     "/blog/memory-protection", "/store", "/store/venom-security-review", "/venom",
     "/venom/pilot", "/refunds", "/marketplace",
+    "/buy", "/earn", "/guides", "/launch/partners", "/pitch", "/scan",
+    # Storefront product pages linked from /store (each returns 200).
+    "/store/parahelion", "/store/avs-tranching", "/store/bridge-optimizer",
+    "/store/clmm-manager", "/store/credit-underwriting",
+    "/store/dao-governance-optimizer", "/store/defi-compliance-automation",
+    "/store/defi-risk-mutual", "/store/delta-neutral-yield",
+    "/store/dex-aggregator", "/store/flash-arbitrage-engine",
+    "/store/intent-solver-dark-pool", "/store/lending-optimizer",
+    "/store/mev-protection-capture", "/store/nftfi-liquidity-pools",
+    "/store/options-protocol", "/store/perp-hedge-swarm",
+    "/store/prediction-market-automation", "/store/rwa-vaults",
+    "/store/self-improving-defi-os", "/store/stablecoin-yield-maximizer",
+    "/store/structured-product-vaults", "/store/twamm-engine",
+    "/store/vertical-swarms", "/store/yield-aggregator-vault",
 )
 
 

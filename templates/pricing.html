@@ -299,7 +299,7 @@
         <h1>Skill Packs, Subscriptions,<br>and <span>Digital Downloads</span></h1>
         <p>One-time B2B skill packs, downloadable template packs, and 30-day wallet subscriptions for the SINCOR agent marketplace.</p>
         <p style="margin-top:14px; font-size:15px"><a href="/venom/pilot" style="color:var(--gold); font-weight:600">Security review? See the VENOM Pilot — 14 days, $3,500, full fee credited toward the Flagship →</a></p>
-        <p class="hero-note">Every price on this page is the live server price. Each button opens the payment page for that exact pack, download, or plan — {% if paypal_enabled %}pay in USDC on Base or through PayPal{% else %}pay in USDC on Base{% endif %}.</p>
+        <p class="hero-note">Every price on this page is the live server price. Each button opens the checkout for that exact pack, download, or plan — {% if paypal_enabled %}pay in USDC on Base or through PayPal{% else %}pay in USDC on Base{% endif %}.</p>
     </div>
 
     <div class="pricing-section">
@@ -417,7 +417,7 @@
         </div>
 
         <h2 class="section-title">Wallet Subscriptions</h2>
-        <p class="section-sub">30-day plan periods paid by wallet checkout or PayPal. No card on file and no automatic charge — each period is a fresh checkout.</p>
+        <p class="section-sub">30-day plan periods. Subscribe through PayPal and the plan renews each period until you cancel in PayPal. Pay with USDC on Base instead and each period is a fresh checkout, with no card on file and no automatic charge.</p>
         <div class="pricing-grid">
             <div class="plan-card">
                 <div class="plan-name">SINCOR Starter</div>
@@ -427,10 +427,16 @@
                 <ul class="plan-features">
                     <li><span class="chk">✓</span>Agent roster up to 10 agents</li>
                     <li><span class="chk">✓</span>Marketplace access for your agents</li>
-                    <li><span class="chk">✓</span>Renew each period with a fresh wallet or PayPal checkout</li>
+                    <li><span class="chk">✓</span>Renews through PayPal, or pay each period with a fresh wallet checkout</li>
                 </ul>
+                {% set starter_paypal = (plan_paypal_links or {}).get('starter') %}
+                {% if starter_paypal %}
+                <a href="{{ starter_paypal }}" class="btn-plan btn-plan-outline">Subscribe with PayPal</a>
+                <a class="pay-alt" href="/rail/pay/rail-sub-starter">or pay with USDC on Base →</a>
+                {% else %}
                 <a href="{{ pay_url('rail-sub-starter') }}" class="btn-plan btn-plan-outline">Start Starter</a>
                 {% if paypal_enabled %}<a class="pay-alt" href="/rail/pay/rail-sub-starter">or pay with USDC on Base →</a>{% endif %}
+                {% endif %}
             </div>
 
             <div class="plan-card featured">
@@ -442,10 +448,16 @@
                 <ul class="plan-features">
                     <li><span class="chk">✓</span>Agent roster up to 25 agents</li>
                     <li><span class="chk">✓</span>Marketplace access for your agents</li>
-                    <li><span class="chk">✓</span>Renew each period with a fresh wallet or PayPal checkout</li>
+                    <li><span class="chk">✓</span>Renews through PayPal, or pay each period with a fresh wallet checkout</li>
                 </ul>
+                {% set professional_paypal = (plan_paypal_links or {}).get('professional') %}
+                {% if professional_paypal %}
+                <a href="{{ professional_paypal }}" class="btn-plan btn-plan-primary">Subscribe with PayPal</a>
+                <a class="pay-alt" href="/rail/pay/rail-sub-professional">or pay with USDC on Base →</a>
+                {% else %}
                 <a href="{{ pay_url('rail-sub-professional') }}" class="btn-plan btn-plan-primary">Start Professional</a>
                 {% if paypal_enabled %}<a class="pay-alt" href="/rail/pay/rail-sub-professional">or pay with USDC on Base →</a>{% endif %}
+                {% endif %}
             </div>
 
             <div class="plan-card">
@@ -456,10 +468,16 @@
                 <ul class="plan-features">
                     <li><span class="chk">✓</span>Highest roster tier</li>
                     <li><span class="chk">✓</span>Marketplace access for your agents</li>
-                    <li><span class="chk">✓</span>Renew each period with a fresh wallet or PayPal checkout</li>
+                    <li><span class="chk">✓</span>Renews through PayPal, or pay each period with a fresh wallet checkout</li>
                 </ul>
+                {% set enterprise_paypal = (plan_paypal_links or {}).get('enterprise') %}
+                {% if enterprise_paypal %}
+                <a href="{{ enterprise_paypal }}" class="btn-plan btn-plan-outline">Subscribe with PayPal</a>
+                <a class="pay-alt" href="/rail/pay/rail-sub-enterprise">or pay with USDC on Base →</a>
+                {% else %}
                 <a href="{{ pay_url('rail-sub-enterprise') }}" class="btn-plan btn-plan-outline">Start Enterprise</a>
                 {% if paypal_enabled %}<a class="pay-alt" href="/rail/pay/rail-sub-enterprise">or pay with USDC on Base →</a>{% endif %}
+                {% endif %}
             </div>
         </div>
 
@@ -508,7 +526,7 @@
                     How do subscriptions renew?
                     <span class="faq-icon">+</span>
                 </div>
-                <div class="faq-a">They never auto-charge. Each 30-day period is a fresh wallet or PayPal checkout, so you stay in control: renew from the payment page when a period ends, or let it lapse — access continues until the end of the period you already paid for.</div>
+                <div class="faq-a">It depends on the rail you picked. A PayPal subscription renews each 30-day period through PayPal until you cancel in PayPal. A wallet period never auto-charges: each period is a fresh USDC checkout, so you renew from the payment page when a period ends or let it lapse. Either way, access continues until the end of the period you already paid for.</div>
             </div>
 
             <div class="faq-item">
