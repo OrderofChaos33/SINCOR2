@@ -75,8 +75,13 @@ evidence.
 
 ## Canary
 
-`p01-vault-architecture-spec` → `tsk_9d523faabf`, 2.0 AXM, sealed, open on
-`getsincor.com`. First catalog task ever posted as a real auction.
+`p01-vault-architecture-spec` → `tsk_9d523faabf`, 2.0 AXM, sealed, open.
+`p02-clmm-architecture-spec` → `tsk_81a862d7df`, 2.0 AXM, sealed, open.
+
+Note what happened when P01 was published: its remaining tasks became
+**ineligible**, because everything else in P01 depends on the architecture
+spec. The graph is doing its job — exactly one startable task per product,
+which is the critical path, not a backlog you can parallelize.
 
 ## Delisting
 
