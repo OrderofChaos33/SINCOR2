@@ -235,3 +235,81 @@ def test_metrics_labels_gasless(engine_env):
     assert m["mode"] == "gasless-ledger-only"
     assert m["catalog_size"] == 1000
     assert "no on-chain" in m["note"]
+
+
+def test_settlement_capacity_matches_pair_cap(engine_env):
+    """Capacity is derived from the live anti-gaming pair cap, not guessed."""
+    from sincor2.axm_antigaming import max_pair_wins_per_window
+
+    assert activity_engine.settlement_capacity_per_hour(3) == (
+        3 * max_pair_wins_per_window()
+    )
+    assert activity_engine.settlement_capacity_per_hour(6) == (
+        6 * max_pair_wins_per_window()
+    )
+
+
+def test_post_budget_paces_after_burst(engine_env):
+    """The engine may burst to start, then must spend only earned budget.
+
+    Without pacing, a cycle could post up to ``max_new_per_cycle`` every
+    two minutes (30/hour with the test's limit of one) while the cohort
+    can only settle 6/hour. The bucket is what makes that impossible.
+    """
+    first = activity_engine.run_cycle()
+    assert len(first["posted"]) == 1
+    second = activity_engine.run_cycle()
+    assert len(second["posted"]) == 1
+    third = activity_engine.run_cycle()
+    assert third["posted"] == [], "bucket must be exhausted after the burst"
+    assert third["post_capacity_per_hour"] == 6
+    assert third["post_tokens"] < 1.0
+
+
+def test_guard_pauses_posting_when_settlement_rate_collapses(engine_env):
+    """A bad trailing hour brakes new posts without touching in-flight work."""
+    now_ms = int(time.time() * 1000)
+    state = activity_engine.load_state()
+    state["post_budget_since_ms"] = now_ms - 3_600_000
+    state["expired_ts"] = [now_ms - 1000] * 10
+    state["settled_ts"] = []
+    state["last_post_ms"] = now_ms
+    state["post_tokens"] = 0.0
+    state["post_tokens_at_ms"] = now_ms
+    activity_engine.save_state(state)
+
+    summary = activity_engine.run_cycle()
+    assert summary["guard_state"] == "paused"
+    assert summary["post_brake"] == 0.0
+    assert summary["posted"] == []
+
+
+def test_bucket_refills_at_capacity_rate(engine_env):
+    """At 6 settlements/hour the bucket must yield exactly 1 post per 10 min."""
+    activity_engine.run_cycle()
+    activity_engine.run_cycle()
+    drained = activity_engine.run_cycle()
+    assert drained["posted"] == []
+
+    state = activity_engine.load_state()
+    state["post_tokens_at_ms"] = int(state["post_tokens_at_ms"]) - 600_000
+    activity_engine.save_state(state)
+
+    refilled = activity_engine.run_cycle()
+    assert len(refilled["posted"]) == 1
+    assert refilled["post_capacity_per_hour"] == 6
+
+
+def test_metrics_exposes_trailing_settlement_rate(engine_env):
+    now_ms = int(time.time() * 1000)
+    state = activity_engine.load_state()
+    state["settled_ts"] = [now_ms - 1000] * 3
+    state["expired_ts"] = [now_ms - 2000]
+    activity_engine.save_state(state)
+
+    m = activity_engine.metrics()
+    assert m["settled_1h"] == 3
+    assert m["expired_1h"] == 1
+    assert m["closed_1h"] == 4
+    assert abs(m["settlement_rate_1h"] - 0.75) < 1e-9
+    assert m["post_capacity_per_hour"] >= 1

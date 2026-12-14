@@ -113,6 +113,116 @@ def bidder_count() -> int:
     return _env_int("SINCOR_ACTIVITY_BIDDER_COUNT", 6)
 
 
+def post_budget_enabled() -> bool:
+    """Paced posting is the default; the env switch is the rollback hedge."""
+    return os.environ.get(
+        "SINCOR_ACTIVITY_POST_BUDGET_ENABLED", "true",
+    ).strip().lower() not in ("0", "false", "no", "off")
+
+
+def _pair_win_cap() -> int:
+    """Per-(poster, agent) win cap that bounds how many auctions can settle."""
+    try:
+        from sincor2.axm_antigaming import max_pair_wins_per_window
+        return max(1, int(max_pair_wins_per_window()))
+    except Exception:
+        return 2
+
+
+def settlement_capacity_per_hour(cohort_size: int) -> int:
+    """Maximum auctions/hour this cohort can actually settle.
+
+    Anti-gaming allows each agent at most ``max_pair_wins_per_window``
+    wins per poster in a rolling hour. Every engine task has the same
+    poster, so the cohort's real settlement throughput is
+    ``cohort_size * pair_cap`` per hour. Posting faster than that does
+    not create more settled work; it only creates auctions that are
+    guaranteed to expire at winner selection.
+    """
+    override = _env_int("SINCOR_ACTIVITY_POST_CAPACITY_PER_HOUR", 0)
+    if override > 0:
+        return override
+    return max(1, max(1, int(cohort_size)) * _pair_win_cap())
+
+
+def _prune_window(ts_list: Any, now_ms: int,
+                  window_ms: int = 3_600_000) -> List[int]:
+    out: List[int] = []
+    for ts in ts_list or []:
+        try:
+            ts_i = int(ts)
+        except (TypeError, ValueError):
+            continue
+        if now_ms - ts_i < window_ms:
+            out.append(ts_i)
+    return out
+
+
+def _settlement_guard(state: Dict[str, Any], now_ms: int) -> Dict[str, Any]:
+    """Trailing-hour settlement rate -> posting brake (self-healing hedge).
+
+    The brake only ever slows *new* postings. It never touches in-flight
+    auctions, settlement, fees, or the anti-gaming controls, so a bad
+    window cannot strand money or corrupt the ledger.
+    """
+    settled = _prune_window(state.get("settled_ts"), now_ms)
+    expired = _prune_window(state.get("expired_ts"), now_ms)
+    state["settled_ts"] = settled
+    state["expired_ts"] = expired
+    closed = len(settled) + len(expired)
+    rate: Optional[float] = (len(settled) / closed) if closed else None
+    brake, label = 1.0, "normal"
+    if closed >= 4 and rate is not None:
+        if rate < 0.25:
+            brake, label = 0.0, "paused"
+        elif rate < 0.50:
+            brake, label = 0.25, "braked"
+        elif rate < 0.75:
+            brake, label = 0.5, "throttled"
+    state["post_brake"] = brake
+    state["guard_state"] = label
+    state["closed_1h"] = closed
+    state["settlement_rate_1h"] = rate
+    return {
+        "rate": rate,
+        "closed": closed,
+        "brake": brake,
+        "state": label,
+    }
+
+
+def _refill_post_tokens(state: Dict[str, Any], capacity: int,
+                        now_ms: int) -> float:
+    """Token bucket: capacity/hour refilled continuously, small burst.
+
+    A bucket paces posts evenly across the hour instead of burning the
+    whole hourly win quota in the first fifteen minutes and then
+    expiring everything for the remaining forty-five.
+    """
+    burst = max(2.0, min(4.0, capacity / 3.0))
+    prior = state.get("post_tokens")
+    if prior is None:
+        state["post_tokens"] = burst
+        state["post_tokens_at_ms"] = now_ms
+        return burst
+    elapsed_s = max(0.0, (now_ms - int(
+        state.get("post_tokens_at_ms") or now_ms)) / 1000.0)
+    brake = float(state.get("post_brake", 1.0) or 0.0)
+    tokens = min(burst, float(prior or 0.0)
+                 + elapsed_s * (capacity / 3600.0) * brake)
+    if brake <= 0.0:
+        # A paused guard drains the bucket instead of letting a stale
+        # burst keep posting through the brake.
+        tokens = 0.0
+    # Recovery probe: a fully braked engine still tests the water every
+    # 15 minutes, so a stale brake can never silence the board forever.
+    if brake <= 0.0 and now_ms - int(state.get("last_post_ms") or 0) >= 900_000:
+        tokens = max(tokens, 1.0)
+    state["post_tokens"] = tokens
+    state["post_tokens_at_ms"] = now_ms
+    return tokens
+
+
 def catalog_dir() -> Path:
     override = os.environ.get("SINCOR_ACTIVITY_CATALOG_DIR", "").strip()
     if override:
@@ -206,6 +316,18 @@ def _default_state() -> Dict[str, Any]:
         "expired_count": 0,
         "fees_axm": 0.0,
         "in_flight": {},  # task_key -> record
+        # Settlement-pacing window (rolling hour) + token bucket. These
+        # are additive; older state files load with safe defaults.
+        "settled_ts": [],
+        "expired_ts": [],
+        "post_tokens": None,
+        "post_tokens_at_ms": 0,
+        "post_brake": 1.0,
+        "guard_state": "normal",
+        "closed_1h": 0,
+        "settlement_rate_1h": None,
+        "post_budget_since_ms": 0,
+        "last_post_ms": 0,
     }
 
 
@@ -634,6 +756,15 @@ def _drop_in_flight(state: Dict[str, Any], task_key: str,
         state["settled_count"] += 1
     else:
         state["expired_count"] += 1
+    # Only auctions posted under the paced budget feed the guard. Legacy
+    # in-flight rows (posted before the budget was enabled) must not
+    # depress the trailing rate and brake the new regime on deploy.
+    now_ms = _now_ms()
+    since_ms = int(state.get("post_budget_since_ms") or 0)
+    posted_at = int(rec.get("posted_at") or 0)
+    if posted_at >= since_ms:
+        bucket = "settled_ts" if reason == "settled" else "expired_ts"
+        state.setdefault(bucket, []).append(now_ms)
     logger.info("[ACTIVITY] auction %s %s", task_key, reason)
 
 
@@ -923,10 +1054,22 @@ def _run_cycle_locked(*, post: bool = True) -> Dict[str, Any]:
         elif outcome in ("expired", "failed"):
             summary["expired"].append(task_key)
     if post and cohort:
+        now_ms = _now_ms()
+        capacity = settlement_capacity_per_hour(len(cohort))
+        guard_info = _settlement_guard(state, now_ms)
+        if post_budget_enabled():
+            if not state.get("post_budget_since_ms"):
+                state["post_budget_since_ms"] = now_ms
+            tokens = _refill_post_tokens(state, capacity, now_ms)
+        else:
+            # Rollback path: legacy burst posting, no pacing, no brake.
+            tokens = float(max_new_per_cycle())
         posted = 0
         guard = 0
         while (len(state["in_flight"]) < max_in_flight()
                and posted < max_new_per_cycle() and guard < len(catalog) + 1):
+            if post_budget_enabled() and tokens < 1.0:
+                break
             guard += 1
             task_key = catalog[state["next_index"] % len(catalog)]["task_key"]
             if task_key in state["in_flight"]:
@@ -934,14 +1077,31 @@ def _run_cycle_locked(*, post: bool = True) -> Dict[str, Any]:
                 state["next_index"] = (state["next_index"] + 1) % len(catalog)
                 continue
             try:
-                post_task(catalog[state["next_index"] % len(catalog)], state)
+                rec = post_task(catalog[state["next_index"] % len(catalog)],
+                                state)
             except Exception as err:
                 logger.warning("[ACTIVITY] post failed for %s: %s",
                                task_key, err)
                 summary["errors"].append({task_key: str(err)})
                 break
+            if post_budget_enabled() and not rec.get("dedupe_hit"):
+                tokens -= 1.0
+                state["post_tokens"] = tokens
+            state["last_post_ms"] = now_ms
             summary["posted"].append(task_key)
             posted += 1
+        summary["post_capacity_per_hour"] = capacity
+        summary["post_tokens"] = round(
+            float(state.get("post_tokens") or 0.0), 4)
+        summary["post_brake"] = guard_info["brake"]
+        summary["guard_state"] = guard_info["state"]
+        summary["settlement_rate_1h"] = guard_info["rate"]
+        if guard_info["state"] != "normal":
+            logger.warning(
+                "[ACTIVITY] settlement guard %s: rate=%s closed=%s "
+                "brake=%.2f capacity=%s/h",
+                guard_info["state"], guard_info["rate"],
+                guard_info["closed"], guard_info["brake"], capacity)
     state["cycles"] = int(state.get("cycles") or 0) + 1
     save_state(state)
     summary["in_flight"] = len(state["in_flight"])
@@ -955,6 +1115,15 @@ def _run_cycle_locked(*, post: bool = True) -> Dict[str, Any]:
 def metrics() -> Dict[str, Any]:
     """Honest activity metrics (all gasless / ledger-only)."""
     state = load_state()
+    now_ms = _now_ms()
+    settled_1h = _prune_window(state.get("settled_ts"), now_ms)
+    expired_1h = _prune_window(state.get("expired_ts"), now_ms)
+    closed_1h = len(settled_1h) + len(expired_1h)
+    rate_1h = (len(settled_1h) / closed_1h) if closed_1h else None
+    try:
+        cohort_size = len(resolve_cohort())
+    except Exception:
+        cohort_size = bidder_count()
     return {
         "engine": ENGINE_NAME,
         "mode": "gasless-ledger-only",
@@ -966,6 +1135,15 @@ def metrics() -> Dict[str, Any]:
         "settled_count": state.get("settled_count", 0),
         "expired_count": state.get("expired_count", 0),
         "fees_axm": state.get("fees_axm", 0.0),
+        "settled_1h": len(settled_1h),
+        "expired_1h": len(expired_1h),
+        "closed_1h": closed_1h,
+        "settlement_rate_1h": rate_1h,
+        "post_capacity_per_hour": settlement_capacity_per_hour(cohort_size),
+        "post_tokens": round(float(state.get("post_tokens") or 0.0), 4),
+        "post_brake": float(state.get("post_brake", 1.0) or 0.0),
+        "guard_state": state.get("guard_state", "normal"),
+        "post_budget_enabled": post_budget_enabled(),
         "note": "Settlements are staged ledger entries (no on-chain "
                 "broadcasts); fees are off-chain treasury accounting.",
     }
