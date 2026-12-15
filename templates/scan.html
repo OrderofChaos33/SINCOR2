@@ -116,6 +116,23 @@
     {% endif %}
   </section>
 
+  <section class="scan-panel" aria-label="Email me this result">
+    <h2>Want this result emailed to you?</h2>
+    <p class="scan-fine">Optional. We store only your email and the rating and counts above — never your files or findings. You will also get the next step for the VENOM Pilot. We never sell your address; unsubscribe any time.</p>
+    <form class="scan-form" method="post" action="/scan/report">
+      <input type="hidden" name="rating" value="{{ result.rating }}">
+      <input type="hidden" name="critical" value="{{ result.counts.CRITICAL }}">
+      <input type="hidden" name="high" value="{{ result.counts.HIGH }}">
+      <input type="hidden" name="medium" value="{{ result.counts.MEDIUM }}">
+      <input type="hidden" name="low" value="{{ result.counts.LOW }}">
+      <div style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden" aria-hidden="true"><label for="scan-web">Website</label><input id="scan-web" type="text" name="website" tabindex="-1" autocomplete="off"></div>
+      <label for="scan-email" style="color:var(--text-dim);font-size:15.5px">Email</label>
+      <input id="scan-email" type="email" name="email" required maxlength="254" placeholder="you@company.com" autocomplete="email">
+      <label style="display:flex;gap:10px;align-items:flex-start;color:var(--text-dim);font-size:14px"><input type="checkbox" name="consent" value="1" required> Email me this result and about the Pilot. I agree SINCOR may contact me about this. See <a href="/privacy" style="color:var(--gold-bright)">Privacy</a>.</label>
+      <button class="scan-btn" type="submit">Email my result</button>
+    </form>
+  </section>
+
   <section class="scan-panel upsell" aria-label="The complete technical manual">
     <h2>The free scan is the summary. The Pilot is the manual.</h2>
     <p>What you have above is the short version — a rating and one line per finding, from one instrument pointed at one class of problem. The <strong>VENOM Pilot</strong> is the thorough deep scan of the agreed scope, and its deliverable is the <strong>complete technical manual</strong>: for every finding, what it is, why it matters, how it would be exploited, the full technical detail, long form — everything spelled out, nothing summarized away. Every finding is demonstrated with a working proof-of-concept, the manual is SINCOR-certified and signed by the reviewing team, <strong>the fix is included</strong>, and the engagement carries the completeness guarantee* — the deep scan missed nothing inside the agreed scope. Setup is included — a $5,000 value.</p>
