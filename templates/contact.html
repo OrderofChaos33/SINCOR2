@@ -34,6 +34,7 @@
     button { width:100%; padding:14px; border:none; border-radius:10px; background:linear-gradient(135deg,var(--gold),var(--gold-bright)); color:#14100a; font-weight:700; cursor:pointer; }
     .msg { padding:12px 14px; border-radius:8px; margin-bottom:16px; font-size:14px; }
     .msg.ok { background:rgba(61,220,132,.15); border:1px solid rgba(61,220,132,.4); color:#6ee7b7; }
+    .ctx { background:rgba(212,169,78,.08); border:1px solid rgba(212,169,78,.35); border-radius:10px; padding:12px 14px; color:var(--text); }
     .msg.err { background:rgba(239,68,68,.12); border:1px solid rgba(239,68,68,.35); color:#fca5a5; }
   </style>
 </head>
@@ -41,19 +42,25 @@
   <div class="wrap">
     <a href="/">← Back to SINCOR</a>
     <h1>Contact &amp; Sales</h1>
+    {% if intent_label %}
+    <p class="ctx">Requesting: <strong>{{ intent_label }}</strong>. We respond within one business day.</p>
+    {% else %}
     <p>Enterprise demos, partnerships, or support — we respond within one business day.</p>
+    {% endif %}
     <p>Email: <a href="mailto:{{ support_email }}">{{ support_email }}</a></p>
 
     <div class="card">
       {% if success %}<div class="msg ok">{{ success }}</div>{% endif %}
       {% if error %}<div class="msg err">{{ error }}</div>{% endif %}
       <form method="POST" action="/contact">
+        {% if intent %}<input type="hidden" name="intent" value="{{ intent }}">{% endif %}
+        {% if product_slug %}<input type="hidden" name="product" value="{{ product_slug }}">{% endif %}
         <label for="name">Name</label>
         <input type="text" id="name" name="name" placeholder="Your name">
         <label for="email">Email</label>
         <input type="email" id="email" name="email" required placeholder="you@company.com">
         <label for="message">Message</label>
-        <textarea id="message" name="message" required placeholder="Tell us about your team, use case, or question…"></textarea>
+        <textarea id="message" name="message" required placeholder="Tell us about your team, use case, or question…">{{ message_prefill }}</textarea>
         <button type="submit">Send message</button>
       </form>
     </div>

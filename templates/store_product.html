@@ -138,6 +138,7 @@
         {% if opt.enabled %}
         <a class="sp-btn sp-btn-gold" href="{{ opt.url }}" rel="noopener">{{ opt.label }} →</a>
         {% if opt.detail %}<div class="pd-opt-detail">{{ opt.detail }}</div>{% endif %}
+        {% if opt.mailto_url %}<div class="pd-opt-detail">Prefer email? <a href="{{ opt.mailto_url }}" rel="noopener">court@getsincor.com</a></div>{% endif %}
         {% else %}
         <button class="pd-soon-btn" type="button" disabled>Opening soon</button>
         {% endif %}

@@ -244,15 +244,25 @@ def _raw_checkout_options(product: dict) -> tuple[dict, ...]:
     return ()
 
 
+def _request_path(intent: str, slug: str) -> str:
+    """The form-backed request link for contract-first SKUs.
+
+    A mailto link dies on devices with no configured mail app; the contact
+    form stores the lead and alerts the owner either way.
+    """
+    return f"/contact?intent={intent}&product={quote(slug)}"
+
+
 def checkout_options(product: dict) -> list[dict]:
     """Resolve a product's checkout options to renderable dicts.
 
     PayPal option: the env var (SINCOR_STORE_PAYPAL_*) overrides the
     recorded link; empty when neither exists (the "Opening soon" gate).
-    Invoice option: a mailto request to the seller contact — these SKUs
+    Invoice option: a form request at /contact?intent=invoice (primary) with
+    the seller's mailto kept as a secondary "prefer email" link. These SKUs
     never route through a payment link.
-    Ask option: a mailto meeting request — the PARAHELION call to
-    action; it never carries a price or a payment link.
+    Ask option: a form meeting request at /contact?intent=meeting (primary),
+    same mailto fallback. It never carries a price or a payment link.
     An option's "listed": False flag is carried through untouched:
     resolution is not rendering, and unlisted options must stay
     resolvable for private offers (the store blueprint filters them
@@ -263,11 +273,13 @@ def checkout_options(product: dict) -> list[dict]:
         opt = dict(raw)
         if opt["kind"] == "ask":
             subject = quote("Parahelion — meeting request")
-            opt["url"] = f"mailto:{INVOICE_EMAIL}?subject={subject}"
+            opt["mailto_url"] = f"mailto:{INVOICE_EMAIL}?subject={subject}"
+            opt["url"] = _request_path("meeting", product["slug"])
             opt["enabled"] = True
         elif opt["kind"] == "invoice":
             subject = quote(f"Invoice request — {product.get('sku', '')} {product['name']}")
-            opt["url"] = f"mailto:{INVOICE_EMAIL}?subject={subject}"
+            opt["mailto_url"] = f"mailto:{INVOICE_EMAIL}?subject={subject}"
+            opt["url"] = _request_path("invoice", product["slug"])
             opt["enabled"] = True
         else:
             override = (os.environ.get(opt.get("env") or "") or "").strip() if opt.get("env") else ""
