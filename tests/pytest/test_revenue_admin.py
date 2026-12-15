@@ -68,3 +68,15 @@ def test_block_requires_confirm_and_blocks_clicks():
     assert revenue_admin.main(["block", code, "--reason", "x"]) == 3
     assert revenue_admin.main(["block", code, "--reason", "self referral", "--confirm"]) == 0
     assert rp.record_click(code) is False
+
+
+def test_export_only_consented_kinds(tmp_path, capsys):
+    rp.record_lead("sales_inquiry", "inquiry@acme.io")
+    rp.record_lead("scan_result", "scan@acme.io", rating="C")
+    rp.record_lead("referral_join", "ref@acme.io")
+    out = tmp_path / "leads.csv"
+    assert revenue_admin.main(["export", "--out", str(out)]) == 0
+    body = out.read_text()
+    assert "scan@acme.io" in body and "ref@acme.io" in body
+    assert "inquiry@acme.io" not in body
+    assert body.startswith("email,kind")

@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from datetime import datetime, timezone
 from typing import List, Optional
 
 from sincor2 import revenue_pipeline as rp
@@ -51,6 +52,37 @@ def cmd_leads(args) -> int:
     for lead in leads:
         lead["email"] = rp.mask_email(lead["email"])
     _out({"count": len(leads), "leads": leads})
+    return 0
+
+
+CONSENTED_KINDS = ("referral_join", "scan_result")
+
+
+def cmd_export(args) -> int:
+    """CSV of consented contacts only (referral joins, scan captures)."""
+    import csv
+    import io
+
+    rows = []
+    for kind in CONSENTED_KINDS:
+        for lead in rp.list_leads(10_000, kind):
+            rows.append(lead)
+    rows.sort(key=lambda r: r["ts"])
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(["email", "kind", "name", "rating", "ref_code", "created_utc"])
+    for lead in rows:
+        writer.writerow([
+            lead["email"], lead["kind"], lead["name"], lead["rating"], lead["ref_code"],
+            datetime.fromtimestamp(lead["ts"], timezone.utc).strftime("%Y-%m-%d %H:%M"),
+        ])
+    data = out.getvalue()
+    if args.out:
+        with open(args.out, "w", encoding="utf-8", newline="") as fh:
+            fh.write(data)
+        print(f"wrote {len(rows)} contacts to {args.out}", file=sys.stderr)
+    else:
+        sys.stdout.write(data)
     return 0
 
 
@@ -130,6 +162,10 @@ def build_parser() -> argparse.ArgumentParser:
     pl.add_argument("--kind", default="")
     pl.add_argument("--limit", type=int, default=25)
     pl.set_defaults(fn=cmd_leads)
+
+    pe = sub.add_parser("export")
+    pe.add_argument("--out", default="")
+    pe.set_defaults(fn=cmd_export)
 
     pk = sub.add_parser("link")
     pk.add_argument("email")
