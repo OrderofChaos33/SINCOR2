@@ -781,7 +781,8 @@ _SITEMAP_XML_PATHS = (
     "/sinc", "/axiom", "/sin-airdrop", "/sinc/vs-agent-tokens", "/refer",
     "/x402-live", "/live", "/register", "/audit-express",
     "/terms", "/privacy", "/security", "/shield", "/sitemap", "/seal", "/seal/check", "/blog",
-    "/blog/memory-protection", "/store", "/store/venom-security-review", "/venom",
+    "/blog/memory-protection", "/blog/agent-spend-mandate", "/store",
+    "/store/venom-security-review", "/rewards", "/venom",
     "/venom/pilot", "/refunds", "/marketplace",
     "/buy", "/earn", "/guides", "/launch/partners", "/pitch", "/scan",
     # Storefront product pages linked from /store (each returns 200).

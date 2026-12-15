@@ -144,3 +144,58 @@ def test_nav_links_blog(client):
     resp = client.get("/")
     assert resp.status_code == 200
     assert 'href="/blog"' in resp.get_data(as_text=True)
+
+
+# --- Agent spend mandate article (2026-12-15) --------------------------------
+
+MANDATE_SLUG = "agent-spend-mandate"
+MANDATE_HEADLINE = "Your agent has a spending limit. It does not have a mandate."
+
+
+@pytest.fixture(scope="module")
+def mandate_html(client):
+    import html as html_lib
+
+    resp = client.get(f"/blog/{MANDATE_SLUG}")
+    assert resp.status_code == 200
+    return html_lib.unescape(resp.get_data(as_text=True))
+
+
+def test_mandate_post_serves(client, mandate_html):
+    assert MANDATE_HEADLINE in mandate_html
+    for section in (
+        "What a spend mandate contains",
+        "Why typed-data signatures help",
+        "What SEAL does, and what it does not",
+        "Questions to ask any vendor that moves agent money",
+        "Where to start if you run agents that pay",
+        "Honest limits",
+    ):
+        assert section in mandate_html, section
+
+
+def test_mandate_post_is_newest_on_index(client):
+    html = client.get("/blog").get_data(as_text=True)
+    assert f'href="/blog/{MANDATE_SLUG}"' in html
+    assert "December 15, 2026" in html
+    # Newest first: the mandate article is listed before memory-protection.
+    assert html.index(MANDATE_SLUG) < html.index("memory-protection")
+
+
+def test_mandate_post_makes_no_unearned_claims(mandate_html):
+    for needle in (
+        "SEAL holds no execution path, does not custody funds, and no "
+        "contract is deployed for the demo",
+        "No independent audit of SEAL is claimed.",
+        "store credit only, not cash, tokens, or investment returns",
+    ):
+        assert needle in mandate_html, needle
+    low = mandate_html.lower()
+    assert "$sinc" not in low
+    assert "<form" not in low
+
+
+def test_sitemap_lists_rewards_and_mandate_post(client):
+    body = client.get("/sitemap.xml").get_data(as_text=True)
+    assert "/rewards</loc>" in body
+    assert f"/blog/{MANDATE_SLUG}</loc>" in body
