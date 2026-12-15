@@ -39,14 +39,14 @@ def test_link_bad_email():
 
 
 def test_credit_requires_confirm(capsys):
-    _ref()
+    code = _ref()
     assert revenue_admin.main(["credit", code, "3500"]) == 3
     assert rp.get_referral(code)["paid_engagements"] == 0
     assert "confirm" in capsys.readouterr().err.lower()
 
 
 def test_credit_then_approve_then_pay(capsys):
-    _ref()
+    code = _ref()
     assert revenue_admin.main(["credit", code, "3500", "--ref", "INV-1", "--confirm"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert out["direct_cents"] == 35_000
@@ -64,7 +64,7 @@ def test_unknown_code_errors():
 
 
 def test_block_requires_confirm_and_blocks_clicks():
-    _ref()
+    code = _ref()
     assert revenue_admin.main(["block", code, "--reason", "x"]) == 3
     assert revenue_admin.main(["block", code, "--reason", "self referral", "--confirm"]) == 0
     assert rp.record_click(code) is False
