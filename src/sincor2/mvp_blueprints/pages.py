@@ -454,10 +454,62 @@ def _register_professional_stubs():
 _register_professional_stubs()
 
 
+_REQUEST_INTENTS = {"invoice": "Invoice request", "meeting": "Meeting request"}
+
+
+def _store_product_by_slug(slug: str):
+    if not slug:
+        return None
+    try:
+        from sincor2.store_catalog import SKU_PRODUCTS
+
+        for _p in SKU_PRODUCTS:
+            if _p.get("slug") == slug:
+                return _p
+    except Exception:  # pragma: no cover - defensive
+        return None
+    return None
+
+
+def _request_context(intent: str, slug: str) -> dict:
+    """Context for the contract-first request form (invoice / meeting).
+
+    Unknown intents or slugs degrade to the plain contact form; nothing here
+    trusts a client-supplied name or price, only the slug lookup.
+    """
+    empty = {"intent": "", "product_slug": "", "intent_label": "", "message_prefill": ""}
+    intent = (intent or "").strip().lower()
+    slug = (slug or "").strip()[:120]
+    if intent not in _REQUEST_INTENTS:
+        return empty
+    product = _store_product_by_slug(slug)
+    if not product:
+        return empty
+    name = product.get("name", slug)
+    sku = product.get("sku", "")
+    if intent == "invoice":
+        label = f"Invoice request — {name} ({sku})"
+        prefill = (
+            f"I'd like to request an invoice for {name} ({sku}). "
+            "Please confirm scope and milestones before any payment."
+        )
+    else:
+        label = f"Meeting request — {name}"
+        prefill = f"I'd like to book a meeting about {name}. Scope is agreed in writing before any work begins."
+    return {"intent": intent, "product_slug": slug, "intent_label": label, "message_prefill": prefill}
+
+
 @bp.route("/contact", methods=["GET", "POST"])
 def contact_page():
     if request.method == "GET":
-        return render_template("contact.html", support_email=_support_email(), sent=request.args.get("sent") == "1")
+        ctx = _request_context(request.args.get("intent"), request.args.get("product"))
+        return render_template(
+            "contact.html",
+            support_email=_support_email(),
+            sent=request.args.get("sent") == "1",
+            **ctx,
+        )
+    ctx = _request_context(request.form.get("intent"), request.form.get("product"))
     name = request.form.get("name") or ""
     if "sanitize_string" in globals():
         name = sanitize_string(str(name), 80)
@@ -466,7 +518,24 @@ def contact_page():
     email = (request.form.get("email") or "").strip()[:254]
     message = (request.form.get("message") or "").strip()[:4000]
     if not email or not message:
-        return render_template("contact.html", support_email=_support_email(), error="Email and message are required."), 400
+        return render_template(
+            "contact.html",
+            support_email=_support_email(),
+            error="Email and message are required.",
+            **ctx,
+        ), 400
+    prefix = ""
+    source = "contact"
+    if ctx["intent"]:
+        product = _store_product_by_slug(ctx["product_slug"]) or {}
+        sku = product.get("sku", "")
+        if ctx["intent"] == "invoice":
+            prefix = f"[Invoice request — {product.get('name', '')} ({sku})]\n"
+            source = "invoice_request"
+        else:
+            prefix = f"[Meeting request — {product.get('name', '')}]\n"
+            source = "meeting_request"
+        message = (prefix + message)[:4000]
     logger.info("[CONTACT] from=%s name=%s msg_len=%s", email, name, len(message))
     # Durable lead first (revenue leak fix): the message used to live only
     # in logs. Store it, alert the sales inbox, then acknowledge the sender.
@@ -482,13 +551,15 @@ def contact_page():
         except Exception:
             ref_code = ""
         lead_id, _err = revenue_pipeline.record_lead(
-            "sales_inquiry", email, name=name, source="contact", detail=message,
+            "sales_inquiry", email, name=name, source=source, detail=message,
             ref_code=ref_code,
         )
         if lead_id:
             lead_notify.process_lead(lead_id)
     except Exception as exc:  # pragma: no cover - defensive
         logger.warning("[CONTACT] lead capture failed: %s", exc)
+    if ctx["intent"]:
+        return redirect(f"/contact?sent=1&intent={ctx['intent']}&product={ctx['product_slug']}")
     return redirect("/contact?sent=1")
 
 
