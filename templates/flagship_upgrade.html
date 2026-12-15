@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Claim your {{ pilot_credit }} Flagship credit — VENOM Pilot to Flagship | SINCOR</title>
+  <meta name="description" content="You ran the VENOM Pilot. Claim your {{ pilot_credit }} Pilot credit toward the VENOM Flagship BITE ({{ flagship_price }}) within {{ credit_days }} days of Pilot delivery.">
+  <meta property="og:title" content="Claim your VENOM Pilot credit toward the Flagship">
+  <meta property="og:description" content="{{ pilot_credit }} Pilot credit toward the {{ flagship_price }} Flagship BITE within {{ credit_days }} days of Pilot delivery.">
+  <meta property="og:url" content="https://getsincor.com/venom/flagship">
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="shortcut icon" href="/static/sincor_favicon.png">
+  <link rel="canonical" href="https://getsincor.com/venom/flagship">
+  <style>
+    :root { --bg:#0a0c10; --gold:#d4a94e; --gold-bright:#f0c664; --text:#f1f5f9; --muted:#94a3b8; --line:rgba(212,169,78,.25); }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { background:var(--bg); color:var(--text); font-family:'Inter',system-ui,sans-serif; min-height:100vh; padding:40px 20px; line-height:1.6; }
+    .wrap { max-width:760px; margin:0 auto; }
+    a { color:var(--gold-bright); text-decoration:none; font-weight:600; }
+    h1 { font-family:'Sora',sans-serif; font-size:clamp(28px,5vw,40px); margin:16px 0 10px; line-height:1.15; }
+    h2 { font-family:'Sora',sans-serif; font-size:22px; margin:34px 0 12px; }
+    p { color:var(--muted); margin-bottom:14px; }
+    .lede { color:var(--text); font-size:18px; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:14px; margin:26px 0 8px; }
+    .card { background:rgba(255,255,255,.04); border:1px solid var(--line); border-radius:14px; padding:20px; }
+    .card b { display:block; font-family:'Sora',sans-serif; font-size:30px; color:var(--gold-bright); margin-bottom:4px; }
+    .card span { color:var(--muted); font-size:14px; }
+    .card.main { border-color:var(--gold); background:rgba(212,169,78,.07); }
+    ul { margin:0 0 18px 20px; color:var(--muted); }
+    li { margin-bottom:8px; }
+    .formcard { background:rgba(255,255,255,.04); border:1px solid var(--line); border-radius:14px; padding:26px; margin-top:18px; }
+    label { display:block; font-size:13px; font-weight:600; margin:14px 0 6px; color:var(--muted); }
+    input[type=text], input[type=email], textarea { width:100%; padding:12px 14px; border-radius:8px; border:1px solid rgba(255,255,255,.15); background:rgba(0,0,0,.25); color:var(--text); font:inherit; }
+    textarea { min-height:110px; resize:vertical; }
+    .consent { display:flex; gap:10px; align-items:flex-start; font-size:14px; color:var(--muted); margin:16px 0; }
+    .consent input { margin-top:4px; }
+    button { width:100%; padding:14px; border:none; border-radius:10px; background:linear-gradient(135deg,var(--gold),var(--gold-bright)); color:#14100a; font-weight:700; font-size:16px; cursor:pointer; }
+    .msg { padding:12px 14px; border-radius:8px; margin-bottom:16px; font-size:14px; }
+    .msg.ok { background:rgba(61,220,132,.15); border:1px solid rgba(61,220,132,.4); color:#6ee7b7; }
+    .msg.warn { background:rgba(239,68,68,.12); border:1px solid rgba(239,68,68,.35); color:#fca5a5; }
+    .fine { font-size:13px; color:var(--muted); }
+    details { border-top:1px solid rgba(255,255,255,.08); padding:14px 0; }
+    summary { cursor:pointer; color:var(--text); font-weight:600; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <a href="/venom/pilot">← VENOM Pilot</a>
+    <h1>You ran the Pilot. The Flagship is the next step.</h1>
+    <p class="lede">If you move to the VENOM Flagship BITE within {{ credit_days }} days of Pilot delivery, your full {{ pilot_credit }} Pilot fee is credited toward the {{ flagship_price }} Flagship. The credit is applied in writing on the Flagship scope.</p>
+
+    {% if sent %}
+    <div class="msg ok">Request received. A person reads every claim and replies within one business day. Keep your Pilot invoice or payment reference handy.</div>
+    {% endif %}
+    {% if not pipeline_on %}
+    <div class="msg warn">Claim intake is paused right now. Email court@getsincor.com with your Pilot reference and we will handle it by hand.</div>
+    {% endif %}
+
+    <div class="grid">
+      <div class="card"><b>{{ pilot_credit }}</b><span>Pilot fee you already paid</span></div>
+      <div class="card main"><b>{{ balance_after }}</b><span>Balance after the Pilot credit</span></div>
+      <div class="card"><b>{{ flagship_price }}</b><span>Flagship BITE, before the credit</span></div>
+    </div>
+
+    <h2>What the Flagship adds beyond the Pilot</h2>
+    <ul>
+      <li>Multi-contract protocol surfaces, economic-attack simulation, and differential fuzzing.</li>
+      <li>Forensic drain-scenario replays and the 5-day Flagship clock.</li>
+      <li>Twelve months of nested defensive swarm coverage.</li>
+      <li>Everything in the Pilot: working proof for every finding, the full technical manual, the fix, independent re-test, and the signed certification.</li>
+    </ul>
+    <p class="fine">The Pilot already covered one bounded system. The Flagship is the wider surface. If the Pilot did not prove a finding, it is not in your report; we never sell a maybe.</p>
+
+    {% if pipeline_on %}
+    <h2>Claim the credit</h2>
+    <p>Tell us the Pilot reference (invoice, payment reference, or the date you received the report) and we confirm the {{ credit_days }}-day window against your delivery date.</p>
+    <div class="formcard">
+      <form method="POST" action="/venom/flagship/claim">
+        <div style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden" aria-hidden="true">
+          <label for="fw-web">Website</label><input id="fw-web" type="text" name="website" tabindex="-1" autocomplete="off">
+        </div>
+        <label for="fw-name">Name</label>
+        <input id="fw-name" type="text" name="name" maxlength="80" placeholder="Your name">
+        <label for="fw-email">Email you used for the Pilot</label>
+        <input id="fw-email" type="email" name="email" required maxlength="254" value="{{ prefill_email }}" placeholder="you@company.com">
+        <label for="fw-ref">Pilot reference (invoice, payment ref, or delivery date)</label>
+        <input id="fw-ref" type="text" name="pilot_ref" required maxlength="60" value="{{ prefill_ref }}" placeholder="e.g. INV-1029 or 2026-12-10">
+        <label for="fw-notes">Anything we should know (optional)</label>
+        <textarea id="fw-notes" name="notes" maxlength="2000" placeholder="Scope you have in mind, questions, timing…"></textarea>
+        <div class="consent">
+          <input id="fw-consent" type="checkbox" name="consent" value="1" required>
+          <label for="fw-consent" style="margin:0">Email me about this claim. I agree SINCOR may contact me about it. See <a href="/privacy">Privacy</a>.</label>
+        </div>
+        <button type="submit">Send my claim</button>
+      </form>
+      <p class="fine" style="margin-top:12px">The claim does not charge anything. The credit is applied in writing on the Flagship scope, and no work starts until both sides sign off on that scope.</p>
+    </div>
+    {% endif %}
+
+    <h2>Questions</h2>
+    <details><summary>Do I have to claim within {{ credit_days }} days?</summary><p>Yes. The credit applies if you move to the Flagship within {{ credit_days }} days of Pilot delivery. After that, the Pilot fee stays a Pilot fee.</p></details>
+    <details><summary>Does the claim lock in a price or a date?</summary><p>No. The claim records your interest and reference. Price and timing are fixed in a written Flagship scope before any work starts.</p></details>
+    <details><summary>What if the Pilot found nothing?</summary><p>You still received the manual, methodology, evidence trail, and certification. The Flagship covers a wider surface, so a clean Pilot result does not make it unnecessary; it makes the wider review a considered choice. We will tell you plainly if the Flagship is not needed.</p></details>
+    <details><summary>Who sells this?</summary><p>SINCOR Business Solutions LLC, sold direct. Email <a href="mailto:court@getsincor.com">court@getsincor.com</a>. See the <a href="/terms">Terms</a> and <a href="/refunds">refund policy</a>.</p></details>
+  </div>
+</body>
+</html>

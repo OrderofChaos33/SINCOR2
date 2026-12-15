@@ -12,6 +12,7 @@ directory::
     python -m sincor2.revenue_admin approve ABC234 35000 --confirm
     python -m sincor2.revenue_admin pay ABC234 35000 --note "applied to INV-1050" --confirm
     python -m sincor2.revenue_admin block ABC234 --reason "self referral" --confirm
+    python -m sincor2.revenue_admin pilot-offer --email buyer@x.io --ref INV-1029 --delivered 2026-12-15 --confirm
 
 Money-moving steps (credit, approve, pay, block) require ``--confirm``:
 there is no interactive prompt, so a typo can never approve a payout by
@@ -151,6 +152,32 @@ def cmd_block(args) -> int:
     return 0 if ok else 2
 
 
+def cmd_pilot_offer(args) -> int:
+    """Send the Pilot -> Flagship credit offer to a delivered Pilot customer."""
+    if not _need_confirm(args):
+        return 2
+    if not rp.valid_email(args.email):
+        print("error: invalid email", file=sys.stderr)
+        return 2
+    delivered = args.delivered or datetime.now(timezone.utc).date().isoformat()
+    deadline = rp.credit_deadline(delivered)
+    if not deadline:
+        print("error: --delivered must be YYYY-MM-DD", file=sys.stderr)
+        return 2
+    if not (args.ref or "").strip():
+        print("error: --ref (invoice or payment reference) is required", file=sys.stderr)
+        return 2
+    from sincor2 import lead_notify
+
+    result = lead_notify.send_flagship_offer(args.email, args.ref.strip(), delivered, deadline)
+    _out({
+        "email": rp.mask_email(args.email), "pilot_ref": args.ref, "delivered": delivered,
+        "credit_deadline": deadline, "credit_usd": rp.pilot_credit_cents() // 100,
+        "balance_usd": rp.credit_balance_cents() // 100, "send": result,
+    })
+    return 0 if result.get("status") in ("sent", "skipped") else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="sincor2.revenue_admin", description=__doc__.splitlines()[0])
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -189,6 +216,13 @@ def build_parser() -> argparse.ArgumentParser:
         pa.add_argument("--note", default="")
         pa.add_argument("--confirm", action="store_true")
         pa.set_defaults(fn=fn)
+
+    po = sub.add_parser("pilot-offer")
+    po.add_argument("--email", required=True)
+    po.add_argument("--ref", required=True)
+    po.add_argument("--delivered", default="")
+    po.add_argument("--confirm", action="store_true")
+    po.set_defaults(fn=cmd_pilot_offer)
 
     pb = sub.add_parser("block")
     pb.add_argument("code")

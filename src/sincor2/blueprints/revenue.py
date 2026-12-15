@@ -22,6 +22,8 @@ Posture
 from __future__ import annotations
 
 import logging
+import re
+from urllib.parse import quote
 
 from flask import (
     Blueprint,
@@ -48,6 +50,7 @@ REF_COOKIE_DAYS = 90
 MAX_CLICKS_PER_IP_PER_CODE = 30
 MAX_REWARDS_JOIN_PER_IP_HOUR = 6
 MAX_SCAN_REPORTS_PER_IP_HOUR = 12
+MAX_FLAGSHIP_CLAIMS_PER_IP_HOUR = 6
 
 
 def _client_ip() -> str:
@@ -163,6 +166,85 @@ def rewards_join():
     if lead_id:
         revenue_pipeline.mark_lead(lead_id, ack_sent=(sent.get("status") == "sent"))
     return redirect(f"/rewards?code={ref['code']}&joined=1", code=303)
+
+
+
+PILOT_REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.#/:\-]{2,60}$")
+
+
+def _flagship_context(**extra):
+    from sincor2 import revenue_pipeline as rp
+
+    ctx = {
+        "pilot_credit": _fmt_usd(rp.pilot_credit_cents()),
+        "flagship_price": _fmt_usd(rp.FLAGSHIP_CENTS),
+        "balance_after": _fmt_usd(rp.credit_balance_cents()),
+        "credit_days": rp.PILOT_CREDIT_DAYS,
+        "prefill_email": "",
+        "prefill_ref": "",
+        "sent": False,
+        "pipeline_on": rp.enabled(),
+    }
+    ctx.update(extra)
+    return ctx
+
+
+@revenue_bp.get("/venom/flagship")
+def flagship_upgrade():
+    """Pilot -> Flagship upgrade page: claim the $3,500 Pilot credit."""
+    e = (request.args.get("e") or "").strip()
+    ref = (request.args.get("ref") or "").strip()[:60]
+    resp = make_response(
+        render_template(
+            "flagship_upgrade.html",
+            **_flagship_context(
+                prefill_email=e if revenue_pipeline.valid_email(e) else "",
+                prefill_ref=ref if PILOT_REF_RE.match(ref) else "",
+                sent=request.args.get("sent") == "1",
+            ),
+        )
+    )
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    return resp
+
+
+@revenue_bp.post("/venom/flagship/claim")
+def flagship_claim():
+    """Store a Flagship credit claim; owner alerted; customer acknowledged."""
+    if not revenue_pipeline.enabled():
+        return _disable_response()
+    if (request.form.get("website") or "").strip():  # honeypot
+        return redirect("/venom/flagship?sent=1", code=302)
+    if not revenue_pipeline.rate_ok(
+        f"flagship:{_client_ip()}", MAX_FLAGSHIP_CLAIMS_PER_IP_HOUR, 3600
+    ):
+        return render_template(
+            "lead_notice.html", title="Slow down",
+            body="Too many attempts from this connection. Try again in a little while."), 429
+    email = (request.form.get("email") or "").strip()
+    ref = (request.form.get("pilot_ref") or "").strip()[:60]
+    notes = (request.form.get("notes") or "").strip()[:2000]
+    consent = (request.form.get("consent") or "").strip().lower() in ("on", "1", "yes", "true")
+    if not consent or not revenue_pipeline.valid_email(email) or not PILOT_REF_RE.match(ref):
+        return render_template(
+            "lead_notice.html", title="Check your details",
+            body="Enter the email you used for the Pilot, your invoice or payment reference, and tick the consent box."), 400
+    ref_code = ""
+    try:
+        cookie = request.cookies.get(REF_COOKIE, "")
+        ref_code = cookie if revenue_pipeline.valid_code(cookie) else ""
+    except Exception:
+        ref_code = ""
+    detail = f"[Flagship credit claim — pilot ref: {ref}]\n{notes}"[:4000]
+    lead_id, err = revenue_pipeline.record_lead(
+        "sales_inquiry", email, source="flagship_credit_claim", detail=detail, ref_code=ref_code,
+    )
+    if err or not lead_id:
+        return render_template(
+            "lead_notice.html", title="That did not work",
+            body="We could not save that. Please email court@getsincor.com instead."), 400
+    lead_notify.process_lead(lead_id)
+    return redirect(f"/venom/flagship?sent=1&ref={quote(ref)}", code=303)
 
 
 @revenue_bp.post("/scan/report")

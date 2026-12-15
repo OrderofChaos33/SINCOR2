@@ -26,6 +26,7 @@ import html
 import logging
 import os
 from typing import Any, Dict, Optional
+from urllib.parse import quote
 
 from sincor2 import comms_compliance, revenue_pipeline
 
@@ -195,6 +196,40 @@ def send_referral_welcome(ref: Dict[str, Any]) -> Dict[str, str]:
         ]
     )
     return send_email(ref.get("owner_email", ""), f"Your SINCOR referral code: {code}", text, "referral_welcome")
+
+
+def send_flagship_offer(email: str, pilot_ref: str, delivered_iso: str, deadline_iso: str) -> Dict[str, str]:
+    """Pilot -> Flagship upgrade offer to a delivered Pilot customer.
+
+    Never raises: the caller (CLI) records whatever this returns. Suppression
+    and the daily cap are enforced by ``send_email``.
+    """
+    ref = (pilot_ref or "").strip()[:60]
+    link = (
+        f"{_base_url()}/venom/flagship?ref={quote(ref)}&e={quote(email)}"
+    )
+    credit = revenue_pipeline.pilot_credit_cents()
+    balance = revenue_pipeline.credit_balance_cents()
+    text = "\n\n".join(
+        [
+            "Thank you for running the VENOM Pilot.",
+            (
+                f"Your Pilot fee of ${credit // 100:,} is credited toward the VENOM Flagship BITE "
+                f"(${revenue_pipeline.FLAGSHIP_CENTS // 100:,}), so the balance after the credit is "
+                f"${balance // 100:,}. The credit is applied in writing on the Flagship scope."
+            ),
+            (
+                f"The credit applies if you move to the Flagship by {deadline_iso}, which is 30 days "
+                f"from Pilot delivery ({delivered_iso}). Reference for your file: {ref or 'n/a'}."
+            ),
+            "What the Flagship adds beyond the Pilot: multi-contract protocol surfaces, "
+            "economic-attack simulation, differential fuzzing, forensic drain-scenario replays, "
+            "the 5-day Flagship clock, and twelve months of nested defensive swarm coverage.",
+            f"Claim or ask a question here: {link}",
+            "Reply to this email with any questions. A person answers within one business day.",
+        ]
+    )
+    return send_email(email, "Your VENOM Pilot credit toward the Flagship", text, "flagship_offer")
 
 
 def process_lead(lead_id: int) -> Dict[str, str]:
