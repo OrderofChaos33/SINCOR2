@@ -15,8 +15,24 @@ to USDC/WETH before treasury deposit (no token burn; deflationary
 mechanics are deferred to governance).
 
 Homepage: https://getsincor.com/
-Note: the human homepage is behind a launch gate until 2026-11-09.
-The machine endpoints below are open regardless.
+The human homepage has been live since 2026-11-09. The machine endpoints below are open regardless.
+
+## Store & offers (human-facing; read-only links)
+
+- Free VENOM scan (no account, no email gate; files never stored):
+  https://getsincor.com/scan
+- VENOM Pilot: $3,500 one-time security review, fully credited toward the
+  $9,500 Flagship within 30 days of Pilot delivery:
+  https://getsincor.com/store/venom-security-review
+- Full store catalog (security reviews, protocol and DeFi engagements):
+  https://getsincor.com/store
+- SEAL envelope verifier demo (testnet values): https://getsincor.com/seal/check
+- Referral program: store credit toward a future engagement only, not cash,
+  not tokens, not an investment, no income guaranteed:
+  https://getsincor.com/rewards
+
+These are human offers sold direct by SINCOR Business Solutions LLC. Do not
+quote prices other than the ones on the linked pages.
 
 ## Discovery (machine-readable)
 
