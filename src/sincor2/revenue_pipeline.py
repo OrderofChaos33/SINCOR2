@@ -104,6 +104,45 @@ _lock = threading.Lock()
 # ---------------------------------------------------------------------------
 
 
+# Pilot -> Flagship upgrade (founder priority 2026-12-15): the same customer
+# buys the Pilot first, then the Flagship. The Pilot fee is credited toward
+# the Flagship if the customer moves within PILOT_CREDIT_DAYS of delivery.
+PILOT_CENTS = 350_000
+FLAGSHIP_CENTS = 950_000
+PILOT_CREDIT_DAYS = 30
+
+
+def pilot_credit_cents(pilot_paid_cents: int = PILOT_CENTS) -> int:
+    """Credit toward the Flagship for a delivered Pilot. Never exceeds the fee."""
+    try:
+        paid = int(pilot_paid_cents)
+    except (TypeError, ValueError):
+        return 0
+    return max(0, min(paid, PILOT_CENTS))
+
+
+def credit_balance_cents(pilot_paid_cents: int = PILOT_CENTS) -> int:
+    """Flagship balance after the Pilot credit is applied."""
+    return max(0, FLAGSHIP_CENTS - pilot_credit_cents(pilot_paid_cents))
+
+
+def credit_deadline(delivered_iso: str) -> Optional[str]:
+    """ISO date of the last day the Pilot credit applies (delivery + 30 days)."""
+    from datetime import date, datetime, timedelta
+
+    raw = (delivered_iso or "").strip()
+    if not raw:
+        return None
+    try:
+        d = date.fromisoformat(raw[:10])
+    except ValueError:
+        try:
+            d = datetime.fromisoformat(raw.replace("Z", "+00:00")).date()
+        except ValueError:
+            return None
+    return (d + timedelta(days=PILOT_CREDIT_DAYS)).isoformat()
+
+
 def enabled() -> bool:
     raw = (os.environ.get("SINCOR_REVENUE_PIPELINE", "1") or "1").strip().lower()
     return raw not in ("0", "false", "no", "off")

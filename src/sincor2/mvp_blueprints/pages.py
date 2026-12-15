@@ -854,7 +854,7 @@ _SITEMAP_XML_PATHS = (
     "/terms", "/privacy", "/security", "/shield", "/sitemap", "/seal", "/seal/check", "/blog",
     "/blog/memory-protection", "/blog/agent-spend-mandate", "/store",
     "/store/venom-security-review", "/rewards", "/venom",
-    "/venom/pilot", "/refunds", "/marketplace",
+    "/venom/pilot", "/venom/flagship", "/refunds", "/marketplace",
     "/buy", "/earn", "/guides", "/launch/partners", "/pitch", "/scan",
     # Storefront product pages linked from /store (each returns 200).
     "/store/parahelion", "/store/avs-tranching", "/store/bridge-optimizer",
