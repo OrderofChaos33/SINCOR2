@@ -1,0 +1,171 @@
+"""Operator CLI for the revenue pipeline (leads + referral ledger).
+
+Run on the server (Railway shell) or locally against the production data
+directory::
+
+    python -m sincor2.revenue_admin stats
+    python -m sincor2.revenue_admin leads --kind sales_inquiry --limit 20
+    python -m sincor2.revenue_admin link someone@company.com
+    python -m sincor2.revenue_admin referral ABC234
+    python -m sincor2.revenue_admin verify
+    python -m sincor2.revenue_admin credit ABC234 3500 --ref INV-1029 --confirm
+    python -m sincor2.revenue_admin approve ABC234 35000 --confirm
+    python -m sincor2.revenue_admin pay ABC234 35000 --note "applied to INV-1050" --confirm
+    python -m sincor2.revenue_admin block ABC234 --reason "self referral" --confirm
+
+Money-moving steps (credit, approve, pay, block) require ``--confirm``:
+there is no interactive prompt, so a typo can never approve a payout by
+accident. ``credit`` records a *pending* reward; it does not pay
+anything. ``pay`` records that a reward was applied to an invoice; the
+actual payment is done by a human outside this tool.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from typing import List, Optional
+
+from sincor2 import revenue_pipeline as rp
+
+
+def _out(obj) -> None:
+    print(json.dumps(obj, indent=2, default=str))
+
+
+def _need_confirm(args) -> bool:
+    if not getattr(args, "confirm", False):
+        print("Refusing: pass --confirm to make a ledger change.", file=sys.stderr)
+        return False
+    return True
+
+
+def cmd_stats(_args) -> int:
+    _out({**rp.stats(), "chain_intact": rp.verify_chain(), "policy": rp.reward_policy()})
+    return 0
+
+
+def cmd_leads(args) -> int:
+    leads = rp.list_leads(args.limit, args.kind or None)
+    for lead in leads:
+        lead["email"] = rp.mask_email(lead["email"])
+    _out({"count": len(leads), "leads": leads})
+    return 0
+
+
+def cmd_link(args) -> int:
+    ref, err = rp.create_referral(args.email)
+    if err:
+        print(f"error: {err}", file=sys.stderr)
+        return 2
+    _out(ref)
+    return 0
+
+
+def cmd_referral(args) -> int:
+    ref = rp.get_referral(args.code)
+    if not ref:
+        print("error: unknown referral", file=sys.stderr)
+        return 2
+    ref["owner_email"] = rp.mask_email(ref["owner_email"])
+    _out(ref)
+    return 0
+
+
+def cmd_verify(_args) -> int:
+    ok = rp.verify_chain()
+    _out({"chain_intact": ok})
+    return 0 if ok else 1
+
+
+def _cents(raw: str) -> int:
+    try:
+        return int(round(float(raw) * 100))
+    except ValueError:
+        raise SystemExit(f"bad amount: {raw!r}")
+
+
+def cmd_credit(args) -> int:
+    if not _need_confirm(args):
+        return 3
+    out = rp.credit_engagement(args.code, _cents(args.amount_usd), payment_ref=args.ref or "")
+    out["note"] = "pending founder approval; run `approve` then `pay`"
+    _out(out)
+    return 0
+
+
+def cmd_approve(args) -> int:
+    if not _need_confirm(args):
+        return 3
+    ok = rp.mark_reward(args.code, "reward_approved", _cents(args.amount_usd), args.note or "")
+    _out({"ok": ok})
+    return 0 if ok else 2
+
+
+def cmd_pay(args) -> int:
+    if not _need_confirm(args):
+        return 3
+    ok = rp.mark_reward(args.code, "reward_paid", _cents(args.amount_usd), args.note or "")
+    _out({"ok": ok})
+    return 0 if ok else 2
+
+
+def cmd_block(args) -> int:
+    if not _need_confirm(args):
+        return 3
+    ok = rp.mark_reward(args.code, "blocked", 0, args.reason or "")
+    _out({"ok": ok})
+    return 0 if ok else 2
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="sincor2.revenue_admin", description=__doc__.splitlines()[0])
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("stats").set_defaults(fn=cmd_stats)
+    sub.add_parser("verify").set_defaults(fn=cmd_verify)
+
+    pl = sub.add_parser("leads")
+    pl.add_argument("--kind", default="")
+    pl.add_argument("--limit", type=int, default=25)
+    pl.set_defaults(fn=cmd_leads)
+
+    pk = sub.add_parser("link")
+    pk.add_argument("email")
+    pk.set_defaults(fn=cmd_link)
+
+    pr = sub.add_parser("referral")
+    pr.add_argument("code")
+    pr.set_defaults(fn=cmd_referral)
+
+    pc = sub.add_parser("credit")
+    pc.add_argument("code")
+    pc.add_argument("amount_usd")
+    pc.add_argument("--ref", default="")
+    pc.add_argument("--confirm", action="store_true")
+    pc.set_defaults(fn=cmd_credit)
+
+    for name, fn in (("approve", cmd_approve), ("pay", cmd_pay)):
+        pa = sub.add_parser(name)
+        pa.add_argument("code")
+        pa.add_argument("amount_usd")
+        pa.add_argument("--note", default="")
+        pa.add_argument("--confirm", action="store_true")
+        pa.set_defaults(fn=fn)
+
+    pb = sub.add_parser("block")
+    pb.add_argument("code")
+    pb.add_argument("--reason", default="")
+    pb.add_argument("--confirm", action="store_true")
+    pb.set_defaults(fn=cmd_block)
+    return p
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    args = build_parser().parse_args(argv)
+    return int(args.fn(args))
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())

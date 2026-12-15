@@ -1,0 +1,76 @@
+# Revenue pipeline runbook
+
+Covers the lead store, the referral/rewards ledger, and the operator CLI.
+Code: `src/sincor2/revenue_pipeline.py`, `lead_notify.py`,
+`blueprints/revenue.py`, `revenue_admin.py`.
+
+## What gets stored
+
+| Surface | Route | Stored |
+| --- | --- | --- |
+| "Talk to sales" / Ask now / any contact form | `POST /contact` | inquiry (email, name, message, referral code) |
+| Free VENOM scan, optional step | `POST /scan/report` | email + rating + finding counts only — never files, never findings |
+| Rewards join | `POST /rewards/join` | owner email, referral code |
+| Referral link | `GET /r/<code>` | click, cookie `sincor_ref` (90 days, HttpOnly, SameSite=Lax) |
+
+Every referral event is appended to `referral_events` with
+`hash = sha256(prev_hash | code | event | meta)`. `verify_chain()`
+returns False the moment any past row is edited.
+
+## Configuration
+
+| Env | Default | Meaning |
+| --- | --- | --- |
+| `SINCOR_REVENUE_PIPELINE` | `1` | `0` disables all capture writes (kill switch) |
+| `RESEND_API_KEY` | unset | unset = mail is recorded as `skipped`, nothing sent |
+| `SINCOR_EMAIL` | `support@getsincor.com` | From address |
+| `SINCOR_LEAD_NOTIFY_EMAIL` | `court@getsincor.com` | Sales alert inbox |
+| `SINCOR_LEAD_EMAIL_DAILY_CAP` | `80` | Max sends/day from this module |
+| `SINCOR_POSTAL_ADDRESS` | unset | CAN-SPAM footer; set it |
+| `SINCOR_PUBLIC_BASE_URL` | `https://getsincor.com` | Base for links/unsubscribe |
+| `SINCOR_REWARD_DIRECT_PCT` | `10` | % of referred first engagement |
+| `SINCOR_REWARD_DIRECT_CAP_USD` | `2500` | Cap |
+| `SINCOR_REWARD_SECOND_PCT` | `3` | % one level up |
+| `SINCOR_REWARD_SECOND_CAP_USD` | `750` | Cap |
+| `SINCOR_REWARD_MIN_ENGAGEMENT_USD` | `3500` | Floor (matches store listing floor) |
+
+Rewards are **store credit**, never cash or tokens, and carry no income
+guarantee. They are recorded as `reward_pending` and only become
+`reward_approved` / `reward_paid` through the CLI.
+
+## Operator CLI
+
+```bash
+python -m sincor2.revenue_admin stats            # leads, referrals, pending/approved cents, chain intact
+python -m sincor2.revenue_admin leads --kind sales_inquiry
+python -m sincor2.revenue_admin link someone@company.com
+python -m sincor2.revenue_admin referral ABC234
+python -m sincor2.revenue_admin verify
+# A referred company pays a first engagement ($3,500):
+python -m sincor2.revenue_admin credit ABC234 3500 --ref INV-1029 --confirm   # records pending credit
+python -m sincor2.revenue_admin approve ABC234 350 --confirm                  # founder approves
+python -m sincor2.revenue_admin pay ABC234 350 --note "applied to INV-1050" --confirm
+python -m sincor2.revenue_admin block ABC234 --reason "self referral" --confirm
+```
+
+`credit` only works on the **first** engagement per code; repeat
+payments are ignored by design. The second-degree credit (3%) is added
+automatically to the referrer's own referrer, one level up, never deeper.
+
+Run the CLI on the Railway shell so `SINCOR_DATA_DIR` points at the
+production data directory.
+
+## Reading the admin API
+
+`GET /api/revenue/leads` with header `X-Admin-Key: <ADMIN_API_KEY or
+ADMIN_PASSWORD>` returns masked leads, stats, leaderboard, and
+`chain_intact`.
+
+## Safety notes
+
+- Mail is attempted **after** the lead row is committed; a Resend outage
+  never loses a lead.
+- Email is checked against the suppression list, and every message
+  carries a signed one-click unsubscribe link when one can be signed.
+- No secrets, file contents, wallet keys, or payment data are stored.
+- Store credit is never applied to a customer's invoice automatically.
