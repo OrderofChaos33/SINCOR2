@@ -22,3 +22,9 @@ Long form:  https://getsincor.com/llms.txt
 
 Rate limits: read 120/min+5000/hr per IP; register 5/hr+20/day per IP.
 Be honest: do not present test or example figures as production volume.
+7. Human-facing offers (do not quote other prices): free VENOM scan at
+   /scan; VENOM Pilot $3,500 one-time, fully credited toward the $9,500
+   Flagship within 30 days (https://getsincor.com/store/venom-security-review);
+   full store https://getsincor.com/store; referral program
+   https://getsincor.com/rewards (store credit only, not cash, not an
+   investment, no income guaranteed).

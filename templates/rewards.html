@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SINCOR Referral Program — Store Credit for Referrals | SINCOR</title>
+<meta name="description" content="Refer a company to SINCOR. When its first engagement is paid, you record store credit toward a future SINCOR engagement. Store credit only — not cash, not tokens, not an investment, no income guaranteed.">
+<link rel="shortcut icon" href="/static/sincor_favicon.png">
+<meta name="theme-color" content="#0a0c10">
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="/static/sincor-pro.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Sora:wght@600;700;800&display=swap" rel="stylesheet">
+<style>
+.rw-table { width:100%; border-collapse:collapse; font-size:14.5px; }
+.rw-table th, .rw-table td { text-align:left; padding:10px 12px; border-bottom:1px solid rgba(255,255,255,0.08); }
+.rw-table th { color:var(--text-faint); font-weight:600; font-size:12px; letter-spacing:0.08em; text-transform:uppercase; }
+.rw-form { display:flex; flex-direction:column; gap:12px; max-width:460px; }
+.rw-form input[type=email] { padding:12px 14px; border-radius:10px; border:1px solid rgba(255,255,255,0.18); background:rgba(255,255,255,0.04); color:var(--text); font-size:16px; }
+.rw-consent { display:flex; gap:10px; align-items:flex-start; font-size:14px; color:var(--text-dim); }
+.rw-code { font-family:var(--font-mono,monospace); font-size:26px; letter-spacing:0.14em; color:var(--gold-bright); }
+.rw-hp { position:absolute; left:-9999px; width:1px; height:1px; overflow:hidden; }
+.rw-err { color:#ff9b9b; font-size:14.5px; }
+</style>
+</head>
+<body>
+{% include "_pro_nav.html" %}
+<main>
+  <section class="sp-section" style="padding-top:70px">
+    <div class="sp-wrap">
+      <p class="sp-eyebrow">Referral program</p>
+      <h1 class="sp-h1">Refer work. Record credit.</h1>
+      <p class="sp-lede" style="max-width:760px">When a company you refer pays for its first SINCOR engagement, the program records store credit against your code toward a future SINCOR engagement. That is the whole program: no cash, no tokens, no investment, no income guaranteed.</p>
+
+      {% if mine %}
+      <div class="sp-card" style="margin-top:28px;max-width:640px">
+        <p class="sp-sub" style="margin:0 0 6px">Your code</p>
+        <p class="rw-code">{{ mine.code }}</p>
+        <p class="sp-sub" style="margin:8px 0 0">Your link: <span style="word-break:break-all">{{ base_url }}/r/{{ mine.code }}</span></p>
+        <p class="sp-sub" style="margin:12px 0 0">Clicks {{ mine.clicks }} · Signups {{ mine.signups }} · First engagements paid {{ mine.paid_engagements }} · Credit recorded ${{ "%.2f"|format(mine.credited_cents / 100) }} (pending SINCOR approval)</p>
+        {% if joined %}<p class="sp-sub" style="margin:12px 0 0">We also emailed this code to you. Check spam if it does not arrive within a few minutes.</p>{% endif %}
+      </div>
+      {% endif %}
+
+      <div class="sp-grid" style="margin-top:36px">
+        <div class="sp-card">
+          <p class="sp-eyebrow">Direct referral</p>
+          <h3>{{ policy.direct_pct }}% of the first engagement</h3>
+          <p>Capped at {{ direct_cap }} per referred company, on engagements of at least {{ floor }}. Recorded as store credit toward your next SINCOR engagement.</p>
+        </div>
+        <div class="sp-card">
+          <p class="sp-eyebrow">Second degree</p>
+          <h3>{{ policy.second_pct }}% one level up</h3>
+          <p>If the person you refer goes on to refer someone else, you record a smaller credit on that company's first paid engagement. Capped at {{ second_cap }}. One level only — it never recurses deeper.</p>
+        </div>
+        <div class="sp-card">
+          <p class="sp-eyebrow">Approval</p>
+          <h3>Approved after the engagement is paid</h3>
+          <p>Credits are recorded when an engagement is paid, approved by SINCOR, and paid out as credit. The ledger never marks money paid on its own.</p>
+        </div>
+      </div>
+
+      <section class="sp-section" style="padding:48px 0 0">
+        <h2 class="sp-h2">How it works</h2>
+        <ol class="sp-sub" style="max-width:760px;line-height:1.8">
+          <li>Join below with your email. You get a code and a link like <span style="word-break:break-all">{{ base_url }}/r/YOURCODE</span>.</li>
+          <li>Share it. The link is tracked, and every visit, signup, and first engagement is written to an append-only, hash-chained event log.</li>
+          <li>When a referred company pays for its first engagement, the credit is recorded as pending. SINCOR approves it, then applies it as store credit toward your future engagement.</li>
+        </ol>
+      </section>
+
+      <section class="sp-section" style="padding:48px 0 0">
+        <h2 class="sp-h2">Join</h2>
+        {% if error %}<p class="rw-err" role="alert">{{ error }}</p>{% endif %}
+        {% if pipeline_on %}
+        <form class="rw-form" method="POST" action="/rewards/join">
+          <label for="rw-email" class="sp-sub" style="margin:0">Email</label>
+          <input type="email" id="rw-email" name="email" required placeholder="you@company.com" maxlength="254" autocomplete="email">
+          <div class="rw-hp" aria-hidden="true"><label for="rw-web">Website</label><input type="text" id="rw-web" name="website" tabindex="-1" autocomplete="off"></div>
+          <label class="rw-consent"><input type="checkbox" name="consent" value="1" required> I want a referral code, and I agree SINCOR may email me about the program. I understand rewards are store credit, not cash, not tokens, and not an investment, and that no income is guaranteed. See <a href="/privacy">Privacy</a> and <a href="/terms">Terms</a>.</label>
+          <button class="sp-btn sp-btn-gold" type="submit">Get my code</button>
+        </form>
+        {% else %}
+        <p class="sp-sub">The program is closed right now. Email us if you would like to be told when it reopens.</p>
+        {% endif %}
+      </section>
+
+      <section class="sp-section" style="padding:48px 0 0">
+        <h2 class="sp-h2">Leaderboard</h2>
+        <p class="sp-sub">Identities are masked. “Credit recorded” counts credits logged in the ledger, which are pending approval and are not payments.</p>
+        {% if board %}
+        <div style="overflow-x:auto">
+        <table class="rw-table" aria-label="Referral leaderboard">
+          <thead><tr><th>#</th><th>Referrer</th><th>Clicks</th><th>First engagements paid</th><th>Credit recorded</th></tr></thead>
+          <tbody>
+          {% for row in board %}
+            <tr><td>{{ loop.index }}</td><td>{{ row.owner }}</td><td>{{ row.clicks }}</td><td>{{ row.paid_engagements }}</td><td>${{ "%.2f"|format(row.credited_cents / 100) }}</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+        </div>
+        {% else %}
+        <p class="sp-sub">No one has joined yet. The first name on this board is still available.</p>
+        {% endif %}
+      </section>
+
+      <section class="sp-section" style="padding:48px 0 90px">
+        <h2 class="sp-h2">Terms</h2>
+        <ul class="sp-sub" style="max-width:820px;line-height:1.8">
+          <li>Rewards are <strong>store credit</strong> toward a future SINCOR engagement. They are not cash, not a token, not a security, and not an investment, and carry no expectation of profit.</li>
+          <li>Credit is recorded on the <strong>first paid engagement</strong> of each referred company. Self-referrals, duplicate accounts, and incentivised or automated link spam are void.</li>
+          <li>Credit is recorded as pending and is approved by SINCOR after the engagement is paid. We may adjust or void credit in cases of fraud, chargebacks, refunds, or abuse.</li>
+          <li>Second-degree credit recurses exactly one level and never deeper.</li>
+          <li>Amounts, caps, and eligibility can change; the policy shown on this page is the current one. This program does not create an obligation to pay any amount.</li>
+          <li>Email data is handled per our <a href="/privacy">Privacy Policy</a>. You can unsubscribe from program email at any time.</li>
+        </ul>
+        <p class="sp-disclaimer">SINCOR Business Solutions LLC. Engagements are sold direct; this page is not an offer to sell securities or a promise of returns.</p>
+      </section>
+    </div>
+  </section>
+</main>
+{% include "_pro_footer.html" %}
+</body>
+</html>

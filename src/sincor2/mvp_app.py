@@ -1432,6 +1432,13 @@ from sincor2.blueprints.scan import scan_bp as _scan_bp
 
 app.register_blueprint(_scan_bp)
 
+# Revenue pipeline: /r/<code> referral links, /rewards program page,
+# POST /scan/report optional lead capture, admin lead/ledger view.
+# Leads are stored durably before mail is attempted (see blueprints/revenue).
+from sincor2.blueprints.revenue import revenue_bp as _revenue_bp
+
+app.register_blueprint(_revenue_bp)
+
 # Public observability surfaces: /status + /skills (read-only aggregates;
 # the third surface, GET /v1/a2a/pool/verify, rides the a2a blueprint).
 from sincor2.blueprints.observability import observability_bp as _observability_bp

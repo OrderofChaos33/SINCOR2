@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{ title }} | SINCOR</title>
+<meta name="robots" content="noindex">
+<link rel="shortcut icon" href="/static/sincor_favicon.png">
+<meta name="theme-color" content="#0a0c10">
+<link rel="stylesheet" href="/static/sincor-pro.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Sora:wght@600;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+{% include "_pro_nav.html" %}
+<main>
+  <section class="sp-section" style="padding:90px 0 120px">
+    <div class="sp-wrap">
+      <h1 class="sp-h1">{{ title }}</h1>
+      <p class="sp-lede">{{ body }}</p>
+      <p class="sp-mt"><a class="sp-btn sp-btn-gold" href="/store">Back to the store</a> <a class="sp-btn sp-btn-ghost" href="/contact">Contact us</a></p>
+    </div>
+  </section>
+</main>
+{% include "_pro_footer.html" %}
+</body>
+</html>

@@ -468,6 +468,27 @@ def contact_page():
     if not email or not message:
         return render_template("contact.html", support_email=_support_email(), error="Email and message are required."), 400
     logger.info("[CONTACT] from=%s name=%s msg_len=%s", email, name, len(message))
+    # Durable lead first (revenue leak fix): the message used to live only
+    # in logs. Store it, alert the sales inbox, then acknowledge the sender.
+    # Every step fails safe: a storage or mail problem never blocks the
+    # visitor's confirmation page.
+    try:
+        from sincor2 import lead_notify, revenue_pipeline
+
+        ref_code = ""
+        try:
+            cookie = request.cookies.get("sincor_ref", "")
+            ref_code = cookie if revenue_pipeline.valid_code(cookie) else ""
+        except Exception:
+            ref_code = ""
+        lead_id, _err = revenue_pipeline.record_lead(
+            "sales_inquiry", email, name=name, source="contact", detail=message,
+            ref_code=ref_code,
+        )
+        if lead_id:
+            lead_notify.process_lead(lead_id)
+    except Exception as exc:  # pragma: no cover - defensive
+        logger.warning("[CONTACT] lead capture failed: %s", exc)
     return redirect("/contact?sent=1")
 
 
