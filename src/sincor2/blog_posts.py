@@ -17,6 +17,51 @@ from __future__ import annotations
 
 POSTS: list[dict] = [
     {
+        "slug": "agent-spend-mandate",
+        "date": "2026-12-15",
+        "date_display": "December 15, 2026",
+        "kind": "Article",
+        "headline": (
+            "Your agent has a spending limit. It does not have a mandate."
+        ),
+        "summary": (
+            "Card limits cap how much an agent can spend in a period. They "
+            "say nothing about who a single payment may reach, or until "
+            "when. A spend mandate is the signed record that does. Here is "
+            "what it contains and what to ask any vendor that moves agent "
+            "money."
+        ),
+        "author": "Court Paul Jansma, SINCOR Business Solutions",
+        "body": [
+            ("p", """A spending limit answers one question: how much can this agent spend in a period? It does not answer who one payment may reach, what it may be for, or until when. An agent that is compromised, or talked into a bad payment by an injected instruction, stays inside its limit while it drains the account to the wrong place."""),
+            ("p", """That gap is not a criticism of the cards. A limit is a policy the agent lives under. A mandate is a record a principal signs. When an agent moves money on someone else's behalf, the question an auditor asks is not only what the policy allowed. It is what the human approved, for this payment, to whom, and for how long. If you cannot produce that record, you cannot prove the payment was authorized."""),
+            ("h2", """What a spend mandate contains"""),
+            ("p", """A useful mandate is specific. It names the principal who approved it, the exact amount, the counterparty or the scope of counterparties it may pay, the window in which it is valid, a nonce or identifier so the same mandate cannot be replayed, and the chain or environment it applies to. Anything vague is just a policy with a signature on it."""),
+            ("p", """Specificity is the point. A mandate for 40 USDC to one named address until Friday can be verified by anyone holding the principal's public key. A mandate that says the agent may spend up to its limit does nothing a policy document does not already do."""),
+            ("h2", """Why typed-data signatures help"""),
+            ("p", """EIP-712 is the Ethereum standard for signing structured, typed data instead of opaque bytes. A wallet can show a human what they are approving, field by field, and a verifier can reconstruct the same structure from the payment and check the signature against it. Permit-style approvals (EIP-2612) showed that a signed approval can stand on its own without a transaction for every step. A spend mandate is the same idea applied to a payment."""),
+            ("h2", """What SEAL does, and what it does not"""),
+            ("p", """SINCOR's SEAL authorization envelope is a principal-signed EIP-712 record that fixes the amount, counterparty scope, and validity window. It is checked against the payment at payment time, on every payment that uses it. A demo verifier runs at getsincor.com/seal/check with testnet values. SEAL holds no execution path, does not custody funds, and no contract is deployed for the demo. It is a check on authorization, not a wallet and not a payment processor."""),
+            ("p", """That last point matters. A verifier that sits in the path of a payment can refuse a payment whose signature does not match, but it cannot make a bad signature good, and it cannot stop a principal from approving something unwise. Authorization is about who said yes. It is not about whether yes was a good idea."""),
+            ("h2", """Questions to ask any vendor that moves agent money"""),
+            ("ol", [
+                """For each payment, is there a record the principal signed, separate from the agent's own logs?""",
+                """Does the record fix the amount, the counterparty or counterparty scope, and an expiry?""",
+                """Can the agent, or anyone who has compromised the agent, alter the limits, the mandate, or the record after signing?""",
+                """Can you verify a signature offline, with only the principal's public key?""",
+                """Can the principal revoke authority, and how quickly does the revocation take effect?""",
+                """Is the record retained long enough, and in a form that survives the vendor?""",
+            ]),
+            ("p", """A vendor that answers all six well is ahead of most. A vendor that cannot answer the first one is asking you to trust the agent's own word about what it did."""),
+            ("h2", """Where to start if you run agents that pay"""),
+            ("p", """Before designing anything, look at what your agents already touch. SINCOR's free VENOM scan rates the secrets exposure of code and configuration you upload in about a minute. No account is needed, and uploaded files are never stored. It is a starting point, not a substitute for a review."""),
+            ("p", """If you want the full picture, the VENOM Pilot is a $3,500 one-time engagement with a manual that fixes every finding. It is fully credited toward the $9,500 Flagship within 30 days. Details are on the store page. The referral program credits store credit only, not cash, tokens, or investment returns."""),
+            ("h2", """Honest limits"""),
+            ("p", """A signed mandate proves what a principal approved. It does not prove the code is secure, the counterparty is honest, or the amount was wise. It does not recover funds after a bad payment. SINCOR does not claim independent security audits of its contracts as complete, and does not represent demo or test figures as production volume. Any product that offers an authorization record should be judged by what it can show you, not by what it says it prevents."""),
+            ("sources", """Sources (selected): EIP-712, Typed structured data hashing and signing (eips.ethereum.org/EIPS/eip-712). EIP-2612, Permit for ERC-20 token approvals (eips.ethereum.org/EIPS/eip-2612). OpenZeppelin Contracts, EIP712 and cryptography utilities. SINCOR SEAL verifier demo, getsincor.com/seal/check. Research dated December 15, 2026. No independent audit of SEAL is claimed."""),
+        ],
+    },
+    {
         "slug": "memory-protection",
         "date": "2026-12-10",
         "date_display": "December 10, 2026",
