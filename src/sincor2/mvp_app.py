@@ -364,7 +364,12 @@ def _is_admin_identity(identifier: str) -> bool:
     expected = (os.environ.get('ADMIN_USERNAME') or '').strip().lower()
     if not expected:
         return False
-    return (identifier or '').strip().lower() == expected
+    if not isinstance(identifier, str):
+        return False
+    # Unbound str methods: a str subclass can override strip()/lower()
+    # to lie about its value (re-check 2026-12-12 Seat 2); the gate must
+    # compare the identifier's actual content, never dispatched methods.
+    return str.lower(str.strip(identifier)) == expected
 
 
 def _username_taken(db, username: str, except_email: str = '') -> bool:
