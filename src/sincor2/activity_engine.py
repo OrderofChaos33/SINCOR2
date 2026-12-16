@@ -129,20 +129,48 @@ def _pair_win_cap() -> int:
         return 2
 
 
+def _capacity_headroom() -> float:
+    """Fraction of theoretical settlement capacity the pacer targets.
+
+    Theoretical capacity (``cohort_size * pair_cap``) assumes every
+    cohort member wins evenly at the cap and that wins never bunch
+    inside the rolling window. Live measurement after PR #835
+    (2026-12-14, allocation cohorts created 08:00-16:00 UTC) showed
+    neither holds: one of six cohort members won only 2 of 122 settled
+    tasks in the window, and close-time cap re-validation shrinks the
+    eligible set for already-committed auctions when wins bunch.
+    Posting at 100% of theoretical capacity kept expiring roughly one
+    in five auctions, so the pacer targets a derated capacity and
+    leaves slack for the marginal auction to find an eligible winner.
+
+    ``SINCOR_ACTIVITY_POST_CAPACITY_HEADROOM`` tunes the fraction
+    (0 < h <= 1); 1.0 restores the exact PR #835 behaviour. Invalid or
+    out-of-range values fall back to the default.
+    """
+    value = _env_float("SINCOR_ACTIVITY_POST_CAPACITY_HEADROOM", 0.75)
+    if not (0.0 < value <= 1.0):
+        return 0.75
+    return value
+
+
 def settlement_capacity_per_hour(cohort_size: int) -> int:
     """Maximum auctions/hour this cohort can actually settle.
 
     Anti-gaming allows each agent at most ``max_pair_wins_per_window``
     wins per poster in a rolling hour. Every engine task has the same
-    poster, so the cohort's real settlement throughput is
+    poster, so the cohort's theoretical settlement throughput is
     ``cohort_size * pair_cap`` per hour. Posting faster than that does
     not create more settled work; it only creates auctions that are
-    guaranteed to expire at winner selection.
+    guaranteed to expire at winner selection. The paced target derates
+    the theoretical figure by :func:`_capacity_headroom` (see its
+    docstring); the explicit per-hour env override is an operator
+    order and is never derated.
     """
     override = _env_int("SINCOR_ACTIVITY_POST_CAPACITY_PER_HOUR", 0)
     if override > 0:
         return override
-    return max(1, max(1, int(cohort_size)) * _pair_win_cap())
+    theoretical = max(1, int(cohort_size)) * _pair_win_cap()
+    return max(1, int(theoretical * _capacity_headroom()))
 
 
 def _prune_window(ts_list: Any, now_ms: int,
@@ -1091,6 +1119,7 @@ def _run_cycle_locked(*, post: bool = True) -> Dict[str, Any]:
             summary["posted"].append(task_key)
             posted += 1
         summary["post_capacity_per_hour"] = capacity
+        summary["post_capacity_headroom"] = _capacity_headroom()
         summary["post_tokens"] = round(
             float(state.get("post_tokens") or 0.0), 4)
         summary["post_brake"] = guard_info["brake"]
@@ -1140,6 +1169,7 @@ def metrics() -> Dict[str, Any]:
         "closed_1h": closed_1h,
         "settlement_rate_1h": rate_1h,
         "post_capacity_per_hour": settlement_capacity_per_hour(cohort_size),
+        "post_capacity_headroom": _capacity_headroom(),
         "post_tokens": round(float(state.get("post_tokens") or 0.0), 4),
         "post_brake": float(state.get("post_brake", 1.0) or 0.0),
         "guard_state": state.get("guard_state", "normal"),
