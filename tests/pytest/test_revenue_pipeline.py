@@ -254,3 +254,124 @@ def test_send_email_sends_when_key_present(monkeypatch):
     assert "Springfield" in sent["text"]
     assert "Unsubscribe:" in sent["text"]
     assert rp.emails_sent_today() == 1
+
+
+# ------------------------------------------------------- W-263 / W-262
+
+
+def test_chain_detects_tail_truncation():
+    """W-263: deleting the newest event (the payout record) breaks verify."""
+    ref = _ref("victim@acme.io")
+    rp.credit_engagement(ref["code"], 3_500_00, payment_ref="v-1")
+    rp.mark_reward(ref["code"], "reward_approved", 35_000, "ok")
+    rp.mark_reward(ref["code"], "reward_paid", 35_000, "paid out")
+    assert rp.verify_chain(ref["code"]) is True
+    assert rp.verify_chain() is True
+    conn = sqlite3.connect(str(rp._db_path()))
+    n = conn.execute(
+        "DELETE FROM referral_events WHERE code = ? AND event = 'reward_paid'",
+        (ref["code"],),
+    ).rowcount
+    conn.commit()
+    conn.close()
+    assert n == 1
+    assert rp.verify_chain(ref["code"]) is False
+    assert rp.verify_chain() is False
+
+
+def test_chain_detects_whole_code_truncation():
+    """W-263: deleting every event of a code leaves a dangling head."""
+    ref = _ref("gone@acme.io")
+    rp.record_click(ref["code"])
+    assert rp.verify_chain() is True
+    conn = sqlite3.connect(str(rp._db_path()))
+    conn.execute("DELETE FROM referral_events WHERE code = ?", (ref["code"],))
+    conn.commit()
+    conn.close()
+    assert rp.verify_chain(ref["code"]) is False
+    assert rp.verify_chain() is False
+
+
+def test_second_level_slot_consumed_and_capped():
+    """W-262 Part A: one up-code cannot harvest level 2 from every downline."""
+    up = _ref("up@acme.io")
+    total_second = 0
+    for i in range(10):
+        email = f"referrer{i}@acme.io"
+        rp.record_lead("referral_join", email, ref_code=up["code"])
+        down = _ref(email)
+        out = rp.credit_engagement(down["code"], 3_500_00, payment_ref=f"pay-{i}")
+        total_second += out["second_cents"]
+    pol = rp.reward_policy()
+    assert total_second <= pol["second_cap_cents"]
+    got = rp.get_referral(up["code"])
+    assert got["second_credits"] == 1
+    assert got["second_credited_cents"] == total_second
+    assert got["credited_cents"] == total_second
+    # The up-code's own direct first-engagement credit is a separate slot
+    # and still works exactly once.
+    out = rp.credit_engagement(up["code"], 3_500_00, payment_ref="up-own")
+    assert out["direct_cents"] == 35_000
+    assert rp.verify_chain() is True
+
+
+def test_second_level_lifetime_cap_binds_across_engagements(monkeypatch):
+    """W-262: under a small cap, repeat downlines cannot stack past it."""
+    monkeypatch.setenv("SINCOR_REWARD_SECOND_CAP_USD", "100")
+    up = _ref("cap@acme.io")
+    total = 0
+    for i in range(3):
+        email = f"capdown{i}@acme.io"
+        rp.record_lead("referral_join", email, ref_code=up["code"])
+        down = _ref(email)
+        total += rp.credit_engagement(
+            down["code"], 3_500_00, payment_ref=f"cap-{i}"
+        )["second_cents"]
+    assert total == 10_000  # one $100 credit; the slot is then consumed
+    assert rp.get_referral(up["code"])["second_credited_cents"] == 10_000
+
+
+def test_self_referral_linked_email_spelling_blocked():
+    """W-262 Part C: a +tag spelling of the up-owner's mailbox is linked."""
+    up = _ref("operator@acme.io")
+    rp.record_lead("referral_join", "operator+shop@acme.io", ref_code=up["code"])
+    down = _ref("operator+shop@acme.io")
+    out = rp.credit_engagement(down["code"], 3_500_00, payment_ref="self-1")
+    assert out["direct_cents"] == 35_000
+    assert out["second_cents"] == 0
+    assert rp.get_referral(up["code"])["credited_cents"] == 0
+
+
+def test_self_referral_gmail_dot_variant_blocked():
+    """W-262 Part C: gmail/googlemail dotted locals are one mailbox."""
+    up = _ref("operator@gmail.com")
+    rp.record_lead("referral_join", "o.p.e.r.a.t.o.r@googlemail.com", ref_code=up["code"])
+    down = _ref("o.p.e.r.a.t.o.r@googlemail.com")
+    out = rp.credit_engagement(down["code"], 3_500_00, payment_ref="self-2")
+    assert out["direct_cents"] == 35_000
+    assert out["second_cents"] == 0
+
+
+def test_self_referral_same_payment_ref_blocked():
+    """W-262 Part C: the up-code's own engagement under the same payment
+    reference pays no second level (defense-in-depth pin for the linkage
+    branch; the pre-fix paid_engagements gate also blocks this exact
+    sequence, so this test pins behavior rather than discriminating)."""
+    up = _ref("payer-one@acme.io")
+    rp.record_lead("referral_join", "payer-two@other.io", ref_code=up["code"])
+    down = _ref("payer-two@other.io")
+    rp.credit_engagement(up["code"], 3_500_00, payment_ref="shared-ref")
+    out = rp.credit_engagement(down["code"], 3_500_00, payment_ref="shared-ref")
+    assert out["direct_cents"] == 35_000
+    assert out["second_cents"] == 0
+
+
+def test_second_level_still_pays_distinct_operators():
+    """W-262 guard: unrelated operators with distinct payment refs still
+    earn the second-level credit exactly once."""
+    up = _ref("alice@acme.io")
+    rp.record_lead("referral_join", "bob@other.io", ref_code=up["code"])
+    down = _ref("bob@other.io")
+    out = rp.credit_engagement(down["code"], 3_500_00, payment_ref="real-1")
+    assert out["second_cents"] == 10_500
+    assert rp.get_referral(up["code"])["second_credits"] == 1
