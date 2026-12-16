@@ -1115,7 +1115,7 @@ def verify_treasury_transfer(
     }
 
 
-def _require_payment_id(payment_id: str) -> None:
+def _require_payment_id(payment_id: str) -> str:
     """Reject a missing/blank payment_id before any activation work.
 
     The activation journal keys on payment_id (TEXT PRIMARY KEY):
@@ -1123,9 +1123,290 @@ def _require_payment_id(payment_id: str) -> None:
     every empty-ID caller, and None is not deduped by SQLite at all
     (NULLs are distinct in a PRIMARY KEY). Either silently breaks
     the idempotency guarantee, so both entry points fail fast.
+
+    Returns the normalized payment_id: surrounding whitespace is
+    stripped, so a padded re-drive of the same payment keys to the
+    same journal row (loop re-check 2026-12-13, Seat 2 LOW-1).
+    Case is deliberately NOT folded: provider payment IDs are
+    case-sensitive, and two IDs differing only by case are two
+    different payments.
+
+    Control and format characters (Unicode categories Cc/Cf —
+    NUL, zero-width space/joiners, BOM, bidi controls) are rejected
+    outright: str.strip() does not remove them, so an ID carrying
+    one keyed to a DIFFERENT journal row and applied a second time,
+    and an all-invisible ID passed as "non-blank" (loop re-check
+    2026-12-13 ~20:09, Seats 1+2 LOW). Real provider payment IDs
+    never contain them; failing closed costs no legitimate payment.
+
+    The ID is NFC-normalized and combining marks (categories
+    Mn/Mc/Me — combining accents, variation selectors) are rejected
+    for the same reason: "PAY-1" + U+0301 is not Cc/Cf, so it passed
+    the check above, keyed to a different journal row, and applied a
+    second time; and canonically equivalent spellings (NFC vs NFD)
+    keyed differently without normalization (loop re-check
+    2026-12-13 ~23:09, Seat 2 LOW-1). Marks are rejected rather than
+    stripped, matching the Cc/Cf fail-closed treatment.
+
+    Compatibility-equivalent spellings are folded by a final NFKC
+    pass (loop re-check 2026-12-14 ~14:09, Seat 1 LOW): NFC alone
+    left fullwidth / ligature / circled forms of an applied ID
+    keying a distinct journal row and extending a second time.
+    NFKC does not fold case, so the case-sensitivity rule above is
+    preserved; real provider IDs are ASCII and unaffected. All
+    rejection checks run on the pre-NFKC form first (NFKC would
+    fold an NBSP to a plain space and hide it) and again on the
+    folded form (a compatibility decomposition can itself yield a
+    combining mark or a filler character).
+
+    Blank-rendering filler characters outside the rejected
+    categories (Hangul fillers U+115F/U+1160/U+3164/U+FFA0, category
+    Lo; Braille blank U+2800 and object replacement U+FFFC,
+    category So) are rejected explicitly for the same reason as the
+    invisible Zs set (loop re-check 2026-12-14 ~14:09, Seat 2 LOW).
     """
+    import unicodedata
+
     if not isinstance(payment_id, str) or not payment_id.strip():
         raise ValueError("payment_id_required")
+    # Loop re-check 2026-12-14 ~14:17 Seat 3 LOW: no-glyph
+    # characters in categories Cn (unassigned/noncharacters), Co
+    # (private use) and Cs (lone surrogates) also keyed distinct
+    # journal rows and double-applied — and a lone surrogate passed
+    # validation only to crash the journal lookup with an unhandled
+    # UnicodeEncodeError. Real provider IDs are ASCII; reject all
+    # three categories outright.
+    _REJECT_CATEGORIES = ("Cc", "Cf", "Mn", "Mc", "Me", "Zl", "Zp", "Cn", "Co", "Cs")
+    # Loop re-check 2026-12-14 Seat 3 LOW-1: invisible space
+    # separators (category Zs minus the plain space U+0020, which
+    # cannot be rejected by category) survive the category check —
+    # an interior NBSP / narrow NBSP / figure space keyed a new
+    # journal row and extended again. Reject them explicitly.
+    _INVISIBLE_ZS = frozenset(chr(c) for c in (0x00A0, 0x1680, *range(0x2000, 0x200B), 0x202F, 0x205F, 0x3000))
+    # Loop re-check 2026-12-14 ~18:09 Seat 1 LOW: four more blank /
+    # no-glyph fillers outside every rejected category — Egyptian
+    # hieroglyph full/half blanks U+13441/U+13442 (Lo), ideographic
+    # half fill space U+303F (So), musical null notehead U+1D159 (So)
+    # — keyed distinct journal rows and double-applied the same way.
+    # Loop re-check 2026-12-16 Seat 2 MEDIUM: the complete category-Po
+    # gap/space filler set (U+A8F9, U+10AF6, U+1144E, U+11945,
+    # U+11C44, U+11C45, U+11F48) escaped every reject set the same
+    # way — a full-codepoint scan confirmed these seven are the
+    # entire Po filler class.
+    _INVISIBLE_FILLERS = frozenset(chr(c) for c in (0x115F, 0x1160, 0x3164, 0xFFA0, 0x2800, 0xFFFC, 0x13441, 0x13442, 0x303F, 0x1D159, 0xA8F9, 0x10AF6, 0x1144E, 0x11945, 0x11C44, 0x11C45, 0x11F48))
+
+    def _reject_invisible(candidate: str) -> None:
+        if any(
+            unicodedata.category(ch) in _REJECT_CATEGORIES for ch in candidate
+        ):
+            raise ValueError("payment_id_invalid")
+        if any(ch in _INVISIBLE_ZS or ch in _INVISIBLE_FILLERS for ch in candidate):
+            raise ValueError("payment_id_invalid")
+
+    normalized = unicodedata.normalize("NFC", payment_id.strip())
+    _reject_invisible(normalized)
+    normalized = unicodedata.normalize("NFKC", normalized)
+    _reject_invisible(normalized)
+    return normalized
+
+
+def _require_wallet(wallet: str) -> str:
+    """Normalize a caller wallet for the activation entry points.
+
+    Loop re-check 2026-12-16 Seat 2 LOW: both entry points called
+    wallet.lower() with no type or whitespace handling — a non-str
+    wallet raised a bare AttributeError instead of the ValueError
+    contract _require_payment_id establishes, and a whitespace-
+    padded wallet was stored verbatim as a separate subscription
+    identity invisible to the canonical wallet's lookups. Fail fast
+    on non-str/blank, strip, and lower-case (the storage form every
+    lookup assumes).
+    """
+    if not isinstance(wallet, str) or not wallet.strip():
+        raise ValueError("wallet_required")
+    return wallet.strip().lower()
+
+
+def _require_period_days(period_days: int) -> int:
+    """Reject a non-positive activation period.
+
+    Loop re-check 2026-12-16 Seat 2 LOW: period_days=-30 created an
+    already-expired row still marked active. A period must be a
+    positive number of days.
+    """
+    if isinstance(period_days, bool) or not isinstance(period_days, int) \
+            or period_days <= 0:
+        raise ValueError("period_days_invalid")
+    return period_days
+
+
+def _journal_hit_result(
+    conn: sqlite3.Connection,
+    journaled: sqlite3.Row,
+    *,
+    wallet: str,
+    plan_id: str,
+) -> dict[str, Any]:
+    """Build the already-applied result for a journaled payment.
+
+    The journal binds a payment_id to the wallet and plan that paid
+    it. A re-drive presenting the same payment_id under a different
+    wallet or plan is a binding mismatch, not a re-drive: refuse it
+    instead of returning the original payer's subscription data
+    (loop re-check 2026-12-13, Seat 1/Seat 2 LOW-2). The returned
+    status is the subscription's CURRENT status, not a hardcoded
+    "active" (a subscription cancelled after journaling must not
+    resurrect as active in the response).
+    """
+    if journaled["wallet"] != wallet or journaled["plan_id"] != plan_id:
+        raise ValueError("payment_id_binding_mismatch")
+    row = conn.execute(
+        "SELECT status FROM platform_subscriptions WHERE id=?",
+        (journaled["subscription_id"],),
+    ).fetchone()
+    if row is None:
+        # Loop re-check 2026-12-14 Seat 1 LOW-1: the journaled
+        # subscription row no longer exists — never report it as
+        # "active" (that let the route proceed toward fulfillment
+        # with no underlying subscription). Fail closed.
+        raise ValueError("subscription_missing")
+    return {
+        "subscription_id": journaled["subscription_id"],
+        "wallet": journaled["wallet"],
+        "plan_id": journaled["plan_id"],
+        "period_end": journaled["period_end"],
+        "status": row["status"],
+        "already_applied": True,
+    }
+
+
+def _raise_on_legacy_binding_mismatch(
+    conn: sqlite3.Connection,
+    *,
+    payment_id: str,
+    wallet: str,
+    plan_id: str,
+) -> None:
+    """Refuse a payment_id already consumed by a legacy row.
+
+    The legacy fallback below only matches the caller's OWN row
+    (same wallet + plan), so a pre-journal payment presented under
+    a different wallet or plan fell through and was applied a
+    second time for the wrong wallet, journaling it bound to that
+    wallet and locking the true payer out with a binding mismatch
+    (loop re-check 2026-12-13 ~17:09, Seat 2 LOW-1). A payment_id
+    is consumed exactly once, by exactly one wallet/plan: any
+    existing row bearing it under a different wallet or plan is a
+    binding mismatch, mirroring _journal_hit_result.
+    """
+    rows = conn.execute(
+        "SELECT wallet, plan_id FROM platform_subscriptions "
+        "WHERE last_payment_id=?",
+        (payment_id,),
+    ).fetchall()
+    for row in rows:
+        # Wallet comparison is case-insensitive (loop re-check
+        # 2026-12-14 Seat 2 LOW-4): callers lower-case the wallet, but
+        # a legacy row may store a checksum-case wallet — its true
+        # payer must not be permanently locked out. Plan stays exact.
+        if row["wallet"].lower() != wallet.lower() or row["plan_id"] != plan_id:
+            raise ValueError("payment_id_binding_mismatch")
+
+
+def _legacy_consumed_result(
+    conn: sqlite3.Connection,
+    *,
+    payment_id: str,
+    wallet: str,
+    plan_id: str,
+    applied_at: str,
+) -> dict[str, Any] | None:
+    """Already-applied result for a legacy payment on a dead row.
+
+    The legacy fallback in both entry points only matches the
+    caller's ACTIVE row, so a pre-journal payment whose row was
+    cancelled before ever being journaled fell through and was
+    applied AGAIN as a fresh subscription — one payment, a second
+    entitlement after cancellation (loop re-check 2026-12-13
+    ~20:09, Seat 1 LOW-2). A payment is consumed exactly once
+    regardless of the row's later state: a same-wallet/same-plan
+    legacy row bearing this payment_id in any non-active status
+    returns its current status untouched, frozen into the journal
+    like the active case. (Cross-wallet/plan rows are refused by
+    _raise_on_legacy_binding_mismatch before this runs.)
+    """
+    row = conn.execute(
+        "SELECT id, period_end, status FROM platform_subscriptions "
+        "WHERE LOWER(wallet)=? AND plan_id=? AND last_payment_id=? "
+        "AND status<>'active'",
+        (wallet, plan_id, payment_id),
+    ).fetchone()
+    if row is None:
+        return None
+    conn.execute(
+        "INSERT OR IGNORE INTO platform_activation_journal "
+        "(payment_id, wallet, plan_id, subscription_id, "
+        " period_end, applied_at) VALUES (?,?,?,?,?,?)",
+        (payment_id, wallet, plan_id, row["id"],
+         row["period_end"], applied_at),
+    )
+    return {
+        "subscription_id": row["id"],
+        "wallet": wallet,
+        "plan_id": plan_id,
+        "period_end": row["period_end"],
+        "status": row["status"],
+        "already_applied": True,
+    }
+
+
+def _legacy_active_result(
+    conn: sqlite3.Connection,
+    *,
+    payment_id: str,
+    wallet: str,
+    plan_id: str,
+    applied_at: str,
+) -> dict[str, Any] | None:
+    """Already-applied result for a legacy payment on an active row.
+
+    The legacy fallback in both entry points matched this payment
+    only against the SINGLE active row returned by an unordered
+    fetchone on (wallet, plan): when duplicate active rows exist
+    for one wallet+plan (legacy/pre-journal-era data), the row
+    bearing this payment_id was not necessarily the row fetched,
+    the match missed, and the call fell through and extended the
+    OTHER row — one payment, a second extension (loop re-check
+    2026-12-14 ~03:09, Seat 2 LOW-1). Search by last_payment_id
+    itself, across all of the caller's active rows for the plan:
+    a same-wallet/same-plan active row bearing this payment_id
+    returns already_applied, frozen into the journal like the
+    single-row case. (Cross-wallet/plan rows are refused by
+    _raise_on_legacy_binding_mismatch before this runs.)
+    """
+    row = conn.execute(
+        "SELECT id, period_end FROM platform_subscriptions "
+        "WHERE LOWER(wallet)=? AND plan_id=? AND last_payment_id=? "
+        "AND status='active'",
+        (wallet, plan_id, payment_id),
+    ).fetchone()
+    if row is None:
+        return None
+    conn.execute(
+        "INSERT OR IGNORE INTO platform_activation_journal "
+        "(payment_id, wallet, plan_id, subscription_id, "
+        " period_end, applied_at) VALUES (?,?,?,?,?,?)",
+        (payment_id, wallet, plan_id, row["id"],
+         row["period_end"], applied_at),
+    )
+    return {
+        "subscription_id": row["id"],
+        "wallet": wallet,
+        "plan_id": plan_id,
+        "period_end": row["period_end"],
+        "status": "active",
+        "already_applied": True,
+    }
 
 
 def activate_subscription(
@@ -1143,77 +1424,113 @@ def activate_subscription(
     import secrets
     from datetime import timedelta
 
-    _require_payment_id(payment_id)
-    wallet = wallet.lower()
+    payment_id = _require_payment_id(payment_id)
+    wallet = _require_wallet(wallet)
+    period_days = _require_period_days(period_days)
     now = datetime.now(timezone.utc)
     period_start = now.isoformat()
     period_end = (now + timedelta(days=period_days)).isoformat()
 
-    with _conn() as conn:
-        # Dedupe of its own (loop re-review LOW-2, 2026-12-11): a
-        # plain re-drive of an already-journaled payment must not
-        # extend again — return the journaled result untouched.
-        journaled = conn.execute(
-            "SELECT * FROM platform_activation_journal "
-            "WHERE payment_id=?",
-            (payment_id,),
-        ).fetchone()
-        if journaled is not None:
-            return {
-                "subscription_id": journaled["subscription_id"],
-                "wallet": journaled["wallet"],
-                "plan_id": journaled["plan_id"],
-                "period_end": journaled["period_end"],
-                "status": "active",
-                "already_applied": True,
-            }
+    # BEGIN IMMEDIATE, mirroring the idempotent entry point (loop
+    # re-check 2026-12-13, Seat 1 LOW-1): under a deferred
+    # transaction two concurrent plain calls with the same
+    # payment_id could both miss the journal SELECT, both extend,
+    # and have the second journal INSERT OR IGNORE silently
+    # swallowed. The write lock must be held from the first read.
+    conn = _conn()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            # Dedupe of its own (loop re-review LOW-2, 2026-12-11): a
+            # plain re-drive of an already-journaled payment must not
+            # extend again — return the journaled result untouched.
+            journaled = conn.execute(
+                "SELECT * FROM platform_activation_journal "
+                "WHERE payment_id=?",
+                (payment_id,),
+            ).fetchone()
+            if journaled is not None:
+                result = _journal_hit_result(
+                    conn, journaled, wallet=wallet, plan_id=plan_id)
+                conn.commit()
+                return result
 
-        existing = conn.execute(
-            "SELECT id, period_end FROM platform_subscriptions WHERE wallet=? AND plan_id=? AND status='active'",
-            (wallet, plan_id),
-        ).fetchone()
+            _raise_on_legacy_binding_mismatch(
+                conn, payment_id=payment_id, wallet=wallet,
+                plan_id=plan_id)
 
-        if existing:
-            sub_id = existing["id"]
-            try:
-                prev_end = datetime.fromisoformat(existing["period_end"].replace("Z", "+00:00"))
-                base = prev_end if prev_end > now else now
-            except ValueError:
-                base = now
-            period_end = (base + timedelta(days=period_days)).isoformat()
+            # Legacy pre-journal activation of this very payment
+            # (loop re-check 2026-12-13, Seat 1 LOW-3; duplicate-
+            # active-row case 2026-12-14 Seat 2 LOW-1): freeze it
+            # into the journal and return it instead of extending.
+            legacy_active = _legacy_active_result(
+                conn, payment_id=payment_id, wallet=wallet,
+                plan_id=plan_id, applied_at=now.isoformat())
+            if legacy_active is not None:
+                conn.commit()
+                return legacy_active
+
+            # LOWER(wallet)=?: legacy rows may store checksum-case
+            # wallets (loop re-check 2026-12-16 Seat 1 LOW) — an
+            # exact match missed them and duplicated the row.
+            existing = conn.execute(
+                "SELECT id, period_end, last_payment_id FROM platform_subscriptions WHERE LOWER(wallet)=? AND plan_id=? AND status='active'",
+                (wallet, plan_id),
+            ).fetchone()
+
+            consumed = _legacy_consumed_result(
+                conn, payment_id=payment_id, wallet=wallet,
+                plan_id=plan_id, applied_at=now.isoformat())
+            if consumed is not None:
+                conn.commit()
+                return consumed
+
+            if existing:
+                sub_id = existing["id"]
+                try:
+                    prev_end = datetime.fromisoformat(existing["period_end"].replace("Z", "+00:00"))
+                    base = prev_end if prev_end > now else now
+                except ValueError:
+                    base = now
+                period_end = (base + timedelta(days=period_days)).isoformat()
+                conn.execute(
+                    """UPDATE platform_subscriptions SET period_end=?, last_tx_hash=?, last_payment_id=?,
+                       email=COALESCE(NULLIF(?, ''), email), updated_at=?, status='active'
+                       WHERE id=?""",
+                    (period_end, tx_hash, payment_id, email, now.isoformat(), sub_id),
+                )
+            else:
+                sub_id = f"sub_{secrets.token_hex(8)}"
+                conn.execute(
+                    """INSERT INTO platform_subscriptions
+                       (id, wallet, email, plan_id, product_name, token, status,
+                        period_start, period_end, last_tx_hash, last_payment_id, created_at, updated_at)
+                       VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?)""",
+                    (
+                        sub_id, wallet, email, plan_id, product_name, token,
+                        period_start, period_end, tx_hash, payment_id,
+                        now.isoformat(), now.isoformat(),
+                    ),
+                )
+            # Journal this payment in the same transaction: without a
+            # journal row, a later idempotent re-drive of this payment
+            # can only be recognized via the row's last_payment_id slot,
+            # which the next legitimate purchase overwrites — the
+            # re-drive would then extend a second time (re-review B
+            # MEDIUM, 2026-12-10).
             conn.execute(
-                """UPDATE platform_subscriptions SET period_end=?, last_tx_hash=?, last_payment_id=?,
-                   email=COALESCE(NULLIF(?, ''), email), updated_at=?, status='active'
-                   WHERE id=?""",
-                (period_end, tx_hash, payment_id, email, now.isoformat(), sub_id),
+                "INSERT OR IGNORE INTO platform_activation_journal "
+                "(payment_id, wallet, plan_id, subscription_id, "
+                " period_end, applied_at) VALUES (?,?,?,?,?,?)",
+                (payment_id, wallet, plan_id, sub_id, period_end,
+                 now.isoformat()),
             )
-        else:
-            sub_id = f"sub_{secrets.token_hex(8)}"
-            conn.execute(
-                """INSERT INTO platform_subscriptions
-                   (id, wallet, email, plan_id, product_name, token, status,
-                    period_start, period_end, last_tx_hash, last_payment_id, created_at, updated_at)
-                   VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?)""",
-                (
-                    sub_id, wallet, email, plan_id, product_name, token,
-                    period_start, period_end, tx_hash, payment_id,
-                    now.isoformat(), now.isoformat(),
-                ),
-            )
-        # Journal this payment in the same transaction: without a
-        # journal row, a later idempotent re-drive of this payment
-        # can only be recognized via the row's last_payment_id slot,
-        # which the next legitimate purchase overwrites — the
-        # re-drive would then extend a second time (re-review B
-        # MEDIUM, 2026-12-10).
-        conn.execute(
-            "INSERT OR IGNORE INTO platform_activation_journal "
-            "(payment_id, wallet, plan_id, subscription_id, "
-            " period_end, applied_at) VALUES (?,?,?,?,?,?)",
-            (payment_id, wallet, plan_id, sub_id, period_end,
-             now.isoformat()),
-        )
-        conn.commit()
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+    finally:
+        conn.close()
 
     return {
         "subscription_id": sub_id,
@@ -1267,8 +1584,9 @@ def activate_subscription_idempotent(
     import secrets
     from datetime import timedelta
 
-    _require_payment_id(payment_id)
-    wallet = wallet.lower()
+    payment_id = _require_payment_id(payment_id)
+    wallet = _require_wallet(wallet)
+    period_days = _require_period_days(period_days)
     now = datetime.now(timezone.utc)
     period_start = now.isoformat()
     period_end = (now + timedelta(days=period_days)).isoformat()
@@ -1283,48 +1601,50 @@ def activate_subscription_idempotent(
                 (payment_id,),
             ).fetchone()
             if journaled is not None:
+                result = _journal_hit_result(
+                    conn, journaled, wallet=wallet, plan_id=plan_id)
                 conn.commit()
-                return {
-                    "subscription_id": journaled["subscription_id"],
-                    "wallet": journaled["wallet"],
-                    "plan_id": journaled["plan_id"],
-                    "period_end": journaled["period_end"],
-                    "status": "active",
-                    "already_applied": True,
-                }
+                return result
+
+            _raise_on_legacy_binding_mismatch(
+                conn, payment_id=payment_id, wallet=wallet,
+                plan_id=plan_id)
+
+            # Legacy pre-journal activation of this very payment:
+            # capture it in the journal and return it unchanged.
+            # Searched by last_payment_id across all active rows —
+            # with duplicate active rows the payment's row is not
+            # necessarily the one an unordered fetchone returns
+            # (loop re-check 2026-12-14 ~03:09, Seat 2 LOW-1).
+            legacy_active = _legacy_active_result(
+                conn, payment_id=payment_id, wallet=wallet,
+                plan_id=plan_id, applied_at=now.isoformat())
+            if legacy_active is not None:
+                conn.commit()
+                return legacy_active
 
             existing = conn.execute(
                 "SELECT id, period_end, last_payment_id FROM "
-                "platform_subscriptions WHERE wallet=? AND plan_id=? "
+                "platform_subscriptions WHERE LOWER(wallet)=? AND plan_id=? "
                 "AND status='active'",
                 (wallet, plan_id),
             ).fetchone()
-            if (existing is not None
-                    and existing["last_payment_id"] == payment_id):
-                # Legacy pre-journal activation of this very payment:
-                # capture it in the journal and return it unchanged.
-                conn.execute(
-                    "INSERT OR IGNORE INTO platform_activation_journal "
-                    "(payment_id, wallet, plan_id, subscription_id, "
-                    " period_end, applied_at) VALUES (?,?,?,?,?,?)",
-                    (payment_id, wallet, plan_id, existing["id"],
-                     existing["period_end"], now.isoformat()))
+
+            # Before any cancellation side effects: a re-drive of a
+            # consumed legacy payment must touch nothing at all.
+            consumed = _legacy_consumed_result(
+                conn, payment_id=payment_id, wallet=wallet,
+                plan_id=plan_id, applied_at=now.isoformat())
+            if consumed is not None:
                 conn.commit()
-                return {
-                    "subscription_id": existing["id"],
-                    "wallet": wallet,
-                    "plan_id": plan_id,
-                    "period_end": existing["period_end"],
-                    "status": "active",
-                    "already_applied": True,
-                }
+                return consumed
 
             cancel_ids = [p for p in cancel_plan_ids if p]
             if cancel_ids:
                 placeholders = ",".join("?" * len(cancel_ids))
                 conn.execute(
                     "UPDATE platform_subscriptions SET status='cancelled', "
-                    f"updated_at=? WHERE wallet=? AND status='active' "
+                    f"updated_at=? WHERE LOWER(wallet)=? AND status='active' "
                     f"AND plan_id IN ({placeholders})",
                     (now.isoformat(), wallet, *cancel_ids))
 
@@ -1332,7 +1652,7 @@ def activate_subscription_idempotent(
             # must not be extended — activation starts fresh.
             existing = conn.execute(
                 "SELECT id, period_end FROM platform_subscriptions "
-                "WHERE wallet=? AND plan_id=? AND status='active'",
+                "WHERE LOWER(wallet)=? AND plan_id=? AND status='active'",
                 (wallet, plan_id),
             ).fetchone()
             if existing:
@@ -1396,13 +1716,13 @@ def get_subscription(wallet: str, plan_id: str | None = None) -> dict[str, Any] 
     with _conn() as conn:
         if plan_id:
             row = conn.execute(
-                """SELECT * FROM platform_subscriptions WHERE wallet=? AND plan_id=?
+                """SELECT * FROM platform_subscriptions WHERE LOWER(wallet)=? AND plan_id=?
                    ORDER BY period_end DESC LIMIT 1""",
                 (wallet, plan_id),
             ).fetchone()
         else:
             row = conn.execute(
-                """SELECT * FROM platform_subscriptions WHERE wallet=?
+                """SELECT * FROM platform_subscriptions WHERE LOWER(wallet)=?
                    ORDER BY period_end DESC LIMIT 1""",
                 (wallet,),
             ).fetchone()
@@ -1413,7 +1733,7 @@ def list_subscriptions(wallet: str) -> list[dict[str, Any]]:
     wallet = (wallet or "").lower()
     with _conn() as conn:
         rows = conn.execute(
-            "SELECT * FROM platform_subscriptions WHERE wallet=? ORDER BY period_end DESC",
+            "SELECT * FROM platform_subscriptions WHERE LOWER(wallet)=? ORDER BY period_end DESC",
             (wallet,),
         ).fetchall()
     return [dict(r) for r in rows]
@@ -1424,7 +1744,7 @@ def cancel_wallet_subscriptions(wallet: str) -> int:
     now = datetime.now(timezone.utc).isoformat()
     with _conn() as conn:
         cur = conn.execute(
-            "UPDATE platform_subscriptions SET status='cancelled', updated_at=? WHERE wallet=? AND status='active'",
+            "UPDATE platform_subscriptions SET status='cancelled', updated_at=? WHERE LOWER(wallet)=? AND status='active'",
             (now, wallet),
         )
         conn.commit()
