@@ -33,10 +33,17 @@ this module, so the page and the ledger can never drift.
 
 Recursion is deliberately bounded: rewards recurse exactly **one**
 level up (the referrer's referrer), never deeper, and only on the
-**first** paid engagement of each code. Every credit is written to the
-event log as ``reward_pending``; it becomes ``reward_approved`` only
-when the founder approves it and ``reward_paid`` only when it is paid
-out. The ledger never marks money as paid by itself.
+**first** paid engagement of each code. The second-level credit is
+itself once per up-code (its slot is consumed when paid) and capped
+per code over its lifetime at ``SINCOR_REWARD_SECOND_CAP_USD``; it is
+withheld when the direct and second-level credits would land with the
+same operator. Every credit is written to the event log as
+``reward_pending``; it becomes ``reward_approved`` only when the
+founder approves it and ``reward_paid`` only when it is paid out. The
+ledger never marks money as paid by itself. The chain's per-code head
+hash and event count are committed in ``referral_chain_heads``,
+outside the events table, so ``verify_chain()`` also detects deletion
+of tail events, not just edits to surviving rows.
 
 Safety posture
 --------------
@@ -265,6 +272,11 @@ def _connect() -> sqlite3.Connection:
             hash TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_revents_code ON referral_events(code);
+        CREATE TABLE IF NOT EXISTS referral_chain_heads (
+            code TEXT PRIMARY KEY,
+            head_hash TEXT NOT NULL,
+            event_count INTEGER NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS email_outbox (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             ts REAL NOT NULL,
@@ -275,6 +287,34 @@ def _connect() -> sqlite3.Connection:
         );
         """
     )
+    # W-262 migration: lifetime second-level credit accounting on referrals.
+    # DBs created before these columns existed get them with a zero default,
+    # which matches their pre-fix state (no second-level slot consumed yet).
+    ref_cols = {r["name"] for r in conn.execute("PRAGMA table_info(referrals)")}
+    if "second_credits" not in ref_cols:
+        conn.execute(
+            "ALTER TABLE referrals ADD COLUMN second_credits INTEGER NOT NULL DEFAULT 0"
+        )
+    if "second_credited_cents" not in ref_cols:
+        conn.execute(
+            "ALTER TABLE referrals ADD COLUMN second_credited_cents INTEGER NOT NULL DEFAULT 0"
+        )
+    # W-263 backfill: a DB that predates referral_chain_heads gets its heads
+    # established from the current event rows exactly once (only while the
+    # heads table is completely empty). From then on _append_event maintains
+    # the heads and verify_chain compares against them, so deleting tail
+    # events from referral_events alone is detected.
+    if conn.execute("SELECT COUNT(*) AS n FROM referral_chain_heads").fetchone()["n"] == 0:
+        for row in conn.execute("SELECT DISTINCT code FROM referral_events").fetchall():
+            code = row["code"]
+            count = conn.execute(
+                "SELECT COUNT(*) AS n FROM referral_events WHERE code = ?", (code,)
+            ).fetchone()["n"]
+            conn.execute(
+                "INSERT OR IGNORE INTO referral_chain_heads (code, head_hash, event_count) "
+                "VALUES (?,?,?)",
+                (code, _chain_tail(conn, code), int(count)),
+            )
     return conn
 
 
@@ -294,7 +334,14 @@ def _chain_tail(conn: sqlite3.Connection, code: str) -> str:
 
 
 def verify_chain(code: Optional[str] = None) -> bool:
-    """True when the event hash chain is intact (per code, or whole table)."""
+    """True when the event hash chain is intact (per code, or whole table).
+
+    Every link is recomputed, and the recomputed per-code head hash and
+    event count are compared against ``referral_chain_heads`` — the anchor
+    kept outside the events table (W-263). Deleting tail events (for
+    example a ``reward_paid`` record) leaves the surviving rows linking
+    cleanly but no longer matching the committed head, so it fails here.
+    """
     with _connect() as conn:
         rows = conn.execute(
             "SELECT id, code, event, meta, prev_hash, hash FROM referral_events "
@@ -302,7 +349,14 @@ def verify_chain(code: Optional[str] = None) -> bool:
             + "ORDER BY id ASC",
             (code.upper(),) if code else (),
         ).fetchall()
+        heads = {
+            r["code"]: (r["head_hash"], int(r["event_count"]))
+            for r in conn.execute(
+                "SELECT code, head_hash, event_count FROM referral_chain_heads"
+            ).fetchall()
+        }
     prev_by_code: Dict[str, str] = {}
+    count_by_code: Dict[str, int] = {}
     for r in rows:
         expected_prev = prev_by_code.get(r["code"], "")
         if r["prev_hash"] != expected_prev:
@@ -310,6 +364,20 @@ def verify_chain(code: Optional[str] = None) -> bool:
         if r["hash"] != _sha(r["prev_hash"], r["code"], r["event"], r["meta"]):
             return False
         prev_by_code[r["code"]] = r["hash"]
+        count_by_code[r["code"]] = count_by_code.get(r["code"], 0) + 1
+    if code:
+        check_codes = {code.upper()}
+    else:
+        check_codes = set(count_by_code) | set(heads)
+    for c in check_codes:
+        stored = heads.get(c)
+        if stored is None:
+            # Events with no committed head cannot be vouched for.
+            if count_by_code.get(c, 0):
+                return False
+            continue
+        if stored != (prev_by_code.get(c, ""), count_by_code.get(c, 0)):
+            return False
     return True
 
 
@@ -395,6 +463,18 @@ def _append_event(conn: sqlite3.Connection, code: str, event: str, meta: Dict[st
     conn.execute(
         "INSERT INTO referral_events (ts, code, event, meta, prev_hash, hash) VALUES (?,?,?,?,?,?)",
         (now, code, event, meta_json, prev, digest),
+    )
+    # W-263: commit the chain head (latest hash + event count) outside the
+    # events table, in the same transaction, so verify_chain can detect
+    # tail truncation of referral_events.
+    count = conn.execute(
+        "SELECT COUNT(*) AS n FROM referral_events WHERE code = ?", (code,)
+    ).fetchone()["n"]
+    conn.execute(
+        "INSERT INTO referral_chain_heads (code, head_hash, event_count) VALUES (?,?,?) "
+        "ON CONFLICT(code) DO UPDATE SET head_hash = excluded.head_hash, "
+        "event_count = excluded.event_count",
+        (code, digest, int(count)),
     )
     for col, n in (bump or {}).items():
         if col in ("clicks", "signups", "paid_engagements", "credited_cents"):
@@ -529,14 +609,47 @@ def record_click(code: str) -> bool:
     return True
 
 
+def _same_operator(email_a: str, email_b: str) -> bool:
+    """True when two owner emails are one operator under another spelling.
+
+    Linkage check for self-referral (W-262): identical after normalization,
+    or the local parts agree once dots and ``+tags`` are removed — with the
+    same domain, or with a gmail/googlemail pair (Google treats those
+    domains and dotted locals as one mailbox). Conservative on purpose: a
+    match only withholds a second-level credit (which is founder-approved
+    store credit to begin with); a miss pays one operator twice on one
+    engagement.
+    """
+    a, b = normalize_email(email_a), normalize_email(email_b)
+    if not a or not b or "@" not in a or "@" not in b:
+        return False
+    if a == b:
+        return True
+    local_a, domain_a = a.split("@", 1)
+    local_b, domain_b = b.split("@", 1)
+    canon_a = local_a.replace(".", "").split("+", 1)[0]
+    canon_b = local_b.replace(".", "").split("+", 1)[0]
+    if canon_a != canon_b:
+        return False
+    if domain_a == domain_b:
+        return True
+    return {domain_a, domain_b} == {"gmail.com", "googlemail.com"}
+
+
 def credit_engagement(code: str, amount_cents: int, *, payment_ref: str = "") -> Dict[str, int]:
     """Credit the first paid engagement for ``code`` (and one level up).
 
     Returns {"direct_cents": int, "second_cents": int}. Only the FIRST
     payment per code earns anything (``paid_engagements`` 0 -> 1). The
     second-level credit goes to the referrer's own referrer, found by the
-    referrer's lead rows carrying another code. Credits are written as
-    ``reward_pending``; approval and payout are separate founder actions.
+    referrer's lead rows carrying another code. It is bounded two ways
+    (W-262): the up-code's second-level slot is consumed by its first
+    second-level credit (``second_credits`` 0 -> 1) and the amount is
+    clamped to that code's remaining lifetime second-level cap; and it is
+    withheld when the two levels would pay the same operator (linked
+    owner emails, or the up-code's own engagement under the same payment
+    reference). Credits are written as ``reward_pending``; approval and
+    payout are separate founder actions.
     """
     out = {"direct_cents": 0, "second_cents": 0}
     if not enabled():
@@ -560,8 +673,9 @@ def credit_engagement(code: str, amount_cents: int, *, payment_ref: str = "") ->
             "credited_cents = credited_cents + ? WHERE code = ?",
             (direct, code),
         )
+        pay_ref = _clamp(payment_ref, 60)
         _append_event(conn, code, "payment", {
-            "amount_cents": amount_cents, "ref": _clamp(payment_ref, 60),
+            "amount_cents": amount_cents, "ref": pay_ref,
         })
         if direct:
             _append_event(conn, code, "reward_pending", {"cents": direct, "level": 1,
@@ -579,15 +693,37 @@ def credit_engagement(code: str, amount_cents: int, *, payment_ref: str = "") ->
             up_ref = conn.execute(
                 "SELECT * FROM referrals WHERE code = ? AND status = 'active'", (up_code,)
             ).fetchone()
-            if up_ref and up_ref["paid_engagements"] < 1:
-                second = credit_for_payment(
-                    amount_cents, pol["second_pct"], pol["second_cap_cents"],
-                    pol["min_engagement_cents"],
+            if up_ref and up_ref["second_credits"] < 1:
+                # W-262: the second-level slot is consumed by the credit
+                # below (second_credits 0 -> 1) and the amount is clamped
+                # to the up-code's remaining lifetime cap, so one up-code
+                # can no longer harvest a second-level credit from every
+                # downline code's first engagement.
+                remaining = max(0, pol["second_cap_cents"] - int(up_ref["second_credited_cents"]))
+                second = min(
+                    credit_for_payment(
+                        amount_cents, pol["second_pct"], pol["second_cap_cents"],
+                        pol["min_engagement_cents"],
+                    ),
+                    remaining,
                 )
-                if second:
+                # W-262 linkage: never pay level 2 to the same operator
+                # who earned the direct credit on this engagement — same
+                # owner under another email spelling, or the up-code's own
+                # engagement carrying the same payment reference.
+                linked = _same_operator(ref["owner_email"], up_ref["owner_email"])
+                if not linked and pay_ref:
+                    linked = conn.execute(
+                        "SELECT 1 FROM referral_events WHERE code = ? AND event = 'payment' "
+                        "AND json_extract(meta, '$.ref') = ? LIMIT 1",
+                        (up_code, pay_ref),
+                    ).fetchone() is not None
+                if second and not linked:
                     conn.execute(
-                        "UPDATE referrals SET credited_cents = credited_cents + ? WHERE code = ?",
-                        (second, up_code),
+                        "UPDATE referrals SET credited_cents = credited_cents + ?, "
+                        "second_credited_cents = second_credited_cents + ?, "
+                        "second_credits = second_credits + 1 WHERE code = ?",
+                        (second, second, up_code),
                     )
                     _append_event(conn, up_code, "reward_pending", {
                         "cents": second, "level": 2, "from_code": code,
