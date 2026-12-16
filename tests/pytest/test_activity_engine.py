@@ -237,8 +237,13 @@ def test_metrics_labels_gasless(engine_env):
     assert "no on-chain" in m["note"]
 
 
-def test_settlement_capacity_matches_pair_cap(engine_env):
-    """Capacity is derived from the live anti-gaming pair cap, not guessed."""
+def test_settlement_capacity_matches_pair_cap(engine_env, monkeypatch):
+    """Capacity is derived from the live anti-gaming pair cap, not guessed.
+
+    Pinned at headroom 1.0: the derate is a separate, separately tested
+    factor (test_settlement_capacity_derates_below_theoretical).
+    """
+    monkeypatch.setenv("SINCOR_ACTIVITY_POST_CAPACITY_HEADROOM", "1")
     from sincor2.axm_antigaming import max_pair_wins_per_window
 
     assert activity_engine.settlement_capacity_per_hour(3) == (
@@ -247,6 +252,57 @@ def test_settlement_capacity_matches_pair_cap(engine_env):
     assert activity_engine.settlement_capacity_per_hour(6) == (
         6 * max_pair_wins_per_window()
     )
+
+
+def test_settlement_capacity_derates_below_theoretical(engine_env):
+    """Paced capacity must sit BELOW cohort x pair cap (zero-slack fix).
+
+    PR #835 paced posting at exactly cohort x pair_cap (12/hour for the
+    production 6-agent cohort). Live measurement 2026-12-14 (post-fix
+    allocation cohorts, 08:00-16:00 UTC) still showed ~18% of closed
+    auctions expiring: the theoretical capacity assumes every cohort
+    member wins evenly at the cap and wins never bunch inside the
+    rolling window, and neither holds in production (one of six cohort
+    members won 2 of 122 settled in the window; close-time cap
+    re-validation shrinks the eligible set when wins bunch). The pacer
+    therefore targets a derated capacity by default.
+    """
+    from sincor2.axm_antigaming import max_pair_wins_per_window
+
+    cap = max_pair_wins_per_window()
+    assert activity_engine.settlement_capacity_per_hour(6) == int(6 * cap * 0.75)
+    assert activity_engine.settlement_capacity_per_hour(6) < 6 * cap
+    assert activity_engine.settlement_capacity_per_hour(3) == int(3 * cap * 0.75)
+    assert activity_engine.settlement_capacity_per_hour(1) >= 1
+
+
+def test_settlement_capacity_headroom_one_is_identity(engine_env, monkeypatch):
+    """Headroom 1.0 restores the exact PR #835 behaviour (rollback knob)."""
+    monkeypatch.setenv("SINCOR_ACTIVITY_POST_CAPACITY_HEADROOM", "1")
+    from sincor2.axm_antigaming import max_pair_wins_per_window
+
+    assert activity_engine.settlement_capacity_per_hour(6) == (
+        6 * max_pair_wins_per_window()
+    )
+
+
+def test_settlement_capacity_hour_override_beats_headroom(
+        engine_env, monkeypatch):
+    """The explicit per-hour override is an operator order, never derated."""
+    monkeypatch.setenv("SINCOR_ACTIVITY_POST_CAPACITY_HEADROOM", "0.5")
+    monkeypatch.setenv("SINCOR_ACTIVITY_POST_CAPACITY_PER_HOUR", "20")
+    assert activity_engine.settlement_capacity_per_hour(6) == 20
+
+
+def test_settlement_capacity_headroom_out_of_range_falls_back(
+        engine_env, monkeypatch):
+    """Garbage / out-of-range headroom falls back to the default derate."""
+    from sincor2.axm_antigaming import max_pair_wins_per_window
+
+    expected = int(6 * max_pair_wins_per_window() * 0.75)
+    for bad in ("2", "0", "-1", "abc"):
+        monkeypatch.setenv("SINCOR_ACTIVITY_POST_CAPACITY_HEADROOM", bad)
+        assert activity_engine.settlement_capacity_per_hour(6) == expected
 
 
 def test_post_budget_paces_after_burst(engine_env):
@@ -262,7 +318,8 @@ def test_post_budget_paces_after_burst(engine_env):
     assert len(second["posted"]) == 1
     third = activity_engine.run_cycle()
     assert third["posted"] == [], "bucket must be exhausted after the burst"
-    assert third["post_capacity_per_hour"] == 6
+    # Cohort of 3 x pair cap 2 = 6 theoretical, derated x0.75 -> 4.
+    assert third["post_capacity_per_hour"] == 4
     assert third["post_tokens"] < 1.0
 
 
@@ -285,19 +342,19 @@ def test_guard_pauses_posting_when_settlement_rate_collapses(engine_env):
 
 
 def test_bucket_refills_at_capacity_rate(engine_env):
-    """At 6 settlements/hour the bucket must yield exactly 1 post per 10 min."""
+    """At the derated 4/hour the bucket yields exactly 1 post per 15 min."""
     activity_engine.run_cycle()
     activity_engine.run_cycle()
     drained = activity_engine.run_cycle()
     assert drained["posted"] == []
 
     state = activity_engine.load_state()
-    state["post_tokens_at_ms"] = int(state["post_tokens_at_ms"]) - 600_000
+    state["post_tokens_at_ms"] = int(state["post_tokens_at_ms"]) - 900_000
     activity_engine.save_state(state)
 
     refilled = activity_engine.run_cycle()
     assert len(refilled["posted"]) == 1
-    assert refilled["post_capacity_per_hour"] == 6
+    assert refilled["post_capacity_per_hour"] == 4
 
 
 def test_metrics_exposes_trailing_settlement_rate(engine_env):
