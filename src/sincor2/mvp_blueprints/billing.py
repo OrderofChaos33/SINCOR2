@@ -283,6 +283,12 @@ def platform_verify():
     if not PLATFORM_PAYMENTS_AVAILABLE:
         return jsonify({'ok': False, 'error': 'platform_payments_unavailable'}), 503
     data = request.get_json(silent=True) or {}
+    # Loop re-check 2026-12-14 ~18:09 Seat 2 LOW: a non-object JSON
+    # body (list / string / number / bool) survived the `or {}`
+    # fallback and crashed on data.get with an unhandled 500. Any
+    # non-dict body is treated as empty, like a missing body.
+    if not isinstance(data, dict):
+        data = {}
     payment_id = sanitize_string(data.get('payment_id', ''), max_length=64)
     tx_hash = sanitize_string(data.get('tx_hash', ''), max_length=66)
     email = validate_email(data.get('customer_email', '')) or ''
@@ -302,8 +308,9 @@ def platform_verify():
         # this endpoint's JSON envelope), never a 500 HTML page.
         logger.exception('[PAYMENTS] platform verify raised for %s',
                          payment_id)
-        return jsonify({'ok': False, 'error': 'rpc_failed',
-                        'detail': str(exc)}), 402
+        # Loop re-check 2026-12-14 Seat 2 LOW-3: never leak the
+        # verifier's exception text (RPC URLs/paths) to the client.
+        return jsonify({'ok': False, 'error': 'rpc_failed'}), 402
     if not result.get('ok'):
         error = result.get('error')
         if error == 'sanctions_hit':
@@ -368,7 +375,72 @@ def platform_verify():
     order_type = result.get('order_type', 'generic')
     product_info = PRODUCT_CATALOG.get(product_name, {'type': order_type})
 
+    payer = result.get('payer_wallet', '')
+    if result.get('billing') == 'month' and payer:
+        # MP-13 (outside review 2026-12-10): the journaled idempotent
+        # entry point — a re-drive of this payment_id returns the
+        # journaled result instead of extending a second time. The
+        # plain activate_subscription stays for first-party callers
+        # that journal elsewhere (rail path has its own wrapper).
+        # ORDERING (loop re-check 2026-12-14, Seat 2 LOW-2 + Seat 3
+        # adjudication): activation runs BEFORE the orders-row
+        # promotion and trigger_fulfillment below. A refused
+        # activation (ValueError -> 409) must produce NO fulfillment
+        # side effect: trigger_fulfillment's effect-boundary
+        # idempotency key dedupes only the boundary's own receipt —
+        # check_money_effect maps a duplicate dispatch back to
+        # (True, ...) and the delivery body (thank-you email) would
+        # run a second time on the corrected retry.
+        try:
+            sub = activate_subscription_idempotent(
+                wallet=payer,
+                plan_id=result.get('plan_id', ''),
+                product_name=product_name,
+                token=result['token'],
+                tx_hash=tx_hash,
+                payment_id=payment_id,
+                email=customer_email,
+            )
+        except ValueError as e:
+            # Loop re-check 2026-12-13 Seat 3 F1: the idempotent
+            # entry point raises ValueError for a blank payment_id
+            # and for a journal binding mismatch (payment_id already
+            # journaled under a different wallet/plan). Neither may
+            # escape as a 500 on this route — return before the
+            # checkout is marked fulfilled so a corrected retry can
+            # re-enter.
+            logger.warning('[PAYMENTS] subscription activation refused '
+                           'for %s: %s', payment_id, e)
+            # Loop re-check 2026-12-14 ~18:09 Seat 2 LOW: str(e) was
+            # echoed verbatim, so any detail-carrying ValueError
+            # subclass would leak its text in the 409 body. Only the
+            # known constant refusal codes from the idempotent entry
+            # point are echoed; anything else gets a generic code
+            # (same treatment as the verifier / non-ValueError
+            # branches).
+            _code = str(e)
+            if _code not in ('payment_id_required', 'payment_id_invalid',
+                             'payment_id_binding_mismatch',
+                             'subscription_missing'):
+                _code = 'activation_refused'
+            return jsonify({'ok': False, 'error': _code}), 409
+        except Exception:
+            # Loop re-check 2026-12-14 Seat 2 LOW-5: a non-ValueError
+            # activation failure (e.g. sqlite OperationalError) must
+            # not escape as a 500 — answer a generic retryable 503,
+            # leak nothing, and leave the checkout un-fulfilled.
+            logger.exception('[PAYMENTS] subscription activation failed '
+                             'for %s', payment_id)
+            return jsonify({'ok': False, 'error': 'activation_failed'}), 503
+        result['subscription'] = sub
+
     db = get_db()
+    # Captured BEFORE this drive's orders upsert (see LOW-2 gate at
+    # the trigger_fulfillment call below).
+    _order_previously_completed = db.execute(
+        "SELECT 1 FROM orders WHERE order_id=? "
+        "AND payment_status='completed'", (order_id,),
+    ).fetchone() is not None
     order_meta = json.dumps({
         'tx_hash': tx_hash,
         'payment_id': payment_id,
@@ -384,7 +456,10 @@ def platform_verify():
         # poll — promote it instead of inserting a duplicate.
         cur = db.execute(
             """UPDATE orders SET payment_status='completed',
-               delivery_status='processing', paypal_order_id=?,
+               delivery_status=CASE WHEN delivery_status IN
+                   ('fulfillment_claimed', 'delivered')
+                   THEN delivery_status ELSE 'processing' END,
+               paypal_order_id=?,
                customer_email=COALESCE(NULLIF(?, ''), customer_email),
                updated_at=?, metadata=?
                WHERE order_id=?""",
@@ -408,8 +483,75 @@ def platform_verify():
     except sqlite3.IntegrityError:
         logger.warning('[PAYMENTS] order row race for %s', order_id)
 
-    if customer_email:
-        trigger_fulfillment(order_id, customer_email, product_name, amount, order_type, product_info)
+    # Loop re-check 2026-12-14 Seat 2 LOW-2: a re-drive whose
+    # activation was already applied AND whose order was already
+    # completed by an earlier drive must not dispatch fulfillment
+    # again — the delivery body re-executes on a duplicate
+    # dispatch. (already_applied alone is NOT the gate: a
+    # journal-hit retry after a refused first drive has no
+    # completed order yet and must still dispatch its one
+    # fulfillment.)
+    _sub = result.get('subscription') or {}
+    if customer_email and not (_sub.get('already_applied') and _order_previously_completed):
+        # Loop re-check 2026-12-14 ~18:09 Seat 2 MEDIUM: the LOW-2
+        # gate above is check-then-act — concurrent duplicate drives
+        # all captured _order_previously_completed=False before any
+        # of them dispatched, and each fired trigger_fulfillment
+        # (2-3x observed), re-executing the delivery body. Claim the
+        # fulfillment atomically first: a single UPDATE under
+        # BEGIN IMMEDIATE flips delivery_status 'processing' ->
+        # 'fulfillment_claimed'; only the drive whose claim lands
+        # (rowcount 1) dispatches, every other concurrent drive
+        # skips. The promotion UPDATE above preserves the claimed /
+        # delivered marker, so a late promotion cannot reopen the
+        # claim window.
+        try:
+            db.execute("BEGIN IMMEDIATE")
+            _claim = db.execute(
+                "UPDATE orders SET delivery_status='fulfillment_claimed', "
+                "updated_at=? WHERE order_id=? "
+                "AND payment_status='completed' "
+                "AND delivery_status='processing'",
+                (datetime.utcnow().isoformat(), order_id),
+            )
+            _claimed = _claim.rowcount == 1
+            db.commit()
+        except Exception:
+            try:
+                db.rollback()
+            except Exception:
+                pass
+            logger.exception('[PAYMENTS] fulfillment claim failed '
+                             'for %s', order_id)
+            return jsonify({'ok': False, 'error': 'fulfillment_failed'}), 503
+        if not _claimed:
+            logger.warning('[PAYMENTS] fulfillment for %s already '
+                           'claimed by a concurrent drive', order_id)
+            result['status'] = 'fulfilled'
+            return jsonify(result), 200
+        try:
+            trigger_fulfillment(order_id, customer_email, product_name, amount, order_type, product_info)
+        except Exception:
+            # Loop re-check 2026-12-14 Seat 3 LOW-2: if the dispatch
+            # itself raises, the order row is already committed as
+            # 'completed', so the LOW-2 gate above would suppress
+            # every re-drive and the fulfillment would be lost behind
+            # a 200. Roll the order back to 'pending', answer a
+            # retryable 503, and let the re-drive dispatch again.
+            logger.exception('[PAYMENTS] fulfillment dispatch failed '
+                             'for %s', order_id)
+            try:
+                db.execute(
+                    "UPDATE orders SET payment_status='pending', "
+                    "delivery_status='processing', "
+                    "updated_at=? WHERE order_id=?",
+                    (datetime.utcnow().isoformat(), order_id),
+                )
+                db.commit()
+            except Exception:
+                logger.exception('[PAYMENTS] order rollback failed '
+                                 'for %s', order_id)
+            return jsonify({'ok': False, 'error': 'fulfillment_failed'}), 503
 
     payer = result.get('payer_wallet', '')
     if result.get('token') == 'SINC' and result.get('amount_atomic'):
@@ -427,22 +569,8 @@ def platform_verify():
         except Exception as e:
             logger.warning('[BILLING] agent_billing log failed: %s', e)
 
-    if result.get('billing') == 'month' and payer:
-        # MP-13 (outside review 2026-12-10): the journaled idempotent
-        # entry point — a re-drive of this payment_id returns the
-        # journaled result instead of extending a second time. The
-        # plain activate_subscription stays for first-party callers
-        # that journal elsewhere (rail path has its own wrapper).
-        sub = activate_subscription_idempotent(
-            wallet=payer,
-            plan_id=result.get('plan_id', ''),
-            product_name=product_name,
-            token=result['token'],
-            tx_hash=tx_hash,
-            payment_id=payment_id,
-            email=customer_email,
-        )
-        result['subscription'] = sub
+    # Subscription activation for monthly billing already ran above,
+    # before any fulfillment side effect (see ORDERING note there).
 
     if not platform_mark_checkout_fulfilled(payment_id):
         logger.warning('[PAYMENTS] %s already fulfilled (fulfillment race)',
