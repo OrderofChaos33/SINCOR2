@@ -2,24 +2,24 @@
   "format": "sincor-ofac-sdn-text/1",
   "source": "OFAC SDN List",
   "source_url": "https://www.treasury.gov/ofac/downloads/sdn.xml",
-  "publication_date": "12/10/2026",
-  "record_count": 19635,
-  "entry_count": 19635,
-  "fetched_at": "2026-12-14T16:12:07.936515+00:00",
+  "publication_date": "12/16/2026",
+  "record_count": 19618,
+  "entry_count": 19618,
+  "fetched_at": "2026-12-17T16:11:37.683958+00:00",
   "encoding": "base64(gzip(utf-8 json))",
   "chunk_count": 3,
   "chunks": [
-    "p20_ofac_sdn.b64.8d15a02f.000.txt",
-    "p20_ofac_sdn.b64.8d15a02f.001.txt",
-    "p20_ofac_sdn.b64.8d15a02f.002.txt"
+    "p20_ofac_sdn.b64.e1f62ae7.000.txt",
+    "p20_ofac_sdn.b64.e1f62ae7.001.txt",
+    "p20_ofac_sdn.b64.e1f62ae7.002.txt"
   ],
   "chunk_bytes": [
     606000,
     606000,
-    83495
+    83027
   ],
-  "payload_bytes_gzip": 962000,
-  "payload_bytes_json": 7396508,
-  "sha256_gzip": "8d15a02f8e20224dea99b5e754737937267b2350fa1fe582852d72dabb6986ca",
-  "sha256_json": "956279a657a5faf8c5af4a83a98cbab6af6fe2b390d3001414b73e3cbb39dab5"
+  "payload_bytes_gzip": 961653,
+  "payload_bytes_json": 7395229,
+  "sha256_gzip": "e1f62ae74b3193d0cc1538b276b4f435303bf0588b2f2e5569856499f5578db1",
+  "sha256_json": "af1bcb040924e77f502f54144e12966bba54418fa73c7ba2a0a525800c31c7f9"
 }
