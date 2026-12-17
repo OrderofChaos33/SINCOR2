@@ -180,7 +180,7 @@ class TestPilotChain:
         order = orders[0]
         assert order["product_name"] == "VENOM Pilot"
         # Loop H2: a human service is confirmed at payment, NOT
-        # delivered — the scope call has not happened yet.
+        # delivered — the written scope has not been confirmed yet.
         assert order["delivery_status"] == "processing"
         metadata = json.loads(order["metadata"])
         assert metadata["postsale_product"] == "venom-pilot"
@@ -192,7 +192,11 @@ class TestPilotChain:
         assert emails[0]["customer_email"] == "buyer@example.com"
         assert emails[0]["customer_name"] == "Jamie Rivera"
         assert "VENOM Pilot" in emails[0]["subject"]
-        assert "scope call" in emails[0]["text_content"]
+        # Zero-call Pilot (2026-12-17): kickoff is arranged in writing
+        # after payment; the confirmation email asks for the written
+        # scope inputs, never a scope call.
+        assert "scope call" not in emails[0]["text_content"]
+        assert "written scope" in emails[0]["text_content"]
 
         lines = _inbox(chain["inbox"])
         assert len(lines) == 1

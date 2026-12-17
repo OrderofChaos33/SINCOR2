@@ -537,7 +537,8 @@ def test_venom_review_tier_contents_redefined(client):
     assert "Insurance on post-fix" not in body
     assert "Ongoing protection*" in body
     assert "for twelve months after the fix" in body
-    assert "One bounded system, fixed in writing on the scope call" in body
+    assert "One bounded system: up to 1,500 lines of Solidity, or 1 core protocol module, fixed in writing before work begins" in body
+    assert "scope call" not in body
     assert "within 30 days of Pilot delivery" in body
     # Setup included, and the quiet terms key renders on the page.
     assert "Setup included" in body

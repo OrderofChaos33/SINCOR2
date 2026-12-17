@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Scope and Triage — VENOM — SINCOR</title>
+<meta name="description" content="Four questions decide the next step: a live scope call, a written reply, or the free VENOM MCP Server Scanner. Answer them and we tell you in writing.">
+<link rel="shortcut icon" href="/static/sincor_favicon.png">
+<link rel="canonical" href="https://getsincor.com/triage">
+<meta property="og:title" content="Scope and Triage — VENOM by SINCOR">
+<meta property="og:description" content="Four questions. One written answer: a scope call, a written next step, or the free scanner.">
+<meta property="og:image" content="https://getsincor.com/static/sincor_og_1200x630.jpg">
+<meta name="theme-color" content="#0a0c10">
+<link rel="stylesheet" href="/static/sincor-pro.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Sora:wght@600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  .tr-hero { padding: 72px 0 20px; position: relative; overflow: hidden; }
+  .tr-eyebrow { display:inline-flex; align-items:center; gap:9px; font-family:"JetBrains Mono",monospace; font-size:12px;
+    letter-spacing:.18em; text-transform:uppercase; color:var(--gold-bright,#e8c877); border:1px solid rgba(212,169,78,.28);
+    border-radius:999px; padding:7px 14px; background:rgba(212,169,78,.06); }
+  .tr-h1 { font-family:var(--font-display,"Sora",sans-serif); font-size:clamp(32px,4.6vw,52px); line-height:1.1;
+    font-weight:800; margin:20px 0 14px; letter-spacing:-.01em; color:#fff; }
+  .tr-h1 .gold { background:linear-gradient(120deg,#f0d38a,#d4a94e 55%,#9a7429); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .tr-lede { font-size:18px; line-height:1.7; color:#aeb6c7; max-width:720px; }
+  .tr-form { max-width:720px; margin:30px 0 10px; border:1px solid rgba(255,255,255,.08);
+    background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,.015)); border-radius:16px; padding:26px; }
+  .tr-field { margin-bottom:20px; }
+  .tr-field label.tr-q { display:block; color:#fff; font-weight:600; font-size:15px; margin-bottom:8px; }
+  .tr-field input[type="text"], .tr-field input[type="email"], .tr-field input[type="date"] {
+    width:100%; box-sizing:border-box; padding:12px 14px; border-radius:10px; border:1px solid rgba(255,255,255,.14);
+    background:rgba(255,255,255,.04); color:#fff; font-size:15px; }
+  .tr-choices { display:flex; flex-wrap:wrap; gap:10px; }
+  .tr-choices label { display:inline-flex; align-items:center; gap:8px; border:1px solid rgba(255,255,255,.14);
+    border-radius:999px; padding:9px 16px; color:#aeb6c7; font-size:14.5px; cursor:pointer; background:rgba(255,255,255,.03); }
+  .tr-choices input { accent-color:#d4a94e; }
+  .tr-error { border:1px solid rgba(255,107,107,.45); background:rgba(255,107,107,.08); color:#ffb3b3;
+    border-radius:12px; padding:14px 18px; max-width:720px; margin:24px 0 0; font-size:14.5px; line-height:1.6; }
+  .tr-result { max-width:720px; margin:30px 0 10px; border:1px solid rgba(61,220,132,.35);
+    background:rgba(61,220,132,.05); border-radius:16px; padding:26px; }
+  .tr-result h2 { font-family:"Sora",sans-serif; color:#fff; font-size:24px; margin:0 0 10px; }
+  .tr-result p { color:#aeb6c7; line-height:1.7; font-size:15.5px; margin:0 0 14px; }
+  .tr-note { font-size:13px; color:#8b93a7; max-width:720px; line-height:1.6; }
+</style>
+</head>
+<body>
+<main class="sp-wrap">
+  <div style="padding-top:22px; display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap">
+    <a href="/" style="display:inline-flex; align-items:center; gap:10px; text-decoration:none">
+      <img src="/static/sincor_favicon.png" alt="SINCOR" width="30" height="30">
+      <span style="font-family:Sora,sans-serif; font-weight:800; letter-spacing:.14em; color:#fff; font-size:14px">SINCOR</span>
+    </a>
+    <div style="display:flex; gap:18px; font-size:13.5px">
+      <a href="/venom" style="color:#aeb6c7; text-decoration:none">VENOM</a>
+      <a href="/venom/pilot" style="color:#aeb6c7; text-decoration:none">Pilot</a>
+      <a href="/pricing" style="color:#aeb6c7; text-decoration:none">Pricing</a>
+    </div>
+  </div>
+
+  <header class="tr-hero">
+    <span class="tr-eyebrow"><span style="width:7px;height:7px;border-radius:50%;background:#3ddc84;box-shadow:0 0 10px #3ddc84"></span> VENOM · Scope and triage</span>
+    <h1 class="tr-h1">Four questions.<br><span class="gold">One written answer.</span></h1>
+    <p class="tr-lede">This form decides the next step before anyone gets on a calendar. If your launch is close, your budget is approved, and you are the decision-maker, you get a live scope call. If your launch is further out or the budget is not approved yet, you start with the free VENOM MCP Server Scanner and written follow-up. Either way, you hear back in writing.</p>
+  </header>
+
+  {% if error %}
+  <div class="tr-error">{{ error }}</div>
+  {% endif %}
+
+  {% if result_class %}
+  <section class="tr-result">
+    <h2>{{ result_heading }}</h2>
+    <p>{{ result_body }}</p>
+    {% if result_class == "ROUTED" %}
+    <a class="sp-btn sp-btn-gold" href="/scan" rel="noopener">Run the free scan →</a>
+    {% elif result_class == "QUALIFIED" %}
+    <a class="sp-btn" href="/venom/pilot" rel="noopener">See the Pilot →</a>
+    {% else %}
+    <a class="sp-btn" href="/venom" rel="noopener">See the reviews →</a>
+    {% endif %}
+  </section>
+  {% else %}
+  <form class="tr-form" method="post" action="/triage">
+    <div class="tr-field">
+      <label class="tr-q" for="tr-name">Your name</label>
+      <input type="text" id="tr-name" name="name" required maxlength="120" autocomplete="name">
+    </div>
+    <div class="tr-field">
+      <label class="tr-q" for="tr-email">Work email</label>
+      <input type="email" id="tr-email" name="email" required maxlength="254" autocomplete="email">
+    </div>
+    <div class="tr-field">
+      <label class="tr-q" for="tr-repo">GitHub repo link, or your contract size</label>
+      <input type="text" id="tr-repo" name="repo" required maxlength="500" placeholder="https://github.com/you/protocol, or about 1,200 lines of Solidity across 3 contracts">
+    </div>
+    <div class="tr-field">
+      <label class="tr-q" for="tr-launch">Target mainnet launch date on Base</label>
+      <input type="date" id="tr-launch" name="launch_date" required>
+    </div>
+    <div class="tr-field">
+      <span class="tr-q" style="display:block; color:#fff; font-weight:600; font-size:15px; margin-bottom:8px">Is budget approved for a security review?</span>
+      <div class="tr-choices">
+        <label><input type="radio" name="budget" value="3500+" required> $3,500+ approved</label>
+        <label><input type="radio" name="budget" value="9500+"> $9,500+ approved</label>
+        <label><input type="radio" name="budget" value="not_approved"> Not yet approved</label>
+      </div>
+    </div>
+    <div class="tr-field">
+      <span class="tr-q" style="display:block; color:#fff; font-weight:600; font-size:15px; margin-bottom:8px">Are you the decision-maker for this engagement?</span>
+      <div class="tr-choices">
+        <label><input type="radio" name="decision_maker" value="yes" required> Yes</label>
+        <label><input type="radio" name="decision_maker" value="no"> No</label>
+      </div>
+    </div>
+    <div class="tr-field">
+      <label class="tr-q" for="tr-notes">What are we looking at? (optional)</label>
+      <input type="text" id="tr-notes" name="notes" maxlength="1000" placeholder="One line is fine: the system, and where the money moves">
+    </div>
+    <button class="sp-btn sp-btn-gold" type="submit">Send the four answers →</button>
+  </form>
+  <p class="tr-note">We read every submission. Nothing here signs you up for anything, and we never ask for private keys or mainnet access.</p>
+  {% endif %}
+</main>
+{% include "_pro_footer.html" %}
+</body>
+</html>

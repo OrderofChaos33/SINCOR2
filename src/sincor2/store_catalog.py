@@ -229,8 +229,8 @@ SKU_PRODUCTS: tuple[dict, ...] = (
             "unauthorized live systems."
         ),
         "includes": (
-            "Pilot — $3,500 · the deep scan + certification: VENOM's complete method run deep across the agreed scope, money paths first; the scope is fixed in writing before work begins (engagements start with a scope call — check out here or write to court@getsincor.com)",
-            "One bounded system, fixed in writing on the scope call",
+            "Pilot — $3,500 · the deep scan + certification: VENOM's complete method run deep across the agreed scope, money paths first; the scope is fixed in writing before work begins (check out here to lock your slot; kickoff is arranged in writing after payment)",
+            "One bounded system: up to 1,500 lines of Solidity, or 1 core protocol module, fixed in writing before work begins",
             "The complete technical manual — the deliverable of both reviews: for every finding, what it is, why it matters, how it would be exploited, full technical detail, long form, everything spelled out; every finding demonstrated with a working proof-of-concept and bound into the Proof Appendix, closing with an honest 'what we did not find' section",
             "SINCOR certification — the manual is certified and signed by the reviewing team that did the work",
             "The fix is included — remediation written by the team that built the attack, re-tested until each proof-of-concept is dead",

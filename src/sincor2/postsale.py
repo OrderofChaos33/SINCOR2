@@ -66,8 +66,9 @@ OFFERS = [
             'you proceed within 30 days of Pilot delivery.'),
         'next_step': (
             'Reply to this email with the system you want reviewed and '
-            'a good time for a 20 minute scope call. That is all I '
-            'need to start.'),
+            'the repo link or code access details. I confirm the '
+            'written scope and your start date in my reply. That is '
+            'all I need to start.'),
     },
     {
         'key': 'venom-flagship',
@@ -88,8 +89,10 @@ OFFERS = [
             'starts with our written retest confirmation, which I send '
             'you personally.'),
         'next_step': (
-            'Reply to this email with the systems in scope and a good '
-            'time for the scope call. That is all I need to start.'),
+            'Reply to this email with the systems in scope and the '
+            'repo links or code access details. I confirm the written '
+            'scope and your start date in my reply. That is all I '
+            'need to start.'),
     },
     {
         'key': 'indie-bite',
@@ -107,8 +110,9 @@ OFFERS = [
             'proof for every finding.'),
         'next_step': (
             'Reply to this email with the system you want reviewed and '
-            'a good time for a short scope call. That is all I need to '
-            'start.'),
+            'the repo link or code access details. I confirm the '
+            'written scope and your start date in my reply. That is '
+            'all I need to start.'),
     },
     {
         'key': 'antivenom-sentinel',

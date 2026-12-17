@@ -177,7 +177,8 @@ def test_venom_page_panel_copy_fixes(venom_html):
     assert "small, precise" not in venom_html
     assert "Glamsterdam" not in venom_html
     assert "EIP-8037" not in venom_html
-    assert "One bounded system, fixed in writing on the scope call" in venom_html
+    assert "One bounded system: up to 1,500 lines of Solidity, or 1 core protocol module, fixed in writing before work begins" in venom_html
+    assert "scope call" not in venom_html
     assert "within 30 days of Pilot delivery" in venom_html
     assert "twelve months of nested defensive swarms" in venom_html
     assert "every ranked finding PoC-tested" in venom_html
