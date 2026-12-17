@@ -714,6 +714,129 @@ def venom_pilot_page():
     return render_template("venom_pilot.html")
 
 
+# Scope & Triage intake (founder directive 2026-12-17): four hard data
+# points gate Court's calendar. A submission is stored as a sales_inquiry
+# lead (the /contact pattern) with its triage class computed here and
+# stored with it. No email is sent by this route; the response page
+# carries the routing message. Only the QUALIFIED class is offered a
+# live scope call, and that offer is Court's explicit design.
+_TRIAGE_BUDGETS = ("3500+", "9500+", "not_approved")
+
+_TRIAGE_MESSAGES = {
+    "QUALIFIED": (
+        "You qualify for a scope call.",
+        "Your launch is close, your budget is approved, and you are the "
+        "decision-maker. We reply within one business day to schedule a "
+        "live scope call.",
+    ),
+    "ROUTED": (
+        "Start with the free scanner.",
+        "Based on your answers, the right first step is the free VENOM "
+        "MCP Server Scanner, our self-serve flow. Your answers are on "
+        "file, and you are on the written follow-up track as your launch "
+        "gets closer.",
+    ),
+    "MIDDLE": (
+        "We reply in writing.",
+        "Your answers are on file. We reply in writing within one "
+        "business day with the next step for your system.",
+    ),
+}
+
+
+def _triage_class(launch: date, budget: str, decision_maker: str) -> str:
+    """Classify one triage submission (Court's gate, 2026-12-17).
+
+    QUALIFIED: launch within 28 days, budget approved, decision-maker.
+    ROUTED: launch more than 60 days out, or no budget approved, or the
+    submitter is not the decision-maker. MIDDLE: everything else.
+    """
+    days = (launch - date.today()).days
+    if days <= 28 and budget in ("3500+", "9500+") and decision_maker == "yes":
+        return "QUALIFIED"
+    if days > 60 or budget == "not_approved" or decision_maker != "yes":
+        return "ROUTED"
+    return "MIDDLE"
+
+
+@bp.route("/triage", methods=["GET", "POST"])
+def triage_page():
+    if request.method == "GET":
+        return render_template("triage.html")
+    name = (request.form.get("name") or "").strip()[:120]
+    email = (request.form.get("email") or "").strip()[:254]
+    repo = (request.form.get("repo") or "").strip()[:500]
+    launch_raw = (request.form.get("launch_date") or "").strip()
+    budget = (request.form.get("budget") or "").strip()
+    decision_maker = (request.form.get("decision_maker") or "").strip().lower()
+    notes = (request.form.get("notes") or "").strip()[:1000]
+    try:
+        launch = datetime.strptime(launch_raw, "%Y-%m-%d").date()
+    except (TypeError, ValueError):
+        launch = None
+    try:
+        from sincor2 import revenue_pipeline
+
+        email_ok = bool(email) and revenue_pipeline.valid_email(email)
+    except Exception:
+        email_ok = "@" in email
+    if (
+        not name
+        or not email_ok
+        or not repo
+        or launch is None
+        or budget not in _TRIAGE_BUDGETS
+        or decision_maker not in ("yes", "no")
+    ):
+        return render_template(
+            "triage.html",
+            error=(
+                "Every field except the last one is required, the email "
+                "must be a working address, and the launch date must be "
+                "a real date."
+            ),
+        ), 400
+    triage_class = _triage_class(launch, budget, decision_maker)
+    detail = (
+        f"[Triage — class: {triage_class}]\n"
+        f"Repo or size: {repo}\n"
+        f"Target Base mainnet launch: {launch_raw}\n"
+        f"Budget approved: {budget}\n"
+        f"Decision-maker: {decision_maker}\n"
+        f"What we are looking at: {notes or '(not provided)'}"
+    )[:4000]
+    # Durable lead first, fail-safe like /contact: a storage problem
+    # never blocks the visitor's routing answer.
+    try:
+        from sincor2 import lead_notify, revenue_pipeline
+
+        lead_id, _err = revenue_pipeline.record_lead(
+            "sales_inquiry",
+            email,
+            name=name,
+            source="triage",
+            detail=detail,
+            meta={
+                "triage_class": triage_class,
+                "launch_date": launch_raw,
+                "budget": budget,
+                "decision_maker": decision_maker,
+                "repo": repo,
+            },
+        )
+        if lead_id:
+            lead_notify.process_lead(lead_id)
+    except Exception as exc:  # pragma: no cover - defensive
+        logger.warning("[TRIAGE] lead capture failed: %s", exc)
+    heading, body = _TRIAGE_MESSAGES[triage_class]
+    return render_template(
+        "triage.html",
+        result_class=triage_class,
+        result_heading=heading,
+        result_body=body,
+    )
+
+
 # Friendly redirects for the section names people type directly. The nav
 # links to the home-page anchors, but a bare /platform or /tokens used to 404.
 @bp.route("/platform")
@@ -854,7 +977,7 @@ _SITEMAP_XML_PATHS = (
     "/terms", "/privacy", "/security", "/shield", "/sitemap", "/seal", "/seal/check", "/blog",
     "/blog/memory-protection", "/blog/agent-spend-mandate", "/store",
     "/store/venom-security-review", "/rewards", "/venom",
-    "/venom/pilot", "/venom/flagship", "/refunds", "/marketplace",
+    "/venom/pilot", "/venom/flagship", "/triage", "/refunds", "/marketplace",
     "/buy", "/earn", "/guides", "/launch/partners", "/pitch", "/scan",
     # Storefront product pages linked from /store (each returns 200).
     "/store/parahelion", "/store/avs-tranching", "/store/bridge-optimizer",
