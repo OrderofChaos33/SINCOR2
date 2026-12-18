@@ -279,6 +279,74 @@ def test_chain_detects_tail_truncation():
     assert rp.verify_chain() is False
 
 
+def test_chain_detects_tail_truncation_with_heads_wipe():
+    """W-264: tail deletion PLUS a wiped heads table must still fail.
+
+    The W-263 anchor held against tail deletion alone, but _connect
+    backfilled heads from the surviving rows whenever the heads table
+    was empty, so wiping referral_chain_heads re-anchored the truncated
+    chain. Heads are never backfilled on connect now.
+    """
+    ref = _ref("wiped@acme.io")
+    rp.credit_engagement(ref["code"], 3_500_00, payment_ref="w-1")
+    rp.mark_reward(ref["code"], "reward_approved", 35_000, "ok")
+    rp.mark_reward(ref["code"], "reward_paid", 35_000, "paid out")
+    assert rp.verify_chain(ref["code"]) is True
+    conn = sqlite3.connect(str(rp._db_path()))
+    n = conn.execute(
+        "DELETE FROM referral_events WHERE code = ? AND event = 'reward_paid'",
+        (ref["code"],),
+    ).rowcount
+    conn.execute("DELETE FROM referral_chain_heads")
+    conn.commit()
+    conn.close()
+    assert n == 1
+    assert rp.verify_chain(ref["code"]) is False
+    assert rp.verify_chain() is False
+
+
+def test_heads_wipe_alone_fails_closed_until_explicit_migration():
+    """W-264: an empty heads table fails closed; only the explicit
+    migration may re-establish heads, and then only from intact rows."""
+    ref = _ref("legacy@acme.io")
+    rp.record_click(ref["code"])
+    assert rp.verify_chain() is True
+    conn = sqlite3.connect(str(rp._db_path()))
+    conn.execute("DELETE FROM referral_chain_heads")
+    conn.commit()
+    conn.close()
+    # verify_chain itself calls _connect; it must not re-anchor.
+    assert rp.verify_chain(ref["code"]) is False
+    assert rp.verify_chain() is False
+    # The operator-run migration fills the missing head from the intact
+    # event rows, and verification passes again.
+    assert rp.migrate_chain_heads() == 1
+    assert rp.verify_chain(ref["code"]) is True
+    assert rp.verify_chain() is True
+    # A second run is a no-op: every code already has a head.
+    assert rp.migrate_chain_heads() == 0
+
+
+def test_migration_never_overwrites_existing_head():
+    """W-264: the migration fills gaps only — a surviving head that no
+    longer matches the events keeps failing verification afterwards."""
+    ref = _ref("anchor@acme.io")
+    rp.record_click(ref["code"])
+    rp.credit_engagement(ref["code"], 3_500_00, payment_ref="a-1")
+    assert rp.verify_chain() is True
+    conn = sqlite3.connect(str(rp._db_path()))
+    conn.execute(
+        "DELETE FROM referral_events WHERE id = "
+        "(SELECT MAX(id) FROM referral_events WHERE code = ?)",
+        (ref["code"],),
+    )
+    conn.commit()
+    conn.close()
+    assert rp.verify_chain(ref["code"]) is False
+    assert rp.migrate_chain_heads() == 0
+    assert rp.verify_chain(ref["code"]) is False
+
+
 def test_chain_detects_whole_code_truncation():
     """W-263: deleting every event of a code leaves a dangling head."""
     ref = _ref("gone@acme.io")
