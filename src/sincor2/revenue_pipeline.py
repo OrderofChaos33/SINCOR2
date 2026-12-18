@@ -299,23 +299,53 @@ def _connect() -> sqlite3.Connection:
         conn.execute(
             "ALTER TABLE referrals ADD COLUMN second_credited_cents INTEGER NOT NULL DEFAULT 0"
         )
-    # W-263 backfill: a DB that predates referral_chain_heads gets its heads
-    # established from the current event rows exactly once (only while the
-    # heads table is completely empty). From then on _append_event maintains
-    # the heads and verify_chain compares against them, so deleting tail
-    # events from referral_events alone is detected.
-    if conn.execute("SELECT COUNT(*) AS n FROM referral_chain_heads").fetchone()["n"] == 0:
+    # W-264: referral_chain_heads is NEVER backfilled here. An earlier
+    # W-263 backfill re-established heads from the current event rows
+    # whenever the heads table was completely empty, which let a DB-write
+    # attacker delete tail events (e.g. a reward_paid record) AND wipe
+    # referral_chain_heads, then have the truncated chain silently
+    # re-anchored on the next connect — verify_chain passed and the
+    # deletion was undetectable. Heads are now established only by
+    # _append_event (atomically, as events are appended) or by the
+    # explicit one-time migrate_chain_heads() below, run deliberately by
+    # an operator on a legacy DB whose event rows are trusted. An empty
+    # or wiped heads table therefore fails closed in verify_chain:
+    # events with no committed head cannot be vouched for.
+    return conn
+
+
+def migrate_chain_heads() -> int:
+    """Explicit one-time migration: establish chain heads for legacy DBs.
+
+    For every code that has rows in ``referral_events`` but no row in
+    ``referral_chain_heads``, commit the head (tail hash + event count)
+    computed from the CURRENT event rows. Returns the number of heads
+    established. Existing heads are never overwritten, so this cannot
+    re-anchor a chain whose head survived — it only fills gaps.
+
+    This trusts the event rows present at run time, by design: it exists
+    for DBs created before referral_chain_heads existed (pre-W-263),
+    whose events predate the anchor. Run it once, deliberately, at
+    upgrade time — never implicitly on connect (W-264).
+    """
+    established = 0
+    with _connect() as conn:
         for row in conn.execute("SELECT DISTINCT code FROM referral_events").fetchall():
             code = row["code"]
+            if conn.execute(
+                "SELECT 1 FROM referral_chain_heads WHERE code = ?", (code,)
+            ).fetchone():
+                continue
             count = conn.execute(
                 "SELECT COUNT(*) AS n FROM referral_events WHERE code = ?", (code,)
             ).fetchone()["n"]
             conn.execute(
-                "INSERT OR IGNORE INTO referral_chain_heads (code, head_hash, event_count) "
+                "INSERT INTO referral_chain_heads (code, head_hash, event_count) "
                 "VALUES (?,?,?)",
                 (code, _chain_tail(conn, code), int(count)),
             )
-    return conn
+            established += 1
+    return established
 
 
 def _sha(*parts: str) -> str:
@@ -341,6 +371,10 @@ def verify_chain(code: Optional[str] = None) -> bool:
     kept outside the events table (W-263). Deleting tail events (for
     example a ``reward_paid`` record) leaves the surviving rows linking
     cleanly but no longer matching the committed head, so it fails here.
+    Wiping the heads table fails closed too (W-264): a code with events
+    but no committed head cannot be vouched for, and ``_connect`` never
+    re-derives heads from the surviving rows — only the explicit
+    ``migrate_chain_heads()`` may establish a missing head.
     """
     with _connect() as conn:
         rows = conn.execute(
