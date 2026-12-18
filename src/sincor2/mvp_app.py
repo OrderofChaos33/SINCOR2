@@ -1430,6 +1430,20 @@ from sincor2.blueprints.store import store_bp as _store_bp
 
 app.register_blueprint(_store_bp)
 
+# AntiVenom browser extension: /antivenom product page, /antivenom/privacy,
+# /antivenom/activate seat binding, and the admin-gated license issue
+# route. PAYPAL COMPLETION INTEGRATION POINT: store checkout runs on
+# hosted PayPal links, so this app has no server-side capture callback;
+# a confirmed capture for an AntiVenom Extension catalog item is turned
+# into an unbound license key by calling
+# sincor2.antivenom_licenses.issue_license_for_completed_order (directly,
+# or through POST /antivenom/admin/issue-license) and surfacing the
+# returned key on the confirmation page / receipt. See
+# blueprints/antivenom.py for the full note.
+from sincor2.blueprints.antivenom import antivenom_bp as _antivenom_bp
+
+app.register_blueprint(_antivenom_bp)
+
 # Free public VENOM scan: /scan — upload code/config, get a secrets-
 # exposure rating + findings + the Pilot upsell. Static analysis only;
 # uploads are read in memory and never stored (see blueprints/scan.py).
