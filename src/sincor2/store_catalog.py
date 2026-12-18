@@ -1204,4 +1204,157 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         "assure": _ENGAGEMENT_ASSURE,
         "next_steps": ("parahelion",),
     },
+    # ---------------- AntiVenom browser extension (paid tiers) ----------------
+    # The AntiVenom Chrome extension's paid tiers, sold on the dedicated
+    # product page at /antivenom (blueprints/antivenom.py) and licensed
+    # through sincor2.antivenom_licenses. These are a different product
+    # from the ANTIVENOM Sentinel / Warden / Apex subscription options
+    # inside the P53 VENOM record above: those are a monitoring service,
+    # these are per-device extension licenses. Names are distinct on
+    # purpose and must stay that way.
+    # Every price here sits under the $3,500 public-listing floor, so
+    # all three records are "listed": False per the standing floor rule:
+    # recorded and resolvable (the /antivenom page and the license
+    # service read them through storefront.checkout_options /
+    # storefront.get_product), never rendered on the /store index.
+    # No PayPal payment link is recorded for these yet: the checkout
+    # options carry their env var names with an empty recorded URL, so
+    # they resolve to the honest disabled state until the founder sets
+    # SINCOR_STORE_PAYPAL_AVX_* to the issued links. Do not invent a
+    # link here.
+    {
+        "slug": "antivenom-extension-solo-pro",
+        "sku": "AVX-SOLO",
+        "listed": False,
+        "license_tier": "SOLO_PRO",
+        "name": "AntiVenom Extension Solo Pro",
+        "tagline": "Active Block mode for one browser profile: injections stripped and secrets redacted before they send.",
+        "category": "Security reviews",
+        "format": "Browser extension license · per device · annual or monthly",
+        "who": "Individuals who paste into AI chats for work and want blocking, not just warnings.",
+        # Single-price catalog field: the annual price. The monthly
+        # option ($6/device) is the second checkout option below.
+        "price_usd": 60,
+        "price_display": "$60/yr",
+        "price_qualifier": "USD · per device · billed annually · monthly billing $6/device",
+        "blurb": (
+            "Solo Pro is the paid tier of the AntiVenom browser extension for one "
+            "device. The free Community Audit tier detects and logs hidden prompt "
+            "injections and would-be secret leaks. Solo Pro adds Active Block mode: "
+            "injected content is stripped and detected secrets are replaced with "
+            "[REDACTED_BY_ANTIVENOM] before the text is sent, plus optional scanning "
+            "on sites you grant in Chrome yourself, a 90 day local log, and CSV export."
+        ),
+        "includes": (
+            "One license seat: one Chrome profile on one device",
+            "Active Block mode with inline redaction",
+            "Optional scanning on any site, granted by you in Chrome",
+            "90 day local audit log, CSV export",
+            "License key delivered at checkout; activate at getsincor.com/antivenom/activate",
+        ),
+        "note": (
+            "Detection is pattern and entropy based: it will miss some things and "
+            "flag some harmless text. The extension collects nothing and makes no "
+            "network calls; scanning and license checks run on your device."
+        ),
+        "checkout": (
+            _paypal_unlisted("SINCOR_STORE_PAYPAL_AVX_SOLO_ANNUAL", "", "Buy Solo Pro, annual", "$60/yr · per device"),
+            _paypal_unlisted("SINCOR_STORE_PAYPAL_AVX_SOLO_MONTHLY", "", "Buy Solo Pro, monthly", "$6/mo · per device"),
+        ),
+        "badges": _PAYPAL_BADGES,
+        "assure": (
+            "License key issued at checkout, one seat per Chrome profile",
+            "Secure checkout via PayPal",
+            "Sold direct by SINCOR Business Solutions LLC",
+        ),
+        "next_steps": ("antivenom-extension-team-pro",),
+    },
+    {
+        "slug": "antivenom-extension-team-pro",
+        "sku": "AVX-TEAM",
+        "listed": False,
+        "license_tier": "TEAM_PRO",
+        "min_seats": 3,
+        "name": "AntiVenom Extension Team Pro",
+        "tagline": "Active Block for a team: per-device licenses, JSON and CSV audit export, a year of local log.",
+        "category": "Security reviews",
+        "format": "Browser extension license · per device · 3 device minimum · annual or monthly",
+        "who": "Teams whose people paste into AI chats daily and who need the audit log as evidence.",
+        # Single-price catalog field: the annual per-device price. The
+        # monthly option ($10/device) is the second checkout option.
+        "price_usd": 96,
+        "price_display": "$96/yr per device",
+        "price_qualifier": "USD · per device · billed annually · monthly billing $10/device · 3 device minimum",
+        "blurb": (
+            "Team Pro is the AntiVenom browser extension licensed per device for a "
+            "team, with a 3 device minimum. It carries everything in Solo Pro, plus "
+            "JSON and CSV team audit export and 1 year of local log retention. Each "
+            "seat binds to one Chrome profile; one key carries the seats you buy and "
+            "each profile activates with its own device code."
+        ),
+        "includes": (
+            "Per-device license seats on one key, 3 device minimum",
+            "Everything in Solo Pro: Active Block mode with inline redaction",
+            "JSON and CSV team audit export",
+            "1 year local audit log retention",
+            "License key delivered at checkout; each device activates at getsincor.com/antivenom/activate",
+        ),
+        "note": (
+            "Seat enforcement for a local-only extension is binding plus expiry, "
+            "not live revocation. The extension collects nothing and makes no "
+            "network calls; scanning and license checks run on each device."
+        ),
+        "checkout": (
+            _paypal_unlisted("SINCOR_STORE_PAYPAL_AVX_TEAM_ANNUAL", "", "Buy Team Pro, annual", "$96/yr · per device · 3 device minimum"),
+            _paypal_unlisted("SINCOR_STORE_PAYPAL_AVX_TEAM_MONTHLY", "", "Buy Team Pro, monthly", "$10/mo · per device · 3 device minimum"),
+        ),
+        "badges": _PAYPAL_BADGES,
+        "assure": (
+            "One key, one seat per Chrome profile, seats set by quantity at checkout",
+            "Secure checkout via PayPal",
+            "Sold direct by SINCOR Business Solutions LLC",
+        ),
+        "next_steps": ("antivenom-extension-enterprise",),
+    },
+    {
+        "slug": "antivenom-extension-enterprise",
+        "sku": "AVX-ENT",
+        "listed": False,
+        "license_tier": "ENTERPRISE_DOMAIN",
+        "name": "AntiVenom Extension Enterprise",
+        "tagline": "The AntiVenom extension across a whole organization, under an annual agreement.",
+        "category": "Security reviews",
+        "format": "Browser extension license · annual agreement · priced per device band",
+        "who": "Organizations rolling the extension out past a single team.",
+        "price_usd": 499,
+        "price_display": "$499/mo",
+        "price_qualifier": "USD · per month · up to 100 devices · annual agreement",
+        "blurb": (
+            "Enterprise licenses the AntiVenom browser extension for an organization "
+            "under an annual agreement. Price bands: 499 dollars per month for up to "
+            "100 devices, 999 dollars per month for up to 500 devices, and 2,499 "
+            "dollars per month for up to 2,000 devices. Everything in Team Pro is "
+            "included. Wider rollout items such as SSO seat enforcement, Chrome "
+            "policy force install, centralized policy, and SIEM and webhook alerts "
+            "are scope for the agreement, agreed in writing and set up with our team "
+            "before rollout; they are not self-serve features of the extension today."
+        ),
+        "includes": (
+            "Everything in Team Pro, across the device band in your agreement",
+            "Base band: up to 100 devices at $499/mo; 500 devices at $999/mo; 2,000 devices at $2,499/mo",
+            "License keys issued manually under the signed agreement",
+            "Agreement scope items are set up with our team before rollout, per the written agreement",
+        ),
+        "note": (
+            "Enterprise is sold under an annual agreement, not self-serve checkout: "
+            "the checkout option below is an email request to start that conversation."
+        ),
+        "checkout": (_invoice("AVX-ENT"),),
+        "badges": _PAYPAL_BADGES,
+        "assure": (
+            "Annual agreement, scope agreed in writing before rollout",
+            "Sold direct by SINCOR Business Solutions LLC",
+        ),
+        "next_steps": ("parahelion",),
+    },
 )

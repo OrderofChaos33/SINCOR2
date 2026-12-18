@@ -226,11 +226,12 @@ INVOICE_SLUGS = (
 def test_catalog_has_no_excluded_skus():
     skus = {p.get("sku") for p in _storefront.ALL_PRODUCTS}
     assert not (skus & EXCLUDED_SKUS)
-    # 3 template products + 31 SKU products (PARAHELION added 2026-12-03).
+    # 3 template products + 34 SKU products (PARAHELION added 2026-12-03;
+    # the three AntiVenom Extension records added 2026-12-17).
     # Nothing is ever deleted for the listing floor — records move
     # between ALL_PRODUCTS and LISTED_PRODUCTS only.
-    assert len(_storefront.ALL_PRODUCTS) == 34
-    assert len(_storefront.SKU_PRODUCTS) == 31
+    assert len(_storefront.ALL_PRODUCTS) == 37
+    assert len(_storefront.SKU_PRODUCTS) == 34
 
 
 def test_every_product_page_renders_with_its_price(client):
@@ -356,6 +357,9 @@ UNLISTED_UNDER_FLOOR = (
     "sinax-licensing",  # $1,149 per seat per year
     "ifd-intelligence",  # $49 report / $149/mo plan
     "agent-fleet-subscriptions",  # $297/$997/$2,997 per month
+    "antivenom-extension-solo-pro",  # $60/yr or $6/mo per device
+    "antivenom-extension-team-pro",  # $96/yr or $10/mo per device
+    "antivenom-extension-enterprise",  # $499/mo base band, agreement sale
 )
 
 
@@ -407,8 +411,8 @@ def test_venom_page_publicly_names_roving_tiers(client):
 
 
 def test_nothing_listed_under_3500(client):
-    # 34 records in the data; exactly the 8 sub-floor products unlisted.
-    assert len(_storefront.ALL_PRODUCTS) == 34
+    # 37 records in the data; exactly the 11 sub-floor products unlisted.
+    assert len(_storefront.ALL_PRODUCTS) == 37
     assert len(_storefront.LISTED_PRODUCTS) == 26
     unlisted = {
         p["slug"] for p in _storefront.ALL_PRODUCTS if not p.get("listed", True)

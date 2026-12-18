@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AntiVenom Extension - SINCOR</title>
+<meta name="description" content="AntiVenom is a Chrome extension that scans AI chats locally for hidden prompt injections and for secrets about to be pasted in. Free audit mode shows you what it finds. Paid mode blocks it before it sends.">
+<link rel="shortcut icon" href="/static/sincor_favicon.png">
+<link rel="stylesheet" href="/static/sincor-pro.css">
+<style>
+.av-wrap { max-width: 860px; margin: 0 auto; padding: 48px 20px 84px; }
+.av-wrap h1 { font-size: clamp(30px, 4.4vw, 46px); line-height: 1.12; margin: 0 0 14px; }
+.av-wrap h2 { font-size: 24px; margin: 40px 0 12px; }
+.av-wrap h3 { font-size: 18px; margin: 22px 0 8px; }
+.av-wrap p, .av-wrap li { font-size: 16px; line-height: 1.65; }
+.av-lede { font-size: 18px; }
+.av-actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 22px 0 8px; }
+.av-btn { display: inline-block; padding: 12px 20px; border-radius: 10px; border: 1px solid var(--gold-hairline, #8a6d2f); text-decoration: none; }
+.av-tier { border: 1px solid var(--line, #2a2f3a); border-radius: 12px; padding: 20px 22px; margin: 16px 0; }
+.av-tier ul { margin: 8px 0; }
+.av-disabled { opacity: 0.55; }
+.av-note { font-size: 13.5px; }
+</style>
+</head>
+<body>
+<main class="av-wrap">
+
+<p><a href="/">Back to SINCOR</a></p>
+
+<h1>Stop secrets and hidden instructions before they reach the AI.</h1>
+<p class="av-lede">AntiVenom is a Chrome extension that scans AI chats locally for hidden prompt injections and for API keys, private keys, and personal data about to be pasted in. Free audit mode shows you what it finds. Paid mode blocks it before it sends.</p>
+<div class="av-actions">
+  <a class="av-btn" href="#">Add to Chrome, free</a>
+  <a class="av-btn" href="#pricing">See pricing</a>
+</div>
+<p class="av-note">No account for the free tier. Nothing you type or read is sent to us. Scanning runs on your device.</p>
+
+<h2>The two problems</h2>
+<h3>Problem one: hidden instructions</h3>
+<p>Pages, documents, and code can carry text that people cannot see and AI tools can: invisible Unicode characters, hidden page elements, and instruction patterns written to hijack an AI reading the content. When that content reaches an AI chat, the hidden text can try to override instructions or pull data out.</p>
+<h3>Problem two: the paste</h3>
+<p>API keys, tokens, private keys, customer records, and personal data get pasted into ChatGPT, Claude, Gemini, Copilot, and GitHub every working day. Most of it is accidental. Once it is sent, it is out of your hands.</p>
+
+<h2>How it works</h2>
+<p>Three steps, all local:</p>
+<ol>
+  <li>Scan. On the five supported sites, AntiVenom scans page text for invisible Unicode smuggling, hidden content, and prompt injection patterns, and scans your pastes and submissions for keys, tokens, and personal data patterns using pattern matching and entropy analysis.</li>
+  <li>Act. In audit mode, detections are logged and shown to you. In Active Block mode, injected content is stripped and detected secrets are replaced with [REDACTED_BY_ANTIVENOM] before the text is sent.</li>
+  <li>Prove. Every detection goes into a local audit log chained with SHA-256 hashes. Export it as JSON or CSV for your records, and verify the chain in the panel to show the log has not been edited.</li>
+</ol>
+
+<h2>What it detects</h2>
+<ul>
+  <li>Invisible Unicode smuggling: zero width and tag block characters</li>
+  <li>Hidden page injection: text concealed by page styling</li>
+  <li>System prompt override patterns and crafted exfiltration links</li>
+  <li>AWS keys, OpenAI and Anthropic style keys, bearer JWTs, private keys</li>
+  <li>US Social Security numbers and other personal data patterns</li>
+  <li>High entropy tokens shaped like secrets</li>
+</ul>
+<p>Detection is pattern and entropy based. It will miss some things and flag some harmless text. The FAQ below says this in full, because a guardrail you understand beats a promise nobody can keep.</p>
+
+<h2>Privacy</h2>
+<p>AntiVenom collects nothing. No analytics, no telemetry, no network calls in the extension. Your prompts, pages, and detections never leave your browser. The audit log stores masked snippets only and stays on your device unless you export it yourself.</p>
+<p>Full policy: <a href="/antivenom/privacy">getsincor.com/antivenom/privacy</a></p>
+
+<h2 id="pricing">Pricing</h2>
+
+<div class="av-tier">
+  <h3>Community Audit: free forever</h3>
+  <p>Audit mode on ChatGPT, Claude, Gemini, Copilot, and GitHub. 7 day local log. One Chrome profile. No account.</p>
+  <div class="av-actions"><a class="av-btn" href="#">Add to Chrome, free</a></div>
+</div>
+
+{% for tier in tiers %}
+<div class="av-tier">
+  <h3>{{ tier.name }}</h3>
+  <p>{{ tier.price_line }}</p>
+  <p>{{ tier.blurb }}</p>
+  <ul>
+    {% for item in tier.includes %}<li>{{ item }}</li>{% endfor %}
+  </ul>
+  <div class="av-actions">
+    {% for opt in tier.options %}
+      {% if opt.kind == "paypal" and opt.enabled %}
+      <a class="av-btn" href="{{ opt.url }}">{{ opt.label }}: {{ opt.detail }}</a>
+      {% elif opt.kind == "invoice" %}
+      <a class="av-btn" href="{{ opt.url }}">Talk to us about Enterprise</a>
+      {% else %}
+      <span class="av-btn av-disabled">{{ opt.label }}: {{ opt.detail }} (checkout opens when the payment link is configured)</span>
+      {% endif %}
+    {% endfor %}
+  </div>
+</div>
+{% endfor %}
+
+<p class="av-note">Paid tiers are sold by SINCOR Business Solutions LLC on this site and paid through PayPal. Google and the Chrome Web Store do not process these payments. You get a license key at checkout; paste it into the extension side panel to turn on your tier. One license seat covers one Chrome profile.</p>
+<p class="av-note">Price testing note: during launch we test price presentation on this page for new buyers. The price you are quoted at checkout is the price you keep for that purchase.</p>
+
+<h2>FAQ</h2>
+<h3>Does AntiVenom send my data anywhere?</h3>
+<p>No. The extension makes no network calls. Scanning, logging, and license checks all run on your device. If you export your audit log, you choose where it goes.</p>
+<h3>Which sites does it cover?</h3>
+<p>ChatGPT, Claude, Gemini, Microsoft Copilot, and GitHub are built in. Solo Pro and above can extend scanning to other sites, but only when you grant that permission in Chrome yourself. The extension never asks for it on its own.</p>
+<h3>What does the free tier actually do?</h3>
+<p>It detects and logs. You see hidden injections and would be leaks in the side panel, with a 7 day local log. It does not block or redact. Blocking, redaction, longer history, and export are the paid tiers.</p>
+<h3>Will it catch everything?</h3>
+<p>No. Detection is pattern and entropy based. New injection tricks and unusual secret formats can get through, and ordinary text can occasionally be flagged. AntiVenom is a guardrail for the browser AI surface, not a replacement for your security team, your DLP platform, or your own review.</p>
+<h3>How does the license key work?</h3>
+<p>Checkout gives you a signed key. Open the extension side panel, copy the short device code it shows, and enter both on the <a href="/antivenom/activate">activation page</a>. The server binds the key to that device code and returns a bound key, which you paste into the panel. The extension verifies it locally. One seat, one Chrome profile.</p>
+<h3>What happens if my subscription lapses?</h3>
+<p>The extension returns to free audit mode. Your settings stay, your exported files stay yours, and the local log prunes to the free 7 day window. Renewing gives you a new key to paste in.</p>
+<h3>What are the refund terms?</h3>
+<p>If a paid tier does not work on your machine and we cannot fix it, ask within 14 days of purchase for a refund through the support link on this page. Refunds return through PayPal to the original payment method.</p>
+<h3>Is this the same as the ANTIVENOM subscriptions on this site?</h3>
+<p>No. Sentinel, Warden, and Apex are a separate monitoring service. This page is only about the AntiVenom browser extension.</p>
+
+<h2>Your team is pasting into AI chats today</h2>
+<p>See what AntiVenom finds this week, free.</p>
+<div class="av-actions"><a class="av-btn" href="#">Add to Chrome, free</a></div>
+
+<p class="av-note">AntiVenom is a product of SINCOR Business Solutions LLC.<br>
+Privacy: <a href="/antivenom/privacy">getsincor.com/antivenom/privacy</a><br>
+Support: use the contact route on this page.</p>
+
+</main>
+</body>
+</html>

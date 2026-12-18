@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Activate AntiVenom - SINCOR</title>
+<link rel="shortcut icon" href="/static/sincor_favicon.png">
+<link rel="stylesheet" href="/static/sincor-pro.css">
+<style>
+.av-wrap { max-width: 680px; margin: 0 auto; padding: 48px 20px 84px; }
+.av-wrap h1 { font-size: 32px; margin: 0 0 14px; }
+.av-wrap p, .av-wrap li { font-size: 16px; line-height: 1.65; }
+.av-wrap label { display: block; margin: 18px 0 6px; font-size: 15px; }
+.av-wrap textarea, .av-wrap input { width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 8px; font-size: 15px; }
+.av-btn { display: inline-block; margin-top: 20px; padding: 12px 22px; border-radius: 10px; font-size: 16px; cursor: pointer; }
+.av-result { border: 1px solid var(--line, #2a2f3a); border-radius: 12px; padding: 18px 20px; margin: 22px 0; }
+.av-result textarea { width: 100%; box-sizing: border-box; min-height: 110px; padding: 10px 12px; border-radius: 8px; font-size: 14px; }
+.av-error { border: 1px solid #a33; }
+</style>
+</head>
+<body>
+<main class="av-wrap">
+
+<p><a href="/antivenom">Back to AntiVenom</a></p>
+
+<h1>Activate your AntiVenom license</h1>
+<p>Two steps, both done by you. Nothing is transmitted by the extension itself.</p>
+<ol>
+  <li>Open the AntiVenom side panel in Chrome and copy the device code it shows for this profile.</li>
+  <li>Paste your license key and that device code below. The server binds one seat of your license to that device code and returns a bound key. Paste the bound key into the side panel to turn on your tier.</li>
+</ol>
+<p>One seat covers one Chrome profile. A key with more seats can be activated once per profile until its seats are used.</p>
+
+{% if bound_key %}
+<div class="av-result">
+  <p>Your seat is bound. Copy this bound key and paste it into the AntiVenom side panel:</p>
+  <textarea readonly onclick="this.select()">{{ bound_key }}</textarea>
+  <p>Tier: {{ payload.tier }}. Seats on this license: {{ payload.seats }}. This key expires at {{ payload.expiresAt }} (epoch milliseconds, as carried in the key).</p>
+</div>
+{% endif %}
+
+{% if error %}
+<div class="av-result av-error">
+  <p>Activation did not go through: {{ error }}</p>
+  <p>Check that the key is complete and the device code matches the profile you want to bind, then try again. If it still fails, use the support route on the <a href="/antivenom">product page</a>.</p>
+</div>
+{% endif %}
+
+<form method="post" action="/antivenom/activate">
+  <label for="license_key">License key</label>
+  <textarea id="license_key" name="license_key" required placeholder="Paste the license key from your checkout"></textarea>
+  <label for="fingerprint_code">Device code (fingerprint code from the side panel)</label>
+  <input id="fingerprint_code" name="fingerprint_code" type="text" required placeholder="The code shown in your side panel">
+  <button class="av-btn" type="submit">Bind this seat and get my bound key</button>
+</form>
+
+<p>Lost your key? A key can be reissued to the email used at purchase. Use the support route on the <a href="/antivenom">product page</a> and we will reissue it to that email.</p>
+
+</main>
+</body>
+</html>
