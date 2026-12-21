@@ -1,0 +1,12 @@
+[Unit]
+Description=Run sincor-layer3-scan every 5m
+
+[Timer]
+OnBootSec=2m
+OnUnitActiveSec=5m
+AccuracySec=30s
+Persistent=true
+Unit=sincor-layer3-scan.service
+
+[Install]
+WantedBy=timers.target

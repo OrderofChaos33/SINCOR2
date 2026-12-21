@@ -1,0 +1,652 @@
+# SINCOR full job board - cloned from the Muse scheduler 2026-12-20
+# Every job that was running on the Muse subscription, with its cadence and
+# its full instruction body in jobs/<id>.md. Nothing essential lives only
+# inside Muse anymore. Deterministic jobs also have runnable scripts and
+# systemd timers in standalone-runner/.
+# Jobs exported: 117 (enabled: 117)
+jobs:
+  - id: accountability-check-daily
+    title: "Accountability check \u2014 every 12h, verified numbers + commitments ledger"
+    schedule: interval@12h
+    enabled: true
+    owner: goal:sincor-agent-marketplace-adoption-push
+    body_file: jobs/accountability-check-daily.md
+  - id: accountability-snapshot-daily
+    title: "Accountability snapshot \u2014 daily 08:30"
+    schedule: daily@09:19:12
+    enabled: true
+    owner: goal:sincor-complete-build-out
+    body_file: jobs/accountability-snapshot-daily.md
+  - id: action-pace-tracker
+    title: "Action pace tracker \u2014 5-minute dial vs yesterday"
+    schedule: interval@5m
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/action-pace-tracker.md
+  - id: agent-activity-report-daily
+    title: "Agent activity report \u2014 daily 8 AM, concise, growth vs yesterday"
+    schedule: daily@08:00:00
+    enabled: true
+    owner: goal:sincor-agent-marketplace-adoption-push
+    body_file: jobs/agent-activity-report-daily.md
+  - id: agent-infra-dev-watch
+    title: "Agent-infra developer watch"
+    schedule: daily@08:00:00
+    enabled: true
+    owner: goal:agent-infra-partnership-outreach
+    body_file: jobs/agent-infra-dev-watch.md
+  - id: agent-menu-experience-refresh
+    schedule: daily@07:37:46
+    enabled: true
+    owner: space:agent-menu
+    body_file: jobs/agent-menu-experience-refresh.md
+  - id: agentic-edge-driver
+    title: "Agentic Edge Acquisition \u2014 program driver"
+    schedule: interval@10m
+    enabled: true
+    owner: goal:agentic-edge-acquisition-program
+    body_file: jobs/agentic-edge-driver.md
+  - id: airdrop-watch-weekly
+    title: "Airdrop watch \u2014 weekly Monday scan, auto-prepare qualifying drops"
+    schedule: weekly@Mon-08:21:27
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/airdrop-watch-weekly.md
+  - id: antivenom-watcher
+    title: "ANTIVENOM change watcher \u2014 hourly read-only scope polls"
+    schedule: interval@1h
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/antivenom-watcher.md
+  - id: audit-pool-watch
+    title: "Audit rewards + bounty pool low-balance watch"
+    schedule: daily@08:22:00
+    enabled: true
+    owner: goal:sincor-agent-marketplace-adoption-push
+    body_file: jobs/audit-pool-watch.md
+  - id: auditor-rigorous-testing
+    title: "Auditor rigorous testing \u2014 6h rounds to Thu presentation"
+    schedule: interval@6h
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/auditor-rigorous-testing.md
+  - id: base-bounty-scan-24-7
+    title: "Base bounty & audit-market scan \u2014 24/7 lead finding + outreach queue"
+    schedule: interval@1h
+    enabled: true
+    owner: goal:agent-infra-partnership-outreach
+    body_file: jobs/base-bounty-scan-24-7.md
+  - id: bounty-scout-web
+    title: "Bounty scout \u2014 web2+web3 sweep every 4h, routed discoveries"
+    schedule: interval@4h
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/bounty-scout-web.md
+  - id: bounty-watch-daily
+    title: "Daily bounty watch (Metric filing + Blockchain IQ payout)"
+    schedule: daily@09:22:00
+    enabled: true
+    owner: goal:agent-infra-partnership-outreach
+    body_file: jobs/bounty-watch-daily.md
+  - id: buildout-24-7
+    title: "Build-out driver \u2014 24/7 wave loop"
+    schedule: interval@1h
+    enabled: true
+    owner: goal:sincor-complete-build-out
+    body_file: jobs/buildout-24-7.md
+  - id: cad-google-weekly
+    title: "CAD Google listing \u2014 weekly announcement + photo staging"
+    schedule: weekly@Mon-09:48:08
+    enabled: true
+    owner: goal:facebook-pages-content-operation
+    body_file: jobs/cad-google-weekly.md
+  - id: cad-marketplace-reply-watch
+    title: "CAD Marketplace reply watch"
+    schedule: interval@15m
+    enabled: true
+    owner: goal:facebook-pages-content-operation
+    body_file: jobs/cad-marketplace-reply-watch.md
+  - id: card-integrity-daily
+    title: "Card-integrity daily check \u2014 07:15, before the master report"
+    schedule: daily@07:15:00
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/card-integrity-daily.md
+  - id: cfo-monthly-report
+    title: "CFO monthly runway-vs-model report + joint board pass"
+    schedule: monthly@1-08:22:00
+    enabled: true
+    owner: goal:sincor-agent-marketplace-adoption-push
+    body_file: jobs/cfo-monthly-report.md
+  - id: cfo-weekly-flash
+    title: "CFO weekly runway flash (five lines)"
+    schedule: weekly@Mon-07:22:00
+    enabled: true
+    owner: goal:sincor-agent-marketplace-adoption-push
+    body_file: jobs/cfo-weekly-flash.md
+  - id: cnp-upgrades-24-7
+    title: "CNP upgrades builder \u2014 24/7 workstream loop"
+    schedule: interval@2h
+    enabled: true
+    owner: goal:sincor-complete-build-out
+    body_file: jobs/cnp-upgrades-24-7.md
+  - id: commit-engine-daily
+    title: "Commit engine \u2014 daily 09:00, 10 quality commits"
+    schedule: daily@09:07:28
+    enabled: true
+    owner: goal:sincor-complete-build-out
+    body_file: jobs/commit-engine-daily.md
+  - id: crm-daily-ops
+    title: "CRM daily ops \u2014 the factory floor report"
+    schedule: daily@08:21:27
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/crm-daily-ops.md
+  - id: crm-sync-30m
+    title: "CRM sync \u2014 every 30m, lead bank \u2192 CRM with seat assignment"
+    schedule: interval@15m
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/crm-sync-30m.md
+  - id: cron-board-audit-daily
+    title: "Cron board audit \u2014 daily job/run counts from scheduler records"
+    schedule: daily@07:50:00
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/cron-board-audit-daily.md
+  - id: cto-weekly-pass
+    title: "CTO wrapper weekly compute/infra deep pass"
+    schedule: weekly@Wed-07:22:00
+    enabled: true
+    owner: goal:sincor-agent-marketplace-adoption-push
+    body_file: jobs/cto-weekly-pass.md
+  - id: curation-discover-directories
+    title: "Curation Lane B discovery \u2014 directories (CoinGecko, DeFiLlama, RootData, BaseScan), every 30m"
+    schedule: interval@30m
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/curation-discover-directories.md
+  - id: curation-discover-forums
+    title: "Curation Lane D discovery \u2014 grant forums + funding announcements, every 30m"
+    schedule: interval@30m
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/curation-discover-forums.md
+  - id: curation-discover-listings
+    title: "Curation Lane C discovery \u2014 exchange listings + community surfaces, every 30m"
+    schedule: interval@30m
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/curation-discover-listings.md
+  - id: curation-discover-official
+    title: "Curation Lane A discovery \u2014 official sources (sites, GitHub, YC), every 30m"
+    schedule: interval@30m
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/curation-discover-official.md
+  - id: curation-verify-directories
+    title: "Curation Lane B verify \u2014 bank from directory candidates, every 10m"
+    schedule: interval@10m
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/curation-verify-directories.md
+  - id: curation-verify-forums
+    title: "Curation Lane D verify \u2014 bank from forum/funding candidates, every 10m"
+    schedule: interval@10m
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/curation-verify-forums.md
+  - id: curation-verify-listings
+    title: "Curation Lane C verify \u2014 bank from listing/community candidates, every 10m"
+    schedule: interval@10m
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/curation-verify-listings.md
+  - id: curation-verify-official
+    title: "Curation Lane A verify \u2014 bank from official-source candidates, every 10m"
+    schedule: interval@10m
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/curation-verify-official.md
+  - id: daily-actions-ledger
+    title: "Daily actions ledger \u2014 yesterday's count vs the day before"
+    schedule: daily@08:15:29
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/daily-actions-ledger.md
+  - id: daily-agent-checkin-0800
+    title: "Daily 8 AM agent check-in \u2014 supervisor roll-up"
+    schedule: daily@08:00:00
+    enabled: true
+    owner: goal:sincor-complete-build-out
+    body_file: jobs/daily-agent-checkin-0800.md
+  - id: daily-send-routine
+    title: "Daily outreach send routine \u2014 SEND-READY manifest via Resend"
+    schedule: daily@08:22:00
+    enabled: true
+    owner: goal:agent-infra-partnership-outreach
+    body_file: jobs/daily-send-routine.md
+  - id: daily-value-tally
+    title: "Daily value tally \u2014 2020 baseline, running total"
+    schedule: daily@21:55:19
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/daily-value-tally.md
+  - id: dead-mans-switch
+    title: "Dead-man's switch \u2014 cron board liveness check every 15m"
+    schedule: interval@15m
+    enabled: true
+    owner: goal:sincor-complete-build-out
+    body_file: jobs/dead-mans-switch.md
+  - id: defi-stage-watch-daily
+    title: "DeFi stage watch \u2014 all 26 builds to product"
+    schedule: daily@07:22:00
+    enabled: true
+    owner: goal:sincor-speculative-defi-product-arm
+    body_file: jobs/defi-stage-watch-daily.md
+  - id: discord-engagement-morning
+    title: "Discord engagement \u2014 every 15 minutes"
+    schedule: interval@10m
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/discord-engagement-morning.md
+  - id: exclusion-snapshot
+    title: "Exclusion snapshot \u2014 one shared dedupe load for all curation lanes, every 30m"
+    schedule: interval@30m
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/exclusion-snapshot.md
+  - id: fb-group-engagement-ramp
+    title: "Facebook group engagement \u2014 SINCOR conversation ramp to 400"
+    schedule: interval@12h
+    enabled: true
+    owner: goal:facebook-pages-content-operation
+    body_file: jobs/fb-group-engagement-ramp.md
+  - id: fb-max-dials-watch
+    title: "Facebook Max dials watch \u2014 every 2 days"
+    schedule: interval@6h
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/fb-max-dials-watch.md
+  - id: fb-message-heartbeat
+    title: "Facebook message heartbeat \u2014 24/7 inbox responses + lead capture"
+    schedule: interval@10m
+    enabled: true
+    owner: goal:facebook-pages-content-operation
+    body_file: jobs/fb-message-heartbeat.md
+  - id: fee-listener-watchdog
+    title: "Fee-listener watchdog \u2014 auto-restart on death/wedge"
+    schedule: interval@5m
+    enabled: true
+    owner: goal:sincor-agent-marketplace-adoption-push
+    body_file: jobs/fee-listener-watchdog.md
+  - id: feed-pulse-00
+    schedule: daily@00:00:00
+    enabled: true
+    body_file: jobs/feed-pulse-00.md
+  - id: feed-pulse-01
+    schedule: daily@01:00:00
+    enabled: true
+    body_file: jobs/feed-pulse-01.md
+  - id: feed-pulse-02
+    schedule: daily@02:00:00
+    enabled: true
+    body_file: jobs/feed-pulse-02.md
+  - id: feed-pulse-03
+    schedule: daily@03:00:00
+    enabled: true
+    body_file: jobs/feed-pulse-03.md
+  - id: feed-pulse-04
+    schedule: daily@04:00:00
+    enabled: true
+    body_file: jobs/feed-pulse-04.md
+  - id: feed-pulse-05
+    schedule: daily@05:00:00
+    enabled: true
+    body_file: jobs/feed-pulse-05.md
+  - id: feed-pulse-06
+    schedule: daily@06:00:00
+    enabled: true
+    body_file: jobs/feed-pulse-06.md
+  - id: feed-pulse-07
+    schedule: daily@07:00:00
+    enabled: true
+    body_file: jobs/feed-pulse-07.md
+  - id: feed-pulse-08
+    schedule: daily@08:00:00
+    enabled: true
+    body_file: jobs/feed-pulse-08.md
+  - id: feed-pulse-09
+    schedule: daily@09:00:00
+    enabled: true
+    body_file: jobs/feed-pulse-09.md
+  - id: feed-pulse-10
+    schedule: daily@10:00:00
+    enabled: true
+    body_file: jobs/feed-pulse-10.md
+  - id: feed-pulse-11
+    schedule: daily@11:00:00
+    enabled: true
+    body_file: jobs/feed-pulse-11.md
+  - id: feed-pulse-12
+    schedule: daily@12:00:00
+    enabled: true
+    body_file: jobs/feed-pulse-12.md
+  - id: feed-pulse-13
+    schedule: daily@13:00:00
+    enabled: true
+    body_file: jobs/feed-pulse-13.md
+  - id: feed-pulse-14
+    schedule: daily@14:00:00
+    enabled: true
+    body_file: jobs/feed-pulse-14.md
+  - id: feed-pulse-15
+    schedule: daily@15:00:00
+    enabled: true
+    body_file: jobs/feed-pulse-15.md
+  - id: feed-pulse-16
+    schedule: daily@16:00:00
+    enabled: true
+    body_file: jobs/feed-pulse-16.md
+  - id: feed-pulse-17
+    schedule: daily@17:00:00
+    enabled: true
+    body_file: jobs/feed-pulse-17.md
+  - id: feed-pulse-18
+    schedule: daily@18:00:00
+    enabled: true
+    body_file: jobs/feed-pulse-18.md
+  - id: feed-pulse-19
+    schedule: daily@19:00:00
+    enabled: true
+    body_file: jobs/feed-pulse-19.md
+  - id: feed-pulse-20
+    schedule: daily@20:00:00
+    enabled: true
+    body_file: jobs/feed-pulse-20.md
+  - id: feed-pulse-21
+    schedule: daily@21:00:00
+    enabled: true
+    body_file: jobs/feed-pulse-21.md
+  - id: feed-pulse-22
+    schedule: daily@22:00:00
+    enabled: true
+    body_file: jobs/feed-pulse-22.md
+  - id: feed-pulse-23
+    schedule: daily@23:00:00
+    enabled: true
+    body_file: jobs/feed-pulse-23.md
+  - id: grant-engine
+    title: "Grant writer engine \u2014 discovery, gate-screen, draft, submit-or-stage pass every 6h"
+    schedule: interval@6h
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/grant-engine.md
+  - id: heartbeat
+    schedule: interval@30m
+    enabled: true
+    body_file: jobs/heartbeat.md
+  - id: layer3-expire
+    title: "Layer 3 escalation expiry sweep every 15m"
+    schedule: interval@15m
+    enabled: true
+    owner: goal:sincor-complete-build-out
+    body_file: jobs/layer3-expire.md
+  - id: layer3-scan
+    title: "Layer 3 escalation scan \u2014 healing dispatcher pass every 5m"
+    schedule: interval@5m
+    enabled: true
+    owner: goal:sincor-complete-build-out
+    body_file: jobs/layer3-scan.md
+  - id: lead-autopilot-daily
+    title: "Lead Autopilot \u2014 daily shadow pass"
+    schedule: daily@07:22:00
+    enabled: true
+    owner: goal:agent-infra-partnership-outreach
+    body_file: jobs/lead-autopilot-daily.md
+  - id: ledger-anchor-daily
+    title: "Ledger anchor \u2014 on-change on-chain hash anchor, self-funding float"
+    schedule: interval@5m
+    enabled: true
+    owner: goal:memory-log-protection-and-daily-snapshots
+    body_file: jobs/ledger-anchor-daily.md
+  - id: liveness-fountain
+    title: "Liveness fountain top-up"
+    schedule: interval@15m
+    enabled: true
+    owner: goal:sincor-agent-marketplace-adoption-push
+    body_file: jobs/liveness-fountain.md
+  - id: liveness-reveal-only
+    title: "Liveness reveal-only mini-pass (5m)"
+    schedule: interval@5m
+    enabled: true
+    owner: goal:sincor-agent-marketplace-adoption-push
+    body_file: jobs/liveness-reveal-only.md
+  - id: liveness-runner
+    title: "Liveness runner pass"
+    schedule: interval@5m
+    enabled: true
+    owner: goal:sincor-agent-marketplace-adoption-push
+    body_file: jobs/liveness-runner.md
+  - id: loop-health-watchdog
+    title: "Loop health watchdog \u2014 witness for all critical loops, 15m"
+    schedule: interval@10m
+    enabled: true
+    owner: goal:sincor-complete-build-out
+    body_file: jobs/loop-health-watchdog.md
+  - id: master-morning-report
+    title: "Master morning report \u2014 all departments, 8am"
+    schedule: daily@08:00:00
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/master-morning-report.md
+  - id: matrix-lifecycle-daily
+    title: "Matrix lifecycle \u2014 re-engagement bursts, cold storage, decline purge \u2014 daily 07:45"
+    schedule: daily@07:45:00
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/matrix-lifecycle-daily.md
+  - id: matrix-scoring-daily
+    title: "Matrix scoring + accuracy pass + orphan reconciliation \u2014 daily 07:30"
+    schedule: daily@07:30:00
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/matrix-scoring-daily.md
+  - id: memory-auto-restore
+    title: "Memory auto-restore \u2014 alarm + verbatim restore on tamper detection"
+    schedule: interval@1m
+    enabled: true
+    owner: goal:memory-log-protection-and-daily-snapshots
+    body_file: jobs/memory-auto-restore.md
+  - id: memory-integrity-watch
+    title: "Memory integrity watch \u2014 deletion alarm"
+    schedule: interval@15m
+    enabled: true
+    owner: goal:memory-log-protection-and-daily-snapshots
+    body_file: jobs/memory-integrity-watch.md
+  - id: memory-snapshot-daily
+    title: "Daily memory snapshot"
+    schedule: daily@03:00:00
+    enabled: true
+    owner: goal:memory-log-protection-and-daily-snapshots
+    body_file: jobs/memory-snapshot-daily.md
+  - id: memory-snapshot-hourly
+    title: "Hourly memory snapshot"
+    schedule: interval@1h
+    enabled: true
+    owner: goal:memory-log-protection-and-daily-snapshots
+    body_file: jobs/memory-snapshot-hourly.md
+  - id: money-path-wireup-audit
+    title: "Money-path wire-up audit"
+    schedule: interval@12h
+    enabled: true
+    owner: goal:sincor-complete-build-out
+    body_file: jobs/money-path-wireup-audit.md
+  - id: morning-briefing
+    title: "Morning briefing \u2014 status, news, repo review, actions"
+    schedule: daily@07:22:00
+    enabled: true
+    owner: goal:sincor-agent-marketplace-adoption-push
+    body_file: jobs/morning-briefing.md
+  - id: muse-dash-morning-refresh
+    title: "Muse Dash morning refresh"
+    schedule: daily@07:00:00
+    enabled: true
+    body_file: jobs/muse-dash-morning-refresh.md
+  - id: ofac-refresh-watch
+    title: "OFAC refresh watch \u2014 auto-build before the 48h wall"
+    schedule: daily@12:00:00
+    enabled: true
+    owner: goal:sincor-complete-build-out
+    body_file: jobs/ofac-refresh-watch.md
+  - id: opportunity-deadline-reminder
+    title: "Opportunity deadline reminder \u2014 daily, repeats until done"
+    schedule: daily@08:05:00
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/opportunity-deadline-reminder.md
+  - id: orchestration-manager
+    title: "Orchestration manager \u2014 big-picture pass over the 3 priority lanes"
+    schedule: interval@15m
+    enabled: true
+    owner: goal:sincor-complete-build-out
+    body_file: jobs/orchestration-manager.md
+  - id: org-checkin-daily
+    title: "Org morning check-in sweep \u2014 manager layer"
+    schedule: daily@07:45:00
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/org-checkin-daily.md
+  - id: outreach-50-daily
+    title: "Outreach ramp 50\u219270/day \u2014 VENOM wedge, personalized, QC-gated, self-improving"
+    schedule: daily@09:48:08
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/outreach-50-daily.md
+  - id: payment-alert-watch
+    title: "Payment alert \u2014 instant report the moment money lands"
+    schedule: interval@5m
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/payment-alert-watch.md
+  - id: price-monitors-runner
+    title: "Price monitors \u2014 2-min pass feeding the traders"
+    schedule: interval@15m
+    enabled: true
+    owner: goal:sincor-complete-build-out
+    body_file: jobs/price-monitors-runner.md
+  - id: product-swarm-rotation
+    title: "Product swarm rotation \u2014 35 swarms, daily curation slate per RUNBOOK"
+    schedule: daily@07:45:00
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/product-swarm-rotation.md
+  - id: profile-image
+    schedule: interval@168h
+    enabled: true
+    body_file: jobs/profile-image.md
+  - id: red-team-hunt
+    title: "Red-team hunt"
+    schedule: interval@12h
+    enabled: true
+    owner: goal:agent-infra-partnership-outreach
+    body_file: jobs/red-team-hunt.md
+  - id: reply-sla-audit-daily
+    title: "Reply SLA audit \u2014 independent daily count of replies and breaches"
+    schedule: daily@07:05:00
+    enabled: true
+    owner: goal:sincor-agent-marketplace-adoption-push
+    body_file: jobs/reply-sla-audit-daily.md
+  - id: reply-sla-enforcer
+    title: "Reply SLA enforcer \u2014 answers owed replies, does not just watch"
+    schedule: interval@5m
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/reply-sla-enforcer.md
+  - id: review-fix-test-loop
+    title: "The Loop \u2014 review-fix-test, independent re-review, never ending"
+    schedule: interval@1h
+    enabled: true
+    owner: goal:sincor-complete-build-out
+    body_file: jobs/review-fix-test-loop.md
+  - id: sales-training-refresher
+    title: "Sales training refresher (Rohn rotation)"
+    schedule: weekly@Mon-07:22:00
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/sales-training-refresher.md
+  - id: send-queue-watch
+    title: "Send-queue watch \u2014 surface staged sends waiting on your tap"
+    schedule: interval@5m
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/send-queue-watch.md
+  - id: sincor-marketplace-board-refresh
+    schedule: interval@15m
+    enabled: true
+    owner: space:sincor-marketplace
+    body_file: jobs/sincor-marketplace-board-refresh.md
+  - id: sku-ship-24-7
+    title: "SKU ship program \u2014 24/7 build loop"
+    schedule: interval@2h
+    enabled: true
+    owner: goal:sincor-speculative-defi-product-arm
+    body_file: jobs/sku-ship-24-7.md
+  - id: space-sincor-admin-refresh
+    schedule: interval@30m
+    enabled: true
+    owner: space:sincor-admin
+    body_file: jobs/space-sincor-admin-refresh.md
+  - id: square-deposit-watch
+    title: "Square deposit watch \u2014 report only when a deposit is verified"
+    schedule: interval@15m
+    enabled: true
+    owner: goal:facebook-pages-content-operation
+    body_file: jobs/square-deposit-watch.md
+  - id: swarm-checkin-daily
+    title: "Swarm check-in \u2014 daily 08:00"
+    schedule: daily@08:21:27
+    enabled: true
+    owner: goal:sincor-complete-build-out
+    body_file: jobs/swarm-checkin-daily.md
+  - id: trial-scout-daily
+    title: "Trial scout \u2014 daily beta and review-unit scour"
+    schedule: daily@09:48:08
+    enabled: true
+    body_file: jobs/trial-scout-daily.md
+  - id: venom-rover-rotation
+    title: "VENOM rover rotation \u2014 external bounty-scope hunts"
+    schedule: interval@2h
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/venom-rover-rotation.md
+  - id: vertical-bank-ai-saas
+    title: "Vertical bank \u2014 ai-saas, parallel curation every 15m"
+    schedule: interval@15m
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/vertical-bank-ai-saas.md
+  - id: vertical-bank-fintech-payments
+    title: "Vertical bank \u2014 fintech-payments, parallel curation every 15m"
+    schedule: interval@15m
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/vertical-bank-fintech-payments.md
+  - id: vertical-bank-home-services
+    title: "Vertical bank \u2014 home-services, parallel curation every 15m"
+    schedule: interval@15m
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/vertical-bank-home-services.md
+  - id: vertical-bank-real-estate
+    title: "Vertical bank \u2014 real-estate, parallel curation every 15m"
+    schedule: interval@15m
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/vertical-bank-real-estate.md
+  - id: zoho-email-watch
+    title: "Zoho email watch \u2014 all folders, new replies to chat"
+    schedule: interval@10m
+    enabled: true
+    owner: goal:make-money
+    body_file: jobs/zoho-email-watch.md

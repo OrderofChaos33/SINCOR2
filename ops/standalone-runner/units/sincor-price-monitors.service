@@ -1,0 +1,14 @@
+[Unit]
+Description=SINCOR standalone: price-monitors
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=__USER__
+Environment=SR_HOME=__HOME__/standalone-runner
+Environment=SR_WORKSPACE=__HOME__/workspace
+ExecStart=__HOME__/standalone-runner/runner/price-monitors.sh
+
+[Install]
+WantedBy=multi-user.target

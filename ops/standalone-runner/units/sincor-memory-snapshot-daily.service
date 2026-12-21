@@ -1,0 +1,13 @@
+[Unit]
+Description=SINCOR standalone: memory-snapshot-daily
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=__USER__
+Environment=SR_HOME=__HOME__/standalone-runner
+Environment=SR_WORKSPACE=__HOME__/workspace
+ExecStart=__HOME__/standalone-runner/runner/memory-snapshot-daily.sh
+
+[Install]
+WantedBy=multi-user.target

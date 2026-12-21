@@ -1,0 +1,12 @@
+[Unit]
+Description=Run sincor-liveness-reveal-only every 5m
+
+[Timer]
+OnBootSec=2m
+OnUnitActiveSec=5m
+AccuracySec=30s
+Persistent=true
+Unit=sincor-liveness-reveal-only.service
+
+[Install]
+WantedBy=timers.target

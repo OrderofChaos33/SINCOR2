@@ -1,0 +1,10 @@
+[Unit]
+Description=Hourly memory snapshot
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+Unit=sincor-memory-snapshot-hourly.service
+
+[Install]
+WantedBy=timers.target

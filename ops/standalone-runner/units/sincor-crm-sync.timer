@@ -1,0 +1,12 @@
+[Unit]
+Description=Run sincor-crm-sync every 15m
+
+[Timer]
+OnBootSec=2m
+OnUnitActiveSec=15m
+AccuracySec=30s
+Persistent=true
+Unit=sincor-crm-sync.service
+
+[Install]
+WantedBy=timers.target

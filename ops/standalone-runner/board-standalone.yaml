@@ -1,0 +1,47 @@
+# Standalone board - only the jobs this package supervises.
+# Budgets mirror ops/schedule.yaml heartbeat values where they exist.
+jobs:
+- id: liveness-runner
+  enabled: true
+  heartbeat:
+    max_lateness_seconds: 1200
+- id: liveness-reveal-only
+  enabled: true
+  heartbeat:
+    max_lateness_seconds: 600
+- id: liveness-fountain
+  enabled: true
+  heartbeat:
+    max_lateness_seconds: 1800
+- id: price-monitors
+  enabled: true
+  heartbeat:
+    max_lateness_seconds: 1800
+- id: ledger-verify
+  enabled: true
+  heartbeat:
+    max_lateness_seconds: 900
+- id: ofac-refresh
+  enabled: true
+  heartbeat:
+    max_lateness_seconds: 86400
+- id: memory-snapshot-hourly
+  enabled: true
+  heartbeat:
+    max_lateness_seconds: 7200
+- id: memory-snapshot-daily
+  enabled: true
+  heartbeat:
+    max_lateness_seconds: 172800
+- id: crm-sync
+  enabled: true
+  heartbeat:
+    max_lateness_seconds: 1800
+- id: layer3-scan
+  enabled: true
+  heartbeat:
+    max_lateness_seconds: 600
+- id: layer3-expire
+  enabled: true
+  heartbeat:
+    max_lateness_seconds: 1800

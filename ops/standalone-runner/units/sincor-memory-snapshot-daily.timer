@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily memory snapshot 03:00 local
+
+[Timer]
+OnCalendar=*-*-* 03:00:00
+Persistent=true
+Unit=sincor-memory-snapshot-daily.service
+
+[Install]
+WantedBy=timers.target

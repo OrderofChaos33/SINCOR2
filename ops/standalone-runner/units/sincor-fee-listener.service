@@ -1,0 +1,16 @@
+[Unit]
+Description=SINCOR fee-event listener (Base AXM Transfer watcher, executor DISARMED)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__USER__
+Environment=SR_HOME=__HOME__/standalone-runner
+Environment=SR_WORKSPACE=__HOME__/workspace
+ExecStart=__HOME__/standalone-runner/runner/fee-listener.sh
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

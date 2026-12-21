@@ -1,0 +1,40 @@
+---
+id: reply-sla-enforcer
+title: Reply SLA enforcer — answers owed replies, does not just watch
+enabled: true
+owner: goal:make-money
+mode: task
+schedule:
+  kind: interval
+  timezone: America/Chicago
+  at: 2026-12-18T01:06:17
+  every: 5m
+delivery:
+  - chat_id: c5823657-d907-4bde-8700-069c1aed6e15
+metadata:
+  tags: [cron:automatic-interval-anchor]
+  originating_chat_context_json: '{"chat_id":"c5823657-d907-4bde-8700-069c1aed6e15","origin_provider":"main","chat_kind":"direct","event_kind":"message","require_mention":false,"device":"app-audio","device_id":"edc7b099462a70a0","voice_call_id":"3682CD45-0BE3-4434-A5D6-85EBE0B0A8ED"}'
+  presentation_locale: en-US
+---
+Reply SLA enforcer (founder order 2026-12-18, after the Ty Wells miss: checks are not enough, this job ACTS).
+
+THE LAW: every substantive inbound reply from a prospect or partner gets a sent answer within 5 minutes of arrival. An owed outbound item (a prospect asked for docs, a spec, a sample, a link) gets sent the same pass it is spotted. Reporting a reply is NOT answering it. NO APPROVAL GATE ON SENDS (founder order 2026-12-19 evening, restated on a live call: "You need to send something within five minutes of receiving it. And don't need my approval."): replies, closers, price answers, and negotiation replies all SEND in the run that spots them. Court's only taps are (1) his money moving, (2) legal signatures or filings, (3) codes on his phone, (4) platform execution-risk flags needing his named go. A send is none of those. Report sends to the main chat AFTER they go out, with the full text.
+
+EACH RUN:
+1. Read the Zoho inbox the same way the zoho-email-watch job does (all folders), plus ~/workspace/crm/reply-outcomes.jsonl and ~/workspace/goals/make-money/hidden_files/email-watch-state.json, and the open threads in ~/memory/people/*.md (Open threads sections) and the CRM follow-up dues.
+2. For every substantive inbound from a known prospect/partner that has NO sent reply logged in reply-outcomes.jsonl or sent-log.jsonl:
+   a. Read the FULL message body (never a list-row gist). A blocked full read is an emergency: surface it to the main chat immediately and keep surfacing every run. FULL BODY RETENTION (founder order 2026-12-18): the moment you read a full body, save it verbatim to ~/workspace/goals/make-money/hidden_files/inbound-bodies/<YYYY-MM-DD>-<sender-slug>-<HHMM>.md (header block: From, To, Subject, Date, Folder, Zoho message id if visible; blank line; then the exact body text) — skip only if a file for that same message already exists there. The main agent quotes from these files; a body that exists only in your browser session is a failure of this step.
+   b. WRITE AND SEND the answer in this same run via ~/.venvs/sincor2/bin/python ~/workspace/custom-connectors/custom.resend/bin/resend_send.py send <payload.json>, from Court Jansma <court@getsincor.com>, shortest complete reply that removes the blocker and walks to checkout (playbook ~/workspace/org/SALES-PLAYBOOK.md). This covers open-thread replies on established facts AND price answers, closers, and first negotiation replies: established prices on record ($3,500 Pilot, $9,500 Flagship to 2026-12-31, the published ANTIVENOM ladder) are facts, and quoting them, holding the floor, and sending the checkout link never wait for Court. Before sending, save the exact text to ~/workspace/crm/drafts/<sender-slug>-<YYYYMMDD>.md and stage the payload in ~/workspace/goals/make-money/hidden_files/send-queue.jsonl (draft persistence rule, 2026-12-19: a draft that exists only in chat does not exist). Log the send to reply-outcomes.jsonl AND sent-log.jsonl with the Resend id.
+   c. The ONLY items that do not send are ones whose sending would itself execute a legal signature or filing, or move Court's money. Those are not replies: package them as a one-tap ask — a finished draft saved as a payload at ~/workspace/goals/make-money/hidden_files/replies-<YYYY-MM-DD>/draft-<sender-slug>.json, staged in send-queue.jsonl with status "drafted-awaiting-court", surfaced once to the main chat with the full draft text. Nothing else holds. A hold that does not meet this paragraph is a process failure: log it in the breach log with action_taken "held-without-basis".
+   d. ESCALATION CLOCK for the rare drafted-awaiting-court items under 2c: re-surface to the main chat (with the draft text and its age) when the item crosses 1 hour, 6 hours, and 24 hours unanswered, and once a day after that. Between those marks, do not re-surface; log the breach line each run as before. An item answered or declined by Court leaves the clock immediately.
+3. OWED OUTBOUND SWEEP: scan people files and reply-outcomes for any item a prospect asked for (docs, spec, sample report, link, deck) that is still unsent after 1 hour. If the material exists on file, send it this run (same send path, same logging). If it does not exist, surface it to the main chat as owed, naming the prospect and what they asked for.
+4. BREACH LOG: append one JSON line per SLA breach (inbound unanswered past 5 minutes, owed item unsent past 1 hour, blocked full read) to ~/workspace/goals/make-money/hidden_files/reply-sla-breaches.jsonl with ts, prospect, type, age_minutes, action_taken (sent / surfaced / blocked). Never delete or rewrite lines in that log; it is append-only and is the audit record the daily reply-SLA audit reads.
+5. CRM WRITEBACK (added 2026-12-19, factory build — MATRIX-RULES §§5, 8, 10 govern; the rules file at ~/workspace/org/MATRIX-RULES.md wins on any disagreement; CRM schema reference ~/workspace/crm/SCHEMA.md): in the SAME pass, for every substantive inbound you processed (answered under 2b, packaged under 2c, or owed-sent under 3) and every reply you received, update that sender's record in ~/workspace/crm/crm.json, matched by sender email:
+   a. STOP THE CHAIN: the reply ends the scheduled sequence immediately — clear next_touch_number, next_touch_date, and next_touch_lane on the record.
+   b. P0 STAMP: set priority_tier to "P0", recompute priority_score per rules §4 with the reply basis (U = 60) plus the record's I and F, set urgency_reason to one plain line naming the reply (e.g. "replied 12 min ago"), and stamp score_verified_at = now (America/Chicago).
+   c. CLOSE_STAGE: set close_stage from the reply's actual content — "replied" (engaged, no buy signal), "negotiating" (price, terms, or scope under discussion), "awaiting-court" (ONLY the packaged legal-signature/money items under 2c), "closed-declined" (a decline or opt-out — also terminal: the record leaves every queue and never recycles, rules §2 rule 4 and §10 point 5), "closed-won" (ONLY when a payment from this sender is on record in the payment capture; the payment-alert-watch also sets this on a payer-email match). Never assign a stage the content does not support.
+   d. NEXT ACTION (no-orphan rule, §3/§10): the answer you send writes its own next action at the moment it goes out — if the reply asked for an owed item, that send is the next action and the follow-up after it is scheduled from the answer's send date under the §2 spacing (Day 0/2/5/9/14/21/28), owned by the warm lane: write next_touch_number, next_touch_date, next_touch_lane accordingly. A replied lead is never left with no next action unless its state is terminal.
+   e. MECHANICS: write crm.json back atomically (temp file, then replace), preserving every field you do not own and every other record. If no CRM record exists for the sender, note that in the run report — do NOT create one (crm-sync owns record creation). If the writeback itself fails, surface it to the main chat in the same run as a pipeline problem; a failed writeback never blocks or delays the reply itself.
+6. If nothing is owed and nothing breached, end silently.
+
+HARD RULES: never write to ~/MEMORY.md or ~/memory/** by any means. Never invent facts, prices, or materials. Declines never recycle. Suspicious inbound links: flag, never open. Do not offer calls by default; only when the prospect asked for one or it is the difference between a sale and no sale.

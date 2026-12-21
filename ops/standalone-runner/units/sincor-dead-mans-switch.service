@@ -1,0 +1,14 @@
+[Unit]
+Description=SINCOR standalone: dead-mans-switch
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=__USER__
+Environment=SR_HOME=__HOME__/standalone-runner
+Environment=SR_WORKSPACE=__HOME__/workspace
+ExecStart=__HOME__/standalone-runner/runner/dead-mans-switch.sh
+
+[Install]
+WantedBy=multi-user.target
