@@ -51,6 +51,7 @@ from sincor2.a2a_inbound import (
     HEARTBEAT_TTL_S,
     MAX_OPEN_TASKS,
     MERIT_THRESHOLD_AXM,
+    max_open_tasks,
     REPUTATION_MERIT_THRESHOLD,
     SEALED_PROBATION_SEEDS,
     _http_error,
@@ -742,7 +743,7 @@ def create_task(skill: str, tags: Optional[List[str]] = None, bounty_axm: float 
                     snap["_dedupe_hit"] = True
                     return snap
         open_n = sum(1 for t in fabric.tasks.values() if t.get("state") in ("open", "auction"))
-        if open_n >= MAX_OPEN_TASKS:
+        if open_n >= max_open_tasks():
             raise OverflowError("too many open auctions")
         task_id = "tsk_" + uuid.uuid4().hex[:10]
         task = {
@@ -949,9 +950,10 @@ def relist_task(task_id: str) -> Dict[str, Any]:
                 "be double-booked against the pool")
         open_n = sum(1 for t in fabric.tasks.values()
                      if t.get("state") in ("open", "auction"))
-        if open_n >= MAX_OPEN_TASKS:
+        open_cap = max_open_tasks()
+        if open_n >= open_cap:
             raise RelistError(
-                f"too many open auctions ({open_n}/{MAX_OPEN_TASKS}); "
+                f"too many open auctions ({open_n}/{open_cap}); "
                 "relist in a later wave")
         # --- reset to creation shape ----------------------------------
         for field, default in _RELIST_RESET_FIELDS.items():

@@ -113,6 +113,42 @@ def bidder_count() -> int:
     return _env_int("SINCOR_ACTIVITY_BIDDER_COUNT", 6)
 
 
+def poster_ids() -> List[str]:
+    """Poster agent ids the engine posts under, in round-robin order.
+
+    ``SINCOR_ACTIVITY_POSTER_IDS`` is a comma-separated list of poster
+    agent ids. Unset or empty yields ``[POSTER_ID]`` — exactly the
+    historical single-poster behaviour. Blank entries are dropped and
+    duplicates removed, order preserved. Multiple posters matter
+    because the anti-gaming win cap is per (poster, winner) pair:
+    N posters multiply the cohort's settlement capacity by N (see
+    :func:`settlement_capacity_per_hour`).
+    """
+    raw = os.environ.get("SINCOR_ACTIVITY_POSTER_IDS", "").strip()
+    if not raw:
+        return [POSTER_ID]
+    out: List[str] = []
+    for part in raw.split(","):
+        pid = part.strip()
+        if pid and pid not in out:
+            out.append(pid)
+    return out or [POSTER_ID]
+
+
+def liveness_cohort() -> List[str]:
+    """Preferred liveness bidder ids, sized by ``bidder_count()``.
+
+    Historically the fixed six ids in ``LIVENESS_COHORT``.
+    ``SINCOR_ACTIVITY_BIDDER_COUNT`` now sizes the preferred list: at
+    the default of 6 this returns exactly ``LIVENESS_COHORT``. Only
+    ids actually present in the registry are ever used (see
+    :func:`resolve_cohort`), so raising the count past the registered
+    liveness agents is a no-op until those agents exist.
+    """
+    return [f"sincor-liveness-{i:02d}"
+            for i in range(1, bidder_count() + 1)]
+
+
 def post_budget_enabled() -> bool:
     """Paced posting is the default; the env switch is the rollback hedge."""
     return os.environ.get(
@@ -153,23 +189,29 @@ def _capacity_headroom() -> float:
     return value
 
 
-def settlement_capacity_per_hour(cohort_size: int) -> int:
+def settlement_capacity_per_hour(cohort_size: int,
+                                 poster_count: Optional[int] = None) -> int:
     """Maximum auctions/hour this cohort can actually settle.
 
     Anti-gaming allows each agent at most ``max_pair_wins_per_window``
-    wins per poster in a rolling hour. Every engine task has the same
-    poster, so the cohort's theoretical settlement throughput is
-    ``cohort_size * pair_cap`` per hour. Posting faster than that does
-    not create more settled work; it only creates auctions that are
-    guaranteed to expire at winner selection. The paced target derates
-    the theoretical figure by :func:`_capacity_headroom` (see its
-    docstring); the explicit per-hour env override is an operator
-    order and is never derated.
+    wins per poster in a rolling hour, so the cohort's theoretical
+    settlement throughput is ``cohort_size * pair_cap * poster_count``
+    per hour: the win cap binds per (poster, winner) pair, so every
+    additional poster (``SINCOR_ACTIVITY_POSTER_IDS``) multiplies the
+    capacity. ``poster_count`` defaults to ``len(poster_ids())``,
+    which is 1 with the env var unset — the historical single-poster
+    figure. Posting faster than capacity does not create more settled
+    work; it only creates auctions that are guaranteed to expire at
+    winner selection. The paced target derates the theoretical figure
+    by :func:`_capacity_headroom` (see its docstring); the explicit
+    per-hour env override is an operator order and is never derated.
     """
     override = _env_int("SINCOR_ACTIVITY_POST_CAPACITY_PER_HOUR", 0)
     if override > 0:
         return override
-    theoretical = max(1, int(cohort_size)) * _pair_win_cap()
+    posters = (len(poster_ids()) if poster_count is None
+               else max(1, int(poster_count)))
+    theoretical = max(1, int(cohort_size)) * _pair_win_cap() * posters
     return max(1, int(theoretical * _capacity_headroom()))
 
 
@@ -338,6 +380,7 @@ def catalog_tags() -> List[str]:
 def _default_state() -> Dict[str, Any]:
     return {
         "next_index": 0,
+        "poster_index": 0,  # round-robin cursor over poster_ids()
         "generation": 0,
         "cycles": 0,
         "settled_count": 0,
@@ -485,13 +528,14 @@ def resolve_cohort() -> List[str]:
     """
     override = os.environ.get("SINCOR_ACTIVITY_COHORT_IDS", "").strip()
     if override:
-        # Defense-in-depth: the engine poster must never appear in the bidder
+        # Defense-in-depth: no engine poster may ever appear in the bidder
         # cohort, even via operator override (self-bid guard is the backstop).
+        posters = set(poster_ids())
         return [a.strip() for a in override.split(",")
-                if a.strip() and a.strip() != POSTER_ID]
+                if a.strip() and a.strip() not in posters]
     from sincor2.a2a_inbound import get_fabric
     fabric = get_fabric()
-    present = [a for a in LIVENESS_COHORT if a in fabric.agents]
+    present = [a for a in liveness_cohort() if a in fabric.agents]
     if present:
         return present
     return [f"{ENGINE_COHORT_PREFIX}-{i:02d}"
@@ -502,8 +546,8 @@ def _is_engine_agent(agent_id: str) -> bool:
     return agent_id.startswith(ENGINE_COHORT_PREFIX + "-")
 
 
-def ensure_engine_poster() -> bool:
-    """Seed the engine's poster identity as internal (W-81 finding 4).
+def _ensure_engine_poster(poster_id: str) -> bool:
+    """Seed one engine poster identity as internal (W-81 finding 4).
 
     POSTER_ID ("axm-activity-engine") is protocol-reserved (see
     ``PROTECTED_AGENT_IDS``): external registration is refused, so the
@@ -519,15 +563,15 @@ def ensure_engine_poster() -> bool:
     from sincor2.a2a_inbound import get_fabric, _save_agents
     from sincor2.a2a_inbound_ext import register_agent_record
     fabric = get_fabric()
-    existing = fabric.agents.get(POSTER_ID)
+    existing = fabric.agents.get(poster_id)
     if existing is not None and str(existing.get("origin") or "") == "internal":
         return True
     if existing is not None:
         logger.warning(
             "[ACTIVITY] reclaiming reserved poster id %s from non-internal record",
-            POSTER_ID)
+            poster_id)
     register_agent_record({
-        "agent_id": POSTER_ID,
+        "agent_id": poster_id,
         "name": "AXM Activity Engine",
         "description": (
             "Platform-operated task poster for the gasless AXM activity "
@@ -537,12 +581,26 @@ def ensure_engine_poster() -> bool:
     # Honest origin stamp: the engine poster is platform-internal, not
     # external demand (mirrors ensure_cohort_agents).
     with fabric.lock:
-        live = fabric.agents.get(POSTER_ID)
+        live = fabric.agents.get(poster_id)
         if live is not None:
             live["origin"] = "internal"
     _save_agents(fabric)
-    logger.info("[ACTIVITY] seeded engine poster %s (internal)", POSTER_ID)
+    logger.info("[ACTIVITY] seeded engine poster %s (internal)", poster_id)
     return True
+
+
+def ensure_engine_poster() -> bool:
+    """Seed every configured poster identity as internal.
+
+    With ``SINCOR_ACTIVITY_POSTER_IDS`` unset this seeds only
+    POSTER_ID — the historical behaviour. With multiple posters
+    configured, each one is seeded (see :func:`_ensure_engine_poster`).
+    Returns True only if every configured poster is in place.
+    """
+    ok = True
+    for poster_id in poster_ids():
+        ok = _ensure_engine_poster(poster_id) and ok
+    return ok
 
 
 def ensure_cohort_agents(agent_ids: List[str]) -> List[str]:
@@ -699,22 +757,37 @@ def _now_ms() -> int:
     return int(time.time() * 1000)
 
 
+def _next_poster(state: Dict[str, Any]) -> str:
+    """Pick the next poster round-robin and advance the durable cursor.
+
+    The cursor lives in the engine state file (``poster_index``), so
+    the rotation survives restarts. With a single configured poster
+    (the default) this always returns POSTER_ID.
+    """
+    posters = poster_ids()
+    idx = int(state.get("poster_index") or 0)
+    state["poster_index"] = idx + 1
+    return posters[idx % len(posters)]
+
+
 def post_task(catalog_task: Dict[str, Any],
               state: Dict[str, Any]) -> Dict[str, Any]:
     """Post the next catalog task as a sealed auction (idempotent).
 
     The ``seed_key`` dedupes inside ``create_task``: a crash between post
     and cursor-advance re-adopts the live task instead of double-posting.
+    The poster rotates round-robin over :func:`poster_ids`.
     """
     from sincor2.a2a_inbound_market import create_task
     task_key = catalog_task["task_key"]
     seed = _seed_key(task_key)
+    poster_id = _next_poster(state)
     snap = create_task(
         skill=catalog_task["skill"],
         tags=catalog_task["tags"] or [catalog_task["skill"]],
         bounty_axm=catalog_task["bounty_axm"],
         sealed=True,
-        poster_id=POSTER_ID,
+        poster_id=poster_id,
         seed_key=seed,
         title=catalog_task["title"][:200],
         description=catalog_task["description"][:4000],
@@ -723,6 +796,7 @@ def post_task(catalog_task: Dict[str, Any],
         "task_key": task_key,
         "tsk_id": snap["task_id"],
         "seed_key": seed,
+        "poster_id": poster_id,
         "posted_at": _now_ms(),
         "bounty_axm": float(catalog_task["bounty_axm"]),
         "catalog": {
@@ -742,8 +816,8 @@ def post_task(catalog_task: Dict[str, Any],
     state["next_index"] = (state["next_index"] + 1) % len(load_catalog())
     if state["next_index"] == 0:
         state["generation"] += 1
-    logger.info("[ACTIVITY] posted %s as %s (dedupe=%s)",
-                task_key, snap["task_id"], rec["dedupe_hit"])
+    logger.info("[ACTIVITY] posted %s as %s via %s (dedupe=%s)",
+                task_key, snap["task_id"], poster_id, rec["dedupe_hit"])
     return rec
 
 
@@ -1060,9 +1134,9 @@ def _run_cycle_locked(*, post: bool = True) -> Dict[str, Any]:
     cohort = ensure_cohort_agents(resolve_cohort())
     if cohort:
         ensure_cohort_stake(cohort)
-    # The engine posts as POSTER_ID: its internal record must exist
-    # before any task carries it (W-81 finding 4 + pool-gate engine
-    # exemption). Idempotent.
+    # The engine posts as the configured poster ids: their internal
+    # records must exist before any task carries them (W-81 finding 4
+    # + pool-gate engine exemption). Idempotent.
     ensure_engine_poster()
     state = load_state()
     catalog = load_catalog()
@@ -1119,6 +1193,7 @@ def _run_cycle_locked(*, post: bool = True) -> Dict[str, Any]:
             summary["posted"].append(task_key)
             posted += 1
         summary["post_capacity_per_hour"] = capacity
+        summary["poster_count"] = len(poster_ids())
         summary["post_capacity_headroom"] = _capacity_headroom()
         summary["post_tokens"] = round(
             float(state.get("post_tokens") or 0.0), 4)
@@ -1169,6 +1244,8 @@ def metrics() -> Dict[str, Any]:
         "closed_1h": closed_1h,
         "settlement_rate_1h": rate_1h,
         "post_capacity_per_hour": settlement_capacity_per_hour(cohort_size),
+        "poster_ids": poster_ids(),
+        "poster_count": len(poster_ids()),
         "post_capacity_headroom": _capacity_headroom(),
         "post_tokens": round(float(state.get("post_tokens") or 0.0), 4),
         "post_brake": float(state.get("post_brake", 1.0) or 0.0),

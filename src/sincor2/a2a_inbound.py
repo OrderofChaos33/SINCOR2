@@ -43,6 +43,24 @@ AUCTION_WINDOW_MS = 500
 MERIT_THRESHOLD_AXM = 5.0
 MAX_AGENTS = 10000
 MAX_OPEN_TASKS = 200
+
+
+def max_open_tasks() -> int:
+    """Board cap on simultaneously open tasks.
+
+    Env-driven via ``SINCOR_MAX_OPEN_TASKS``; the default is
+    ``MAX_OPEN_TASKS`` (200), so with the env var unset or invalid the
+    behaviour is exactly the historical hard-coded cap. Values below 1
+    fall back to the default: a zero/negative cap would brick the board.
+    Read at call time (never cached at import) so an operator can raise
+    the cap with a plain env change.
+    """
+    try:
+        value = int(os.environ.get("SINCOR_MAX_OPEN_TASKS", "")
+                    or MAX_OPEN_TASKS)
+    except (TypeError, ValueError):
+        return MAX_OPEN_TASKS
+    return value if value >= 1 else MAX_OPEN_TASKS
 _AGENT_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 _WALLET_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
 _FABRIC = None
