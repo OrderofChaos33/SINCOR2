@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RETROTOA — Backward Goal-Conditioned Planner</title>
+<style>
+  :root{
+    --bg:#0b0f17; --panel:#121826; --panel2:#0e1420; --line:#22304a;
+    --text:#dbe4f5; --muted:#8fa1bd; --accent:#4da3ff; --accent2:#7c5cff;
+    --ok:#2fbf71; --warn:#e8a13a; --bad:#e5534b;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+       font:14px/1.5 "Segoe UI",system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif}
+  header{display:flex;align-items:center;gap:14px;padding:16px 22px;
+         border-bottom:1px solid var(--line);
+         background:linear-gradient(90deg,#101827,#0b0f17)}
+  header h1{font-size:20px;margin:0;letter-spacing:.14em}
+  header h1 span{background:linear-gradient(90deg,var(--accent),var(--accent2));
+    -webkit-background-clip:text;background-clip:text;color:transparent}
+  .badge{font-size:11px;letter-spacing:.08em;text-transform:uppercase;
+    border:1px solid var(--line);border-radius:999px;padding:3px 10px;color:var(--muted)}
+  .badge.lock{border-color:#3d2f12;color:var(--warn)}
+  main{display:grid;grid-template-columns:320px 1fr;gap:18px;padding:18px 22px;max-width:1280px;margin:0 auto}
+  @media(max-width:900px){main{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+  .card h2{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:0 0 12px}
+  label{display:block;font-size:12px;color:var(--muted);margin:10px 0 4px}
+  input{width:100%;background:var(--panel2);border:1px solid var(--line);color:var(--text);
+        border-radius:8px;padding:8px 10px;font:13px ui-monospace,Menlo,Consolas,monospace}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  button{cursor:pointer;border:0;border-radius:9px;padding:11px 14px;font-weight:600;width:100%}
+  .run{background:linear-gradient(90deg,var(--accent),var(--accent2));color:#fff;margin-top:16px}
+  .verify{background:#1b2740;color:var(--text);border:1px solid var(--line);margin-top:10px}
+  button:disabled{opacity:.45;cursor:wait}
+  .status{border-radius:12px;padding:14px 16px;font-weight:600;display:none;margin-bottom:14px}
+  .status.feasible{display:block;background:#0f2b1d;border:1px solid var(--ok);color:#a9ecc9}
+  .status.degraded{display:block;background:#2b210f;border:1px solid var(--warn);color:#f5d9a8}
+  .status.infeasible{display:block;background:#2b1214;border:1px solid var(--bad);color:#f3b8b4}
+  .status small{display:block;font-weight:400;color:var(--text);opacity:.85;margin-top:4px}
+  .timeline{position:relative;margin:6px 0 0 8px;padding-left:26px;border-left:2px solid var(--line)}
+  .step{position:relative;background:var(--panel2);border:1px solid var(--line);
+        border-radius:10px;padding:12px 14px;margin-bottom:12px}
+  .step::before{content:"";position:absolute;left:-33px;top:18px;width:12px;height:12px;
+        border-radius:50%;background:var(--accent);border:2px solid var(--bg)}
+  .step .ts{font:12px ui-monospace,Menlo,Consolas,monospace;color:var(--accent)}
+  .step .vals{font:12.5px ui-monospace,Menlo,Consolas,monospace;color:var(--text);margin-top:4px}
+  .step .vals b{color:var(--muted);font-weight:400}
+  .bar{height:7px;background:#0a0e16;border-radius:99px;overflow:hidden;margin:3px 0 8px}
+  .bar i{display:block;height:100%;border-radius:99px}
+  .bar.h i{background:linear-gradient(90deg,var(--accent),var(--accent2))}
+  .bar.c i{background:linear-gradient(90deg,#21b573,#7ee2ae)}
+  .barlab{font-size:11px;color:var(--muted);display:flex;justify-content:space-between}
+  .kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font:12.5px ui-monospace,Menlo,Consolas,monospace}
+  .kv b{color:var(--muted);font-weight:400}
+  .check{font:12.5px ui-monospace,Menlo,Consolas,monospace;padding:3px 0}
+  .pass{color:var(--ok)} .fail{color:var(--bad)}
+  .empty{color:var(--muted);padding:22px;text-align:center}
+  footer{padding:10px 22px 22px;color:var(--muted);font-size:12px;max-width:1280px;margin:0 auto}
+</style>
+</head>
+<body>
+<header>
+  <h1><span>RETRO</span>TOA</h1>
+  <div class="badge">Backward goal-conditioned planner</div>
+  <div class="badge lock">Internal only · Advisory · No execution</div>
+</header>
+<main>
+  <section class="card">
+    <h2>Goal manifold</h2>
+    <div class="row">
+      <div><label>Target mean — x</label><input id="tmx" type="number" step="any" value="3.9"></div>
+      <div><label>Target mean — y</label><input id="tmy" type="number" step="any" value="2.0"></div>
+    </div>
+    <div class="row">
+      <div><label>Target min — x</label><input id="tnx" type="number" step="any" value="3.85"></div>
+      <div><label>Target min — y</label><input id="tny" type="number" step="any" value="1.95"></div>
+    </div>
+    <div class="row">
+      <div><label>Horizon steps (T)</label><input id="horizon" type="number" step="1" value="4"></div>
+      <div><label>Exceed margin</label><input id="margin" type="number" step="any" value="0.05"></div>
+    </div>
+    <h2 style="margin-top:20px">Timeline</h2>
+    <label>Start time (ISO 8601)</label>
+    <input id="start" type="text" value="2026-12-22T09:00:00Z">
+    <div class="row">
+      <div><label>Step duration (sec)</label><input id="dur" type="number" step="any" value="900"></div>
+      <div><label>Seed</label><input id="seed" type="number" step="1" value="42"></div>
+    </div>
+    <h2 style="margin-top:20px">Search</h2>
+    <div class="row">
+      <div><label>Beta (h-tilt)</label><input id="beta" type="number" step="any" value="1.5"></div>
+      <div><label>Beam width (8–32)</label><input id="beam" type="number" step="1" value="16"></div>
+    </div>
+    <label>Backward paths (M)</label>
+    <input id="paths" type="number" step="1" value="192">
+    <button class="run" id="runBtn">Synthesize plan</button>
+    <button class="verify" id="verifyBtn" disabled>Verify plan</button>
+  </section>
+
+  <section>
+    <div class="status" id="status"></div>
+    <div class="card" style="margin-bottom:14px">
+      <h2>Plan timeline</h2>
+      <div id="timeline"><div class="empty">Loading the built-in demo plan…</div></div>
+    </div>
+    <div class="card" style="margin-bottom:14px">
+      <h2>Terminal record</h2>
+      <div class="kv" id="terminal"><span class="empty">—</span></div>
+    </div>
+    <div class="card">
+      <h2>Plan verification</h2>
+      <div id="verifyOut"><div class="empty">Run “Verify plan” to re-check every step: timestamps, constraints, forward replay, h recomputation.</div></div>
+    </div>
+  </section>
+</main>
+<footer>
+  Demo dataset: synthetic 2-D fixture from the test suite (x′ = x + A·u). Timestamps are exact
+  arithmetic — start + t × step duration — never read from a clock. Plans are advisory only;
+  RETROTOA never authorizes or executes anything.
+</footer>
+<script>
+let currentPlan = null;
+const $ = id => document.getElementById(id);
+const fmt = v => "[" + v.map(n => (+n).toFixed(3)).join(", ") + "]";
+
+function render(plan){
+  currentPlan = plan;
+  $("verifyBtn").disabled = false;
+  const st = $("status");
+  st.className = "status " + plan.status;
+  let head = {feasible:"FEASIBLE — goal reached", degraded:"DEGRADED — closest achievable goal",
+              infeasible:"INFEASIBLE — no plan under the constraints"}[plan.status];
+  let sub = "plan_id " + plan.plan_id.slice(0,16) + "… · seed " + plan.seed;
+  if(plan.status === "degraded" && plan.adjusted_goal)
+    sub += "<br>Adjusted goal: mean " + fmt(plan.adjusted_goal.target_mean) +
+           " · min " + fmt(plan.adjusted_goal.target_min);
+  if(plan.binding_constraint)
+    sub += "<br>Binding constraint: " + plan.binding_constraint;
+  if(plan.status === "infeasible" && plan.closest_achievable)
+    sub += "<br>Closest achievable point: " + fmt(plan.closest_achievable);
+  st.innerHTML = head + "<small>" + sub + "</small>";
+
+  const tl = $("timeline");
+  if(!plan.steps.length){ tl.innerHTML = '<div class="empty">No steps — see the verdict above.</div>'; }
+  else{
+    tl.className = "timeline";
+    tl.innerHTML = plan.steps.map(s =>
+      '<div class="step"><div class="ts">Step ' + s.step + ' · ' + s.timestamp + '</div>' +
+      '<div class="vals"><b>action</b> ' + fmt(s.action) + ' &nbsp; <b>expected state</b> ' + fmt(s.expected_state) + '</div>' +
+      '<div class="barlab"><span>goal likelihood h</span><span>' + s.goal_likelihood.toFixed(4) + '</span></div>' +
+      '<div class="bar h"><i style="width:' + (s.goal_likelihood*100) + '%"></i></div>' +
+      '<div class="barlab"><span>confidence</span><span>' + s.confidence.toFixed(4) + '</span></div>' +
+      '<div class="bar c"><i style="width:' + (s.confidence*100) + '%"></i></div></div>'
+    ).join("");
+  }
+  const t = plan.terminal;
+  $("terminal").innerHTML =
+    "<b>expected terminal</b><span>" + (t.expected_terminal_state ? fmt(t.expected_terminal_state) : "—") + "</span>" +
+    "<b>target mean</b><span>" + fmt(t.target_mean) + "</span>" +
+    "<b>target min</b><span>" + fmt(t.target_min) + "</span>" +
+    "<b>goal met</b><span>" + (t.goal_met ? '<span class="pass">YES</span>' : '<span class="fail">NO</span>') + "</span>" +
+    "<b>h (terminal)</b><span>" + t.h_terminal.toFixed(4) + "</span>";
+}
+
+function renderVerify(v){
+  let html = v.steps.map(s => {
+    const marks = Object.entries(s.checks).map(([k,ok]) =>
+      '<span class="' + (ok ? "pass" : "fail") + '">' + (ok ? "✓" : "✗") + " " + k + "</span>").join(" · ");
+    return '<div class="check">Step ' + s.step + ': ' + marks + "</div>";
+  }).join("");
+  html += '<div class="check" style="margin-top:8px;font-weight:700">Overall: ' +
+          (v.ok ? '<span class="pass">PASS</span>' : '<span class="fail">FAIL</span>') +
+          ' · terminal ' + (v.terminal_ok ? '<span class="pass">OK</span>' : '<span class="fail">MISMATCH</span>') + "</div>";
+  if(v.note) html += '<div class="check">' + v.note + "</div>";
+  $("verifyOut").innerHTML = html;
+}
+
+async function runPlan(){
+  const btn = $("runBtn"); btn.disabled = true; btn.textContent = "Synthesizing…";
+  const body = {
+    target_mean: [+$("tmx").value, +$("tmy").value],
+    target_min: [+$("tnx").value, +$("tny").value],
+    horizon_steps: +$("horizon").value, exceed_margin: +$("margin").value,
+    start_time: $("start").value, step_duration_seconds: +$("dur").value,
+    beta: +$("beta").value, beam_width: +$("beam").value,
+    n_backward_paths: +$("paths").value, seed: +$("seed").value
+  };
+  try{
+    const r = await fetch("/api/plan", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body)});
+    const j = await r.json();
+    if(j.error) throw new Error(j.error);
+    render(j.plan);
+    $("verifyOut").innerHTML = '<div class="empty">Plan updated — run “Verify plan”.</div>';
+  }catch(e){ $("timeline").innerHTML = '<div class="empty">Error: ' + e.message + "</div>"; }
+  btn.disabled = false; btn.textContent = "Synthesize plan";
+}
+
+$("runBtn").addEventListener("click", runPlan);
+$("verifyBtn").addEventListener("click", async () => {
+  if(!currentPlan) return;
+  const r = await fetch("/api/verify", {method:"POST", headers:{"Content-Type":"application/json"},
+                                        body: JSON.stringify({plan: currentPlan})});
+  const j = await r.json();
+  if(j.error){ $("verifyOut").innerHTML = '<div class="empty">Error: ' + j.error + "</div>"; return; }
+  renderVerify(j.verify);
+});
+
+fetch("/api/demo").then(r => r.json()).then(j => { render(j.plan); renderVerify(j.verify); })
+  .catch(e => { $("timeline").innerHTML = '<div class="empty">Demo load failed: ' + e.message + "</div>"; });
+</script>
+</body>
+</html>
