@@ -1543,6 +1543,67 @@ def _fund_onchain_escrow(fabric: Any, task_id: str) -> None:
             task["onchain_funding"] = outcome
 
 
+# ---------------------------------------------------------------------------
+# Reconciliation sweep throttle (perf fix, 2026-12-22)
+#
+# expire_stale_assignments() runs on EVERY board read (GET /v1/a2a/tasks)
+# and every agent heartbeat, and its tail unconditionally ran both
+# full-ledger reconciliation sweeps. Each sweep re-reads and JSON-parses
+# the entire persisted board file and re-sorts/copies the entire pool
+# allocation ledger (~35k allocations in production), so a single page
+# read cost seconds of ledger-proportional work — measured locally at
+# production scale (35k tasks / 35k allocations / 20 MB board file):
+# 1.28 s per GET, 95% of it inside the two reconciliations, and on the
+# single-worker production server concurrent pollers queue behind each
+# other's sweeps (observed ~52 s per page of 100 on 2026-12-21).
+#
+# The sweeps are stranded-accounting janitors: they only need to run
+# periodically, not per request. They are therefore throttled to at
+# most one run per SINCOR_RECONCILE_MIN_INTERVAL_S (default 60 s)
+# across the process; the cheap fabric-local assignment expiry above
+# the sweeps still runs on every call. A stranded allocation now waits
+# at most one interval longer — the same bound the sweep's own cadence
+# (heartbeats + board reads) already implied in practice.
+_RECONCILE_LAST_RUN_ATTR = "_reconcile_last_run_mono"
+_RECONCILE_CLAIM_LOCK = threading.Lock()
+
+
+def _reconcile_min_interval_s() -> float:
+    try:
+        return max(0.0, float(
+            os.environ.get("SINCOR_RECONCILE_MIN_INTERVAL_S", "60")))
+    except (TypeError, ValueError):
+        return 60.0
+
+
+def _claim_reconcile_slot(fabric: Any = None) -> bool:
+    """Atomically claim the reconciliation slot for this interval.
+
+    Returns True at most once per interval (interval 0 = always);
+    concurrent callers in the same interval get False and skip the
+    sweeps. The claim is taken BEFORE the sweeps run so a slow sweep
+    never lets a second one start behind it. The last-run stamp lives
+    on the fabric instance (same scoping as the board snapshot cache):
+    reset_fabric() and process restarts start a fresh throttle.
+    """
+    fabric = fabric if fabric is not None else get_fabric()
+    interval = _reconcile_min_interval_s()
+    now = time.monotonic()
+    with _RECONCILE_CLAIM_LOCK:
+        last = float(getattr(fabric, _RECONCILE_LAST_RUN_ATTR, 0.0) or 0.0)
+        if interval > 0 and (now - last) < interval:
+            return False
+        setattr(fabric, _RECONCILE_LAST_RUN_ATTR, now)
+        return True
+
+
+def _reset_reconcile_throttle(fabric: Any = None) -> None:
+    """Test isolation hook: forget the last reconciliation run."""
+    fabric = fabric if fabric is not None else get_fabric()
+    with _RECONCILE_CLAIM_LOCK:
+        setattr(fabric, _RECONCILE_LAST_RUN_ATTR, 0.0)
+
+
 def expire_stale_assignments() -> List[Dict[str, Any]]:
     """Auto-cancel assigned tasks whose execution window has elapsed.
 
@@ -1625,28 +1686,31 @@ def expire_stale_assignments() -> List[Dict[str, Any]]:
     # the allocation in "allocated" forever and available_axm stays
     # understated.  Sweep for stranded allocations on this function's
     # existing cadence (it already runs on agent heartbeats and board
-    # reads).  Fail-safe like everything else here: never bricks
-    # expiry on accounting.
-    try:
-        from sincor2.a2a_pool_reconciliation import reconcile_allocations
-        reconcile_allocations(apply=True)
-    except Exception as err:
-        logger.warning("pool allocation reconciliation failed: %s", err)
-    # Stake-lock reconciliation: the same stranded-accounting failure
-    # mode as the pool sweep above, one ledger over.  Every stake
-    # release is driven by a live task record, so a swallowed release
-    # failure — or a task record that leaves the store entirely —
-    # orphans the lock forever (sincor-liveness-02: 89.726 of 90 AXM
-    # locked against tasks that no longer exist).  Sweep the ledger's
-    # lock map against the task fabric on this function's existing
-    # cadence; the sweep's exclusion set (assigned-awaiting-proof,
-    # sybil-held, disputed) is never released.  Fail-safe like
+    # reads), throttled by _claim_reconcile_slot (see the perf note
+    # above expire_stale_assignments): the sweeps are full-ledger
+    # scans and must not run per board read.  Fail-safe like
     # everything else here: never bricks expiry on accounting.
-    try:
-        from sincor2.a2a_stake_reconciliation import reconcile_stake_locks
-        reconcile_stake_locks(apply=True)
-    except Exception as err:
-        logger.warning("stake lock reconciliation failed: %s", err)
+    if _claim_reconcile_slot(fabric):
+        try:
+            from sincor2.a2a_pool_reconciliation import reconcile_allocations
+            reconcile_allocations(apply=True)
+        except Exception as err:
+            logger.warning("pool allocation reconciliation failed: %s", err)
+        # Stake-lock reconciliation: the same stranded-accounting failure
+        # mode as the pool sweep above, one ledger over.  Every stake
+        # release is driven by a live task record, so a swallowed release
+        # failure — or a task record that leaves the store entirely —
+        # orphans the lock forever (sincor-liveness-02: 89.726 of 90 AXM
+        # locked against tasks that no longer exist).  Sweep the ledger's
+        # lock map against the task fabric on this function's existing
+        # cadence; the sweep's exclusion set (assigned-awaiting-proof,
+        # sybil-held, disputed) is never released.  Fail-safe like
+        # everything else here: never bricks expiry on accounting.
+        try:
+            from sincor2.a2a_stake_reconciliation import reconcile_stake_locks
+            reconcile_stake_locks(apply=True)
+        except Exception as err:
+            logger.warning("stake lock reconciliation failed: %s", err)
     return expired
 
 
