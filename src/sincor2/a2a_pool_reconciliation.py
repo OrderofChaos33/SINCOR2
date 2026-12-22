@@ -37,7 +37,10 @@ places:
 
 - automatically, fail-safe, at the tail of
   :func:`sincor2.a2a_inbound_market.expire_stale_assignments` — the
-  existing sweeper cadence (agent heartbeats + board reads) — and
+  existing sweeper cadence (agent heartbeats + board reads), throttled
+  there to at most one run per SINCOR_RECONCILE_MIN_INTERVAL_S
+  (default 60 s) since 2026-12-22: the sweep is a full-ledger scan and
+  was costing seconds on every board read — and
 - manually via ``python -m sincor2.reconcile_pool_allocations``
   (dry-run by default; see that module for the operator contract).
 """
