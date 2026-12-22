@@ -302,7 +302,7 @@ def platform_verify():
             payment_id, tx_hash, customer_email=email, payer_wallet=wallet or '',
             payer_signature=signature,
         )
-    except Exception as exc:
+    except Exception:
         # Item 307 round 2 (belt-and-braces): a raising verifier has
         # settled nothing — answer the payment-required shape (402 +
         # this endpoint's JSON envelope), never a 500 HTML page.

@@ -165,3 +165,7 @@ liveness/state/
 liveness/fountain_state.json
 # Liveness cohort signing keys (NEVER commit: private key material)
 liveness/cohort_keys.json
+
+# SQLite sidecars (never commit WAL/SHM)
+*.db-wal
+*.db-shm
