@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import threading
 import time
 from collections import deque
@@ -554,8 +555,39 @@ def _load_board_checkpoint() -> Optional[Any]:
     None when no snapshot exists. Raises RuntimeError when a checkpoint
     DB exists but is corrupt or fails verification — boot must fail
     closed rather than start with an empty board over checkpointed
-    state."""
+    state.
+
+    2026-12-22: a failed verification now first attempts an in-place
+    repair (backup + quarantine + salvage of the newest still-verified
+    version + fresh store; see _repair_board_checkpoint_store). Only
+    when repair cannot recover a verified source does the original
+    fail-closed error propagate. Production incident this fixes: the
+    latest board checkpoint failed its "state digest mismatch" binding
+    check, and because the save path reloads through here before every
+    save, EVERY board save was aborted — the board was never persisted.
+    """
     db_path = _board_checkpoint_db_path()
+    if not db_path.is_file():
+        return None
+    try:
+        return _read_board_checkpoint(db_path)
+    except Exception as err:
+        original = RuntimeError(
+            f"[A2A] board checkpoint store {db_path} is corrupt or "
+            f"failed verification: {err}")
+        if not _board_autorepair_enabled():
+            raise original from err
+        logger.error("[A2A] board checkpoint failed verification; "
+                     "attempting repair: %s", err)
+        repaired = _repair_board_checkpoint_store(str(err))
+        if not repaired:
+            raise original from err
+        # The fresh store may legitimately hold no snapshot (rebuilt
+        # from the legacy JSON board only) — that is a clean state.
+        return _read_board_checkpoint(db_path)
+
+
+def _read_board_checkpoint(db_path: Path) -> Optional[Any]:
     if not db_path.is_file():
         return None
     try:
@@ -575,6 +607,169 @@ def _load_board_checkpoint() -> Optional[Any]:
         raise RuntimeError(
             f"[A2A] board checkpoint store {db_path} is corrupt or "
             f"failed verification: {err}") from err
+
+
+BOARD_AUTOREPAIR_ENV = "SINCOR_BOARD_CHECKPOINT_AUTOREPAIR"
+
+
+def _board_autorepair_enabled() -> bool:
+    """Autorepair of a failing board checkpoint store. Default ON in
+    production, OFF under the test harness (tests opt in explicitly)."""
+    raw = os.environ.get(BOARD_AUTOREPAIR_ENV)
+    if raw is None or str(raw).strip() == "":
+        return not _is_test_env()
+    return str(raw).strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _repair_board_checkpoint_store(reason: str) -> bool:
+    """Repair a board checkpoint store that failed verification.
+
+    Never deletes data. Under the store's sidecar lock:
+
+    1. Back up the store (db + wal/shm), the tasks JSON and the agent
+       registry into ``<db dir>/board_backups/<UTC timestamp>/``.
+    2. Salvage the newest checkpoint version that still verifies
+       against the run's hash chain.
+    3. Quarantine the failing store as ``<db>.corrupt-<timestamp>``.
+    4. With a salvaged snapshot: build a fresh store and re-checkpoint
+       the salvaged state as v1, pairing the tasks JSON to it.
+       Without one: leave a fresh empty store only when the legacy
+       tasks JSON exists and parses (it becomes the boot source);
+       otherwise restore the quarantined store and return False so
+       boot keeps failing closed.
+
+    Returns True when the board can now load. Never raises.
+    """
+    try:
+        db_path = Path(_board_checkpoint_db_path())
+        if not db_path.is_file():
+            return False
+        stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+        tasks_path = _tasks_persist_path()
+        agents_path = _persist_path()
+        with _store_lock(db_path):
+            backup_dir = db_path.parent / "board_backups" / stamp
+            backup_dir.mkdir(parents=True, exist_ok=True)
+            for src in (db_path,
+                        Path(str(db_path) + "-wal"),
+                        Path(str(db_path) + "-shm"),
+                        tasks_path, agents_path):
+                try:
+                    if src is not None and Path(src).is_file():
+                        shutil.copy2(src, backup_dir / Path(src).name)
+                except Exception as err:  # noqa: BLE001 - best effort copy
+                    logger.warning("[A2A] board backup copy failed for %s: %s",
+                                   src, err)
+            salvaged = None
+            try:
+                from sincor2.workflow_state import (
+                    BOARD_CHECKPOINT_NAME,
+                    BOARD_RUN_ID,
+                    WorkflowStateStore,
+                    salvage_latest_verified_checkpoint,
+                )
+                probe = WorkflowStateStore.open(str(db_path))
+                try:
+                    salvaged = salvage_latest_verified_checkpoint(
+                        probe, BOARD_RUN_ID, BOARD_CHECKPOINT_NAME)
+                finally:
+                    probe.close()
+            except Exception as err:  # noqa: BLE001 - unreadable store
+                logger.warning("[A2A] board checkpoint salvage probe failed: %s",
+                               err)
+                salvaged = None
+            json_state = _read_legacy_tasks_json(tasks_path)
+            quarantined = []
+            for suffix in ("", "-wal", "-shm"):
+                src = Path(str(db_path) + suffix)
+                if src.is_file():
+                    dst = src.with_name(src.name + f".corrupt-{stamp}")
+                    try:
+                        os.replace(src, dst)
+                        quarantined.append(str(dst))
+                    except Exception as err:  # noqa: BLE001
+                        logger.warning("[A2A] board checkpoint quarantine "
+                                       "failed for %s: %s", src, err)
+            if salvaged is None and json_state is None:
+                # Nothing verified to rebuild from: put the store back
+                # so the caller keeps failing closed on the real file.
+                for q in quarantined:
+                    original = q.split(".corrupt-")[0]
+                    try:
+                        os.replace(q, original)
+                    except Exception:
+                        pass
+                logger.error(
+                    "[A2A] board checkpoint repair REFUSED (no verified "
+                    "checkpoint and no legacy JSON board): %s", reason)
+                return False
+            if salvaged is not None:
+                from sincor2.workflow_state import (
+                    BOARD_CHECKPOINT_NAME,
+                    BOARD_RUN_ID,
+                    WorkflowStateStore,
+                    save_state_snapshot,
+                )
+                fresh = WorkflowStateStore.open(str(db_path))
+                try:
+                    save_state_snapshot(fresh, BOARD_RUN_ID,
+                                        BOARD_CHECKPOINT_NAME, salvaged.state)
+                finally:
+                    fresh.close()
+                _pair_legacy_json_with_checkpoint(tasks_path, salvaged.state, 1)
+                logger.warning(
+                    "[A2A] board checkpoint store REPAIRED: salvaged verified "
+                    "v%d (%d tasks) into a fresh store; failing store "
+                    "quarantined as %s; backup at %s; reason: %s",
+                    salvaged.version, len(salvaged.state.get("tasks") or []),
+                    ", ".join(quarantined) or "(unreadable)", backup_dir, reason)
+            else:
+                from sincor2.workflow_state import WorkflowStateStore
+                fresh = WorkflowStateStore.open(str(db_path))
+                fresh.close()
+                logger.warning(
+                    "[A2A] board checkpoint store REPAIRED: no verified "
+                    "checkpoint to salvage; fresh store created, boot "
+                    "restores from the legacy JSON board; failing store "
+                    "quarantined as %s; backup at %s; reason: %s",
+                    ", ".join(quarantined) or "(unreadable)", backup_dir, reason)
+            return True
+    except Exception as err:  # noqa: BLE001 - repair never raises
+        logger.error("[A2A] board checkpoint repair failed: %s", err)
+        return False
+
+
+def _read_legacy_tasks_json(tasks_path) -> Optional[Dict[str, Any]]:
+    """Parse the legacy tasks JSON; None when missing or unparseable."""
+    if tasks_path is None or not Path(tasks_path).is_file():
+        return None
+    try:
+        raw = json.loads(Path(tasks_path).read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return None
+    if isinstance(raw, dict) and isinstance(raw.get("tasks"), list):
+        return {"tasks": raw["tasks"]}
+    if isinstance(raw, list):
+        return {"tasks": raw}
+    return None
+
+
+def _pair_legacy_json_with_checkpoint(tasks_path, state: Dict[str, Any],
+                                      version: int) -> None:
+    """Rewrite the tasks JSON from the salvaged state, recording the
+    checkpoint version it is paired with, so boot prefers the full
+    salvaged snapshot (with bids/commits/proofs) over the JSON."""
+    if tasks_path is None:
+        return
+    try:
+        _atomic_write_text(Path(tasks_path), json.dumps({
+            "tasks": state.get("tasks") or [],
+            "saved_at": state.get("saved_at") or _now_ms(),
+            "checkpoint_version": version,
+        }))
+    except Exception as err:  # noqa: BLE001
+        logger.warning("[A2A] tasks JSON re-pairing after repair failed: %s",
+                       err)
 
 
 def _restore_board_state(fabric: Fabric, state: Dict[str, Any]) -> None:
@@ -656,7 +851,30 @@ def _load_tasks(fabric: Fabric) -> None:
             for task in items:
                 if isinstance(task, dict) and task.get("task_id"):
                     fabric.tasks[task["task_id"]] = task
+    if not fabric.tasks:
+        # Last boot source: the Postgres backstop (board_pg). Only
+        # consulted when the local sources yielded no tasks at all.
+        pg_state = _load_board_from_pg()
+        if pg_state is not None:
+            _restore_board_state(fabric, pg_state)
     _note_persisted_board_ids(fabric)
+
+
+def _load_board_from_pg() -> Optional[Dict[str, Any]]:
+    try:
+        from sincor2 import board_pg
+        loaded = board_pg.load_latest()
+    except Exception as err:  # noqa: BLE001 - never fatal at boot
+        logger.warning("[A2A] board Postgres backstop unavailable: %s", err)
+        return None
+    if not loaded:
+        return None
+    version, state = loaded
+    logger.warning(
+        "[A2A] board restored from the Postgres backstop (snapshot v%s): "
+        "%d tasks, %d bids", version, len(state.get("tasks") or []),
+        len(state.get("bids") or []))
+    return state
 
 
 def _save_tasks(fabric: Fabric) -> None:
@@ -700,24 +918,37 @@ def _save_tasks(fabric: Fabric) -> None:
     try:
         with _store_lock(path):
             fresh = Fabric()
+            reload_ok = True
             try:
                 _load_tasks(fresh)
             except Exception as err:
                 logger.warning(
-                    "[A2A] board reload before save failed, aborting "
-                    "save: %s", err)
-                return
+                    "[A2A] board reload before save failed: %s", err)
+                # 2026-12-22: a failing reload used to abort the save.
+                # That turned one bad checkpoint into a permanent
+                # write outage (every save re-read it, every save
+                # aborted). _load_board_checkpoint already attempted an
+                # autorepair above; if we are still here the local
+                # sources are unusable, so persist from memory (JSON +
+                # Postgres backstop, no local checkpoint mirror this
+                # cycle) and log loudly. Boot then prefers the JSON
+                # (no checkpoint_version recorded) or Postgres.
+                reload_ok = False
             known = getattr(fabric, "_persisted_board_ids", None) or {}
             merged: Dict[str, Dict[str, Any]] = {}
             for coll in ("tasks", "bids", "commits", "proofs"):
                 mine = getattr(fabric, coll)
-                deleted = set(known.get(coll) or set()) - set(mine)
-                combined = {k: v for k, v in getattr(fresh, coll).items()
-                            if k not in deleted}
+                if reload_ok:
+                    deleted = set(known.get(coll) or set()) - set(mine)
+                    combined = {k: v for k, v in getattr(fresh, coll).items()
+                                if k not in deleted}
+                else:
+                    combined = {}
                 combined.update(mine)
                 merged[coll] = combined
-                for key, record in combined.items():
-                    mine.setdefault(key, record)
+                if reload_ok:
+                    for key, record in combined.items():
+                        mine.setdefault(key, record)
             saved_at = _now_ms()
             state = {
                 "tasks": list(merged["tasks"].values()),
@@ -726,7 +957,8 @@ def _save_tasks(fabric: Fabric) -> None:
                 "proofs": list(merged["proofs"].values()),
                 "saved_at": saved_at,
             }
-            checkpoint_version = _mirror_board_to_checkpoint(state)
+            checkpoint_version = (_mirror_board_to_checkpoint(state)
+                                  if reload_ok else None)
             try:
                 _atomic_write_text(
                     path,
@@ -737,6 +969,19 @@ def _save_tasks(fabric: Fabric) -> None:
             except Exception as err:
                 logger.warning("[A2A] task persist failed: %s", err)
                 return
+            try:
+                from sincor2 import board_pg
+                pg_version = board_pg.save_snapshot(state)
+            except Exception as err:  # noqa: BLE001 - backstop never fatal
+                logger.warning("[A2A] board Postgres backstop save failed: %s",
+                               err)
+                pg_version = None
+            if not reload_ok:
+                logger.error(
+                    "[A2A] board SAVED IN DEGRADED MODE (reload failed): "
+                    "%d tasks, %d bids written to JSON + Postgres v%s; "
+                    "local checkpoint store not updated",
+                    len(state["tasks"]), len(state["bids"]), pg_version)
             fabric._persisted_board_ids = {
                 coll: set(records) for coll, records in merged.items()
             }

@@ -1121,7 +1121,19 @@ def run_cycle(*, post: bool = True) -> Dict[str, Any]:
     closed with :class:`ActivityCycleInProgressError` instead of
     racing this cycle's snapshot (lost cursor advance / settled
     counts / fee totals / in-flight records).
+
+    2026-12-22: with the operator kill switch
+    ``SINCOR_SYNTHETIC_MARKET_OFF=1`` set, the cycle is a no-op (no
+    posting, no advancing, no settling) — defense in depth for the
+    ``ACTIVITY_ENGINE_ENABLED=false`` scheduler flag, so a persisted
+    durable job or a manual trigger cannot keep the synthetic market
+    running.
     """
+    if os.environ.get("SINCOR_SYNTHETIC_MARKET_OFF", "").strip().lower() in (
+            "1", "true", "yes", "on"):
+        return {"posted": [], "advanced": {}, "settled": [],
+                "expired": [], "errors": [], "in_flight": 0,
+                "fees_axm": 0.0, "skipped": "synthetic_market_off"}
     with cycle_lock():
         return _run_cycle_locked(post=post)
 

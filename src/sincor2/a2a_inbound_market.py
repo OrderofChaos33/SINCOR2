@@ -2662,6 +2662,53 @@ def _require_pool_admin():
 
 
 # ---------------------------------------------------------------------------
+# Synthetic-market stop switch (operator kill switch, 2026-12-22)
+# ---------------------------------------------------------------------------
+# Production showed the platform's own synthetic participants trading
+# with each other (axm-activity-engine / sincor-fountain posting,
+# sincor-liveness-0X bidding and "settling" DeFi catalog tasks off-
+# chain for fractions of AXM) while real posters and bidders are the
+# ones that matter. SINCOR_SYNTHETIC_MARKET_OFF=1 rejects writes by
+# those agent ids (task posts attributed to them, bids, commits,
+# reveals, proofs) with 403. Reads are unaffected. Default OFF so the
+# market's behaviour is unchanged until the operator flips it.
+
+SYNTHETIC_MARKET_OFF_ENV = "SINCOR_SYNTHETIC_MARKET_OFF"
+SYNTHETIC_AGENT_PREFIXES_ENV = "SINCOR_SYNTHETIC_AGENT_PREFIXES"
+_DEFAULT_SYNTHETIC_PREFIXES = (
+    "sincor-liveness", "sincor-fountain", "axm-activity-engine")
+
+
+def synthetic_market_off() -> bool:
+    raw = str(os.environ.get(SYNTHETIC_MARKET_OFF_ENV, "")).strip().lower()
+    return raw in {"1", "true", "yes", "on"}
+
+
+def _synthetic_prefixes():
+    raw = os.environ.get(SYNTHETIC_AGENT_PREFIXES_ENV, "")
+    parts = [p.strip().lower() for p in str(raw).split(",") if p.strip()]
+    return tuple(parts) or _DEFAULT_SYNTHETIC_PREFIXES
+
+
+def is_synthetic_agent(agent_id) -> bool:
+    aid = str(agent_id or "").strip().lower()
+    if not aid:
+        return False
+    return any(aid.startswith(p) for p in _synthetic_prefixes())
+
+
+def _synthetic_market_denied(agent_id):
+    """403 error tuple when the switch is on and ``agent_id`` is a
+    synthetic participant; None otherwise."""
+    if synthetic_market_off() and is_synthetic_agent(agent_id):
+        logger.warning("[A2A] synthetic market write blocked agent=%s "
+                       "(%s=1)", agent_id, SYNTHETIC_MARKET_OFF_ENV)
+        return _http_error(
+            "synthetic market activity is disabled by the operator", 403)
+    return None
+
+
+# ---------------------------------------------------------------------------
 # SSE stream slot accounting (G2.10)
 # ---------------------------------------------------------------------------
 # Each open stream holds a worker thread for up to STREAM_IDLE_TIMEOUT_S, so
@@ -2841,6 +2888,9 @@ def attach_market_routes(bp: Blueprint) -> None:
             # attacker can steer slash proceeds to an arbitrary identity.
             from sincor2.a2a_integration import _server_bound_poster_id
             poster_id = _server_bound_poster_id(body)
+            denied = _synthetic_market_denied(poster_id)
+            if denied is not None:
+                return denied
             task = create_task(str(body.get("skill") or body.get("skill_id") or ""), body.get("tags"), float(body.get("bounty_axm") or 1.5), sealed=bool(body.get("sealed")), poster_id=poster_id,
                              seed_key=str(body.get("seed_key") or "") or None, auto_refresh=bool(body.get("auto_refresh")),
                              title=body.get("title"), description=body.get("description"))
@@ -3033,6 +3083,9 @@ def attach_market_routes(bp: Blueprint) -> None:
     @idempotent("bids.place", error=_http_error)
     def v1_bids():
         body = request.get_json(silent=True) or {}
+        denied = _synthetic_market_denied(body.get("agent_id"))
+        if denied is not None:
+            return denied
         time_est = body.get("estimated_seconds")
         if time_est is None and body.get("time_est_ms") is not None:
             time_est = int(float(body["time_est_ms"]) / 1000) or 1
@@ -3069,6 +3122,9 @@ def attach_market_routes(bp: Blueprint) -> None:
         try:
             task_id = str(body.get("task_id") or "")
             agent_id = str(body.get("agent_id") or "")
+            denied = _synthetic_market_denied(agent_id)
+            if denied is not None:
+                return denied
             commitment = body.get("commitment")
             # VERIFIED-2 / W-77 idempotent retry: a byte-identical re-POST
             # of an already-recorded commit returns the existing record
@@ -3118,6 +3174,9 @@ def attach_market_routes(bp: Blueprint) -> None:
         try:
             task_id = str(body.get("task_id") or "")
             agent_id = str(body.get("agent_id") or "")
+            denied = _synthetic_market_denied(agent_id)
+            if denied is not None:
+                return denied
             bid_axm = float(body.get("bid_axm") or 0)
             nonce = body.get("nonce")
             _require_bid_auth(agent_id, body, purpose="reveal",
@@ -3244,6 +3303,9 @@ def attach_market_routes(bp: Blueprint) -> None:
         # deliverable_uri, content_binding_sig?}.  Receipt-only evidence
         # is rejected fail-closed by validate_dispute_evidence.
         body = request.get_json(silent=True) or {}
+        denied = _synthetic_market_denied(body.get("agent_id"))
+        if denied is not None:
+            return denied
         kwargs: Dict[str, Any] = {}
         if "deliverable" in body:
             kwargs["deliverable"] = body.get("deliverable")
