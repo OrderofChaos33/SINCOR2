@@ -65,6 +65,17 @@ OUTCOMES = ("open", "replied", "engaged", "negotiating", "paid", "declined",
 FACT_CATALOG_VERSION = "2026-12-23"
 FACT_CATALOG: Dict[str, Any] = {
     "offers": {
+        "venom_review": {
+            "price_usd": 497,
+            "duration_hours": 72,
+            "summary": "Focused review of one agent payment flow (payouts, "
+                       "settlement, treasury or checkout): a working proof "
+                       "for every finding, the written fix and a re-test.",
+            "credit": "100% credited toward the VENOM Pilot within 30 days "
+                      "of review delivery.",
+            "page": "https://getsincor.com/venom/review",
+            "checkout": "https://getsincor.com/checkout/rail-pack-venom_review",
+        },
         "venom_pilot": {
             "price_usd": 3500,
             "duration_days": 14,
