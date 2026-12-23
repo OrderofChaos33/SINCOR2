@@ -1,9 +1,10 @@
 """Public HTML pages.\n\nRailway serves mvp_app, not sincor2.app.\n"""
 from __future__ import annotations
 
+import hmac
 import os
 from datetime import date, datetime, timezone
-from flask import Blueprint, current_app, jsonify, make_response, redirect
+from flask import Blueprint, abort, current_app, jsonify, make_response, redirect
 
 bp = Blueprint("mvp_pages", __name__)
 
@@ -718,6 +719,29 @@ def venom_pilot_page():
 def venom_review_page():
     """VENOM Payment Security Review ($497, SKU venom_review)."""
     return render_template("venom_review.html")
+
+
+# Private, share-by-link partner pages. The URL carries an unguessable
+# token from the environment; without a matching token the route is a
+# plain 404, so the page's existence is not revealed. Pages are noindex
+# and never cached.
+_PARTNER_PAGES = {
+    "blockchainiq": ("BIQ_PARTNER_TOKEN", "partner_blockchainiq.html"),
+}
+
+
+@bp.route("/partner/<token>")
+def partner_page(token: str):
+    given = token or ""
+    for env_name, template in _PARTNER_PAGES.values():
+        expected = (os.environ.get(env_name) or "").strip()
+        if len(expected) >= 16 and hmac.compare_digest(expected, given):
+            resp = make_response(render_template(template))
+            resp.headers["Cache-Control"] = "no-store, private"
+            resp.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
+            resp.headers["Referrer-Policy"] = "no-referrer"
+            return resp
+    abort(404)
 
 
 # Scope & Triage intake (founder directive 2026-12-17): four hard data

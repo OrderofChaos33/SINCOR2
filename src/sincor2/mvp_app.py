@@ -1020,7 +1020,8 @@ def apply_security_headers(response):
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['X-Frame-Options'] = 'SAMEORIGIN'
     response.headers['X-XSS-Protection'] = '1; mode=block'
-    response.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'
+    # Views that must not leak URLs (tokenised links) set their own value.
+    response.headers.setdefault('Referrer-Policy', 'strict-origin-when-cross-origin')
     response.headers['Permissions-Policy'] = 'camera=(), microphone=(), geolocation=()'
     response.headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains'
     elapsed = time.time() - getattr(g, 'start_time', time.time())
