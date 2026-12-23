@@ -88,6 +88,7 @@ __all__ = [
     "POOL_CHECKPOINT_NAME",
     "POOL_RUN_ID",
     "ResumeResult",
+    "salvage_latest_verified_checkpoint",
     "RunNotFound",
     "CheckpointNotFound",
     "SQLiteStateBackend",
@@ -170,6 +171,14 @@ class Checkpoint:
     #: seq of the last event included in (preceding) this checkpoint.
     event_seq: int
     created_at: float
+    #: Exact JSON text the snapshot digest was computed over, when the
+    #: backend stored it (SQLite insert_snapshot does). Verification
+    #: hashes these bytes directly, so a payload that does not survive
+    #: a JSON round trip unchanged (tuples -> lists, non-string dict
+    #: keys -> strings, float repr) still verifies against the digest
+    #: the hash chain vouched for. None for rows written by backends
+    #: without raw storage (the digest is then recomputed from state).
+    raw_state: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -353,6 +362,7 @@ def _checkpoint_from_row(row: sqlite3.Row) -> dict:
         "state": json.loads(row["state"]),
         "event_seq": row["event_seq"],
         "created_at": row["created_at"],
+        "raw_state": row["state"],
     }
 
 
@@ -540,7 +550,17 @@ class SQLiteStateBackend(StateBackend):
 
         Returns (event, checkpoint_row) in the shapes the store uses.
         """
-        payload = {"name": name, "state_sha256": _state_digest(state)}
+        # Serialize ONCE and digest THAT text. The pre-2026-12-22 code
+        # digested json.dumps(state) here and re-serialized state again
+        # inside the transaction; when the two serializations differed
+        # (a nested tuple/dict the caller kept mutating after the copy,
+        # or any value JSON normalizes on the way back out) the stored
+        # state never matched the chained digest and every later boot /
+        # reload failed verification — which in production aborted every
+        # board save ("state digest mismatch"). One string, one digest.
+        state_json = json.dumps(state, sort_keys=True)
+        state_sha256 = hashlib.sha256(state_json.encode("utf-8")).hexdigest()
+        payload = {"name": name, "state_sha256": state_sha256}
         last_error = None
         with self._lock:
             for attempt in range(_SNAPSHOT_MAX_ATTEMPTS):
@@ -585,16 +605,17 @@ class SQLiteStateBackend(StateBackend):
                             "run_id": run_id,
                             "name": name,
                             "version": version,
-                            "state": dict(state),
+                            "state": json.loads(state_json),
                             "event_seq": seq,
                             "created_at": created_at,
+                            "raw_state": state_json,
                         }
                         self._conn.execute(
                             "INSERT INTO ws_checkpoints (run_id, name,"
                             " version, state, event_seq, created_at)"
                             " VALUES (?, ?, ?, ?, ?, ?)",
                             (run_id, name, version,
-                             json.dumps(state, sort_keys=True),
+                             state_json,
                              seq, created_at))
                         # Same transaction: prune old versions so the
                         # insert + prune commit or roll back as a unit.
@@ -1170,12 +1191,74 @@ def load_state_snapshot_checkpoint(store: WorkflowStateStore, run_id: str,
             break
     if (binding is None or binding.get("event_type") != "state_saved"
             or binding.get("payload", {}).get("name") != name
-            or binding.get("payload", {}).get("state_sha256")
-            != _state_digest(checkpoint.state)):
+            or not _binding_digest_matches(binding, checkpoint)):
         raise WorkflowStateError(
             f"checkpoint {name!r} for run {run_id!r} is not bound to the "
             "verified event chain (state digest mismatch)")
     return checkpoint
+
+
+def _checkpoint_digest(checkpoint: Checkpoint) -> str:
+    """Digest a checkpoint verifies against: the sha256 of the exact
+    stored JSON text when the backend kept it (raw_state), else the
+    canonical re-serialization of the parsed state (legacy rows)."""
+    if checkpoint.raw_state is not None:
+        return hashlib.sha256(checkpoint.raw_state.encode("utf-8")).hexdigest()
+    return _state_digest(checkpoint.state)
+
+
+def _binding_digest_matches(binding: dict, checkpoint: Checkpoint) -> bool:
+    """True when the bound event's recorded digest matches the
+    checkpoint either over its exact stored text (insert_snapshot,
+    2026-12-22+) or over the canonical re-serialization (rows written
+    via the generic create_checkpoint path, which digests
+    _state_digest before serializing). Either way any change to the
+    stored state breaks BOTH digests, so tamper detection is unchanged.
+    """
+    recorded = (binding.get("payload") or {}).get("state_sha256")
+    if not recorded:
+        return False
+    return (recorded == _checkpoint_digest(checkpoint)
+            or recorded == _state_digest(checkpoint.state))
+
+
+def salvage_latest_verified_checkpoint(store: WorkflowStateStore,
+                                       run_id: str,
+                                       name: str) -> Optional[Checkpoint]:
+    """Newest checkpoint of (run_id, name) that still verifies against
+    the run's hash chain, or None. Read-only; never raises.
+
+    Used by the board checkpoint repair path: when the LATEST checkpoint
+    fails its binding check (historically: digest computed over a
+    different serialization than the one stored), an older retained
+    version is usually still bound and verifies — salvage it instead of
+    discarding the board back to the legacy JSON file.
+    """
+    try:
+        if not store.run_exists(run_id):
+            return None
+        if not store.verify_chain(run_id):
+            return None
+        rows = store._backend.list_checkpoints(run_id, name)  # noqa: SLF001
+        for row in sorted(rows, key=lambda r: r["version"], reverse=True):
+            try:
+                checkpoint = Checkpoint(**row)
+            except TypeError:
+                continue
+            binding = None
+            for event in store.events(run_id):
+                if event["seq"] == checkpoint.event_seq:
+                    binding = event
+                    break
+            if (binding is None
+                    or binding.get("event_type") != "state_saved"
+                    or binding.get("payload", {}).get("name") != name):
+                continue
+            if _binding_digest_matches(binding, checkpoint):
+                return checkpoint
+    except Exception:  # noqa: BLE001 - salvage is best-effort by contract
+        return None
+    return None
 
 
 def load_state_snapshot(store: WorkflowStateStore, run_id: str,

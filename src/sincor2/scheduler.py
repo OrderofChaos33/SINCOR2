@@ -555,8 +555,39 @@ def start_central_scheduler(app: Any = None) -> Optional[BackgroundScheduler]:
 
     run_boot_recovery(_scheduler, database_url=db_url)
     _scheduler.start()
+    removed = _prune_disabled_persisted_jobs(_scheduler)
+    if removed:
+        logger.warning(
+            "[SCHEDULER] Removed persisted jobs disabled by env: %s", removed)
     logger.info("[SCHEDULER] Started jobs: %s", registered)
     return _scheduler
+
+
+def _prune_disabled_persisted_jobs(sched: BackgroundScheduler) -> List[str]:
+    """Remove canonical jobs that a previous boot persisted into the
+    durable job store but whose env switch now disables them.
+
+    ``_register_jobs`` only ADDS enabled jobs; with the SQLAlchemy
+    (Postgres) job store a job persisted by an earlier deploy would
+    keep firing forever after ``<JOB>_ENABLED=false`` was set (e.g.
+    ACTIVITY_ENGINE_ENABLED=false). Must run AFTER sched.start(), when
+    pending jobs have been written to the store. Never raises.
+    """
+    removed: List[str] = []
+    try:
+        for job in sched.get_jobs():
+            base = (job.id[:-len("_startup")]
+                    if job.id.endswith("_startup") else job.id)
+            if base in SCHEDULER_DEFAULTS and not _is_enabled(base):
+                try:
+                    sched.remove_job(job.id)
+                    removed.append(job.id)
+                except Exception:  # noqa: BLE001 - best effort per job
+                    logger.warning("[SCHEDULER] failed to remove disabled job %s",
+                                   job.id, exc_info=True)
+    except Exception:  # noqa: BLE001 - pruning never fatal
+        logger.warning("[SCHEDULER] disabled-job pruning failed", exc_info=True)
+    return removed
 
 
 def stop_central_scheduler() -> None:
