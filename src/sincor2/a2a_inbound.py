@@ -967,6 +967,99 @@ def _load_board_from_pg() -> Optional[Dict[str, Any]]:
     return state
 
 
+_BOARD_TERMINAL_TASK_STATES = frozenset({"settled", "failed", "expired"})
+_BOARD_RETENTION_MAX_DEFAULT = 5000
+
+
+def _board_retention_days() -> float:
+    """SINCOR_BOARD_RETENTION_DAYS: keep terminal tasks this many days.
+    Unset, blank, unparsable or <= 0 disables pruning (legacy behaviour)."""
+    raw = (os.environ.get("SINCOR_BOARD_RETENTION_DAYS") or "").strip()
+    if not raw:
+        return 0.0
+    try:
+        days = float(raw)
+    except ValueError:
+        logger.warning(
+            "[A2A] SINCOR_BOARD_RETENTION_DAYS not a number (%r); "
+            "board retention disabled", raw)
+        return 0.0
+    return days if days > 0 else 0.0
+
+
+def _board_retention_max_per_save() -> int:
+    raw = (os.environ.get("SINCOR_BOARD_RETENTION_MAX_PER_SAVE") or "").strip()
+    try:
+        limit = int(raw) if raw else _BOARD_RETENTION_MAX_DEFAULT
+    except ValueError:
+        limit = _BOARD_RETENTION_MAX_DEFAULT
+    return max(1, limit)
+
+
+def _task_closed_ms(task: Dict[str, Any]) -> int:
+    for field in ("settled_at", "expired_at", "created_at"):
+        try:
+            value = int(task.get(field) or 0)
+        except (TypeError, ValueError):
+            value = 0
+        if value > 0:
+            return value
+    return 0
+
+
+def _prune_board_retention(merged: Dict[str, Dict[str, Any]],
+                           fabric: "Fabric", now_ms: int) -> int:
+    """Drop terminal tasks (and their dependent records) older than the
+    retention window from the merged board and from this instance's
+    memory. The pruned ids are removed from ``fabric`` so the end-of-save
+    ``_persisted_board_ids`` snapshot no longer lists them; the next
+    reload then treats them (still present in an older JSON/checkpoint)
+    as records this instance deleted, so they are not resurrected.
+    Returns the number of tasks pruned. Never raises.
+    """
+    days = _board_retention_days()
+    if days <= 0:
+        return 0
+    try:
+        cutoff_ms = now_ms - int(days * 86_400_000)
+        limit = _board_retention_max_per_save()
+        tasks = merged.get("tasks") or {}
+        removed = []
+        for key, task in list(tasks.items()):
+            if len(removed) >= limit:
+                break
+            if not isinstance(task, dict):
+                continue
+            if task.get("state") not in _BOARD_TERMINAL_TASK_STATES:
+                continue
+            closed_ms = _task_closed_ms(task)
+            if closed_ms and closed_ms < cutoff_ms:
+                del tasks[key]
+                fabric.tasks.pop(key, None)
+                removed.append(key)
+        if not removed:
+            return 0
+        gone = set(removed)
+        dependents = 0
+        for coll in ("bids", "commits", "proofs"):
+            records = merged.get(coll) or {}
+            mine = getattr(fabric, coll, None)
+            for rec_key, rec in list(records.items()):
+                if isinstance(rec, dict) and rec.get("task_id") in gone:
+                    del records[rec_key]
+                    if mine is not None:
+                        mine.pop(rec_key, None)
+                    dependents += 1
+        logger.info(
+            "[A2A] board retention pruned %d terminal tasks and %d "
+            "dependent records older than %s days",
+            len(removed), dependents, days)
+        return len(removed)
+    except Exception as err:  # noqa: BLE001 - retention never blocks a save
+        logger.warning("[A2A] board retention prune failed: %s", err)
+        return 0
+
+
 def _save_tasks(fabric: Fabric) -> None:
     """Write-through task persistence: a hash-bound checkpoint snapshot
     in the workflow state store, plus the legacy tasks JSON file
@@ -982,6 +1075,14 @@ def _save_tasks(fabric: Fabric) -> None:
     snapshot additionally carries bids, commits, and proofs — an
     auction in flight at restart time keeps its bids, which the JSON
     file alone never persisted.
+
+    Board retention (2026-12-22): terminal tasks (settled / failed /
+    expired) older than ``SINCOR_BOARD_RETENTION_DAYS`` are dropped from
+    the merged board and from memory before the state is built, so the
+    JSON file, the checkpoint mirror and the Postgres backstop all stay
+    bounded when the activity engine settles dozens of auctions an hour.
+    Disabled by default (unset / <= 0). Non-terminal tasks are never
+    pruned regardless of age.
     """
     if not _tasks_persist_enabled():
         return
@@ -1040,6 +1141,7 @@ def _save_tasks(fabric: Fabric) -> None:
                     for key, record in combined.items():
                         mine.setdefault(key, record)
             saved_at = _now_ms()
+            _prune_board_retention(merged, fabric, saved_at)
             state = {
                 "tasks": list(merged["tasks"].values()),
                 "bids": list(merged["bids"].values()),
