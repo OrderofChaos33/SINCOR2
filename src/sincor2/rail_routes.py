@@ -86,6 +86,14 @@ PACK_SKUS: Dict[str, Dict[str, Any]] = {
         "module": "verticals/security",
         "price_cents": 350000,
     },
+    # VENOM Payment Security Review: $497 fast-start review of one agent
+    # payment flow (service; not taxable in Iowa). 100% credited toward
+    # the VENOM Pilot within 30 days (see templates/venom_review.html).
+    "venom_review": {
+        "name": "VENOM Payment Security Review",
+        "module": "verticals/security",
+        "price_cents": 49700,
+    },
 }
 
 # Revenue stream label used for pack purchases.

@@ -714,6 +714,12 @@ def venom_pilot_page():
     return render_template("venom_pilot.html")
 
 
+@bp.route("/venom/review")
+def venom_review_page():
+    """VENOM Payment Security Review ($497, SKU venom_review)."""
+    return render_template("venom_review.html")
+
+
 # Scope & Triage intake (founder directive 2026-12-17): four hard data
 # points gate Court's calendar. A submission is stored as a sales_inquiry
 # lead (the /contact pattern) with its triage class computed here and
@@ -977,7 +983,7 @@ _SITEMAP_XML_PATHS = (
     "/terms", "/privacy", "/security", "/shield", "/sitemap", "/seal", "/seal/check", "/blog",
     "/blog/memory-protection", "/blog/agent-spend-mandate", "/store",
     "/store/venom-security-review", "/rewards", "/venom",
-    "/venom/pilot", "/venom/flagship", "/triage", "/refunds", "/marketplace",
+    "/venom/pilot", "/venom/flagship", "/venom/review", "/triage", "/refunds", "/marketplace",
     "/buy", "/earn", "/guides", "/launch/partners", "/pitch", "/scan",
     # Storefront product pages linked from /store (each returns 200).
     "/store/parahelion", "/store/avs-tranching", "/store/bridge-optimizer",

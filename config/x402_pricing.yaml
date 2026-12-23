@@ -104,6 +104,11 @@ resources:
     label: "VENOM Pilot (14-day security review)"
     token: USDC
     amount_usdc: 3500.0
+  rail-pack-venom_review:
+    label: "VENOM Payment Security Review (one agent payment flow)"
+    token: USDC
+    amount_usdc: 497.0
+    description: "Service: VENOM Payment Security Review - x402 USDC payment on Base"
     description: "VENOM Pilot — 14-day security review and remediation report; x402 USDC payment on Base"
 
   # Web Search + Page Read (skills gap G5): one sourced,
