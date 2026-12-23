@@ -4,7 +4,8 @@ from __future__ import annotations
 import hmac
 import os
 from datetime import date, datetime, timezone
-from flask import Blueprint, abort, current_app, jsonify, make_response, redirect
+from flask import (Blueprint, abort, current_app, jsonify, make_response,
+                    redirect, request, send_file)
 
 bp = Blueprint("mvp_pages", __name__)
 
@@ -730,18 +731,68 @@ _PARTNER_PAGES = {
 }
 
 
-@bp.route("/partner/<token>")
-def partner_page(token: str):
+def _partner_template(token: str):
+    """Return the template for a matching token, else None."""
     given = token or ""
     for env_name, template in _PARTNER_PAGES.values():
         expected = (os.environ.get(env_name) or "").strip()
         if len(expected) >= 16 and hmac.compare_digest(expected, given):
-            resp = make_response(render_template(template))
-            resp.headers["Cache-Control"] = "no-store, private"
-            resp.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
-            resp.headers["Referrer-Policy"] = "no-referrer"
-            return resp
-    abort(404)
+            return template
+    return None
+
+
+def _private(resp):
+    resp.headers["Cache-Control"] = "no-store, private"
+    resp.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    return resp
+
+
+@bp.route("/partner/<token>")
+def partner_page(token: str):
+    template = _partner_template(token)
+    if template is None:
+        abort(404)
+    return _private(make_response(render_template(template)))
+
+
+@bp.route("/partner/<token>/record")
+def partner_demo_record(token: str):
+    """A freshly signed sample authorization record (demo key)."""
+    if _partner_template(token) is None:
+        abort(404)
+    from sincor2.partner_demo import signed_demo_record
+
+    return _private(jsonify(signed_demo_record()))
+
+
+@bp.route("/partner/<token>/verify", methods=["POST"])
+def partner_demo_verify(token: str):
+    """Re-verify a posted record: payload hash, key id, both signatures."""
+    if _partner_template(token) is None:
+        abort(404)
+    from sincor2.partner_demo import verify_record
+
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return _private(jsonify({"ok": False, "error": "expected a JSON record"})), 400
+    return _private(jsonify(verify_record(body)))
+
+
+@bp.route("/partner/<token>/one-pager")
+def partner_one_pager(token: str):
+    """Token-gated download of the partner one-pager PDF."""
+    if _partner_template(token) is None:
+        abort(404)
+    path = os.path.join(current_app.static_folder or "static",
+                        "partner", "SINCOR_x_BlockchainIQ_one_pager.pdf")
+    if not os.path.exists(path):
+        abort(404)
+    resp = send_file(path, mimetype="application/pdf", as_attachment=False,
+                     download_name="SINCOR_x_BlockchainIQ_one_pager.pdf")
+    resp.headers["Content-Disposition"] = (
+        'inline; filename="SINCOR_x_BlockchainIQ_one_pager.pdf"')
+    return _private(resp)
 
 
 # Scope & Triage intake (founder directive 2026-12-17): four hard data

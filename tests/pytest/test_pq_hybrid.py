@@ -93,3 +93,27 @@ def test_bn254_circuit_spike_is_frozen():
     frozen = Path(__file__).resolve().parents[2] / "circuits" / "FROZEN.md"
     assert frozen.exists()
     assert "BN254" in frozen.read_text()
+
+
+@needs_mldsa
+def test_verify_parts_reports_each_signature():
+    s = pq.HybridSigner.generate()
+    env = s.sign(b"m")
+    parts = pq.verify_parts(env, b"m")
+    assert parts == {"kid_match": True, "ed25519": True, "mldsa": True}
+    other = pq.HybridSigner.generate().sign(b"m")
+    env["ed25519_sig"] = other["ed25519_sig"]
+    parts = pq.verify_parts(env, b"m")
+    assert parts["ed25519"] is False and parts["mldsa"] is True
+
+
+@needs_mldsa
+def test_partner_demo_record_verifies_and_detects_tampering():
+    from sincor2 import partner_demo as pd
+
+    rec = pd.signed_demo_record()
+    assert rec["verification"]["ok"] is True
+    assert rec["verification"]["ed25519"] and rec["verification"]["mldsa"]
+    rec["payload"]["amount_atomic"] = 999999
+    bad = pd.verify_record(rec)
+    assert bad["payload_hash_ok"] is False and bad["ok"] is False

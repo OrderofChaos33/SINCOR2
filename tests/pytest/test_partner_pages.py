@@ -53,3 +53,46 @@ def test_partner_page_renders_for_blockchainiq(client, monkeypatch):
 def test_partner_page_not_in_sitemap(client):
     xml = client.get("/sitemap.xml").get_data(as_text=True)
     assert "<loc>http://localhost/partner" not in xml
+
+
+def test_demo_record_requires_token(client, monkeypatch):
+    monkeypatch.setenv("BIQ_PARTNER_TOKEN", TOKEN)
+    assert client.get("/partner/nope/record").status_code == 404
+    assert client.post("/partner/nope/verify", json={}).status_code == 404
+    assert client.get("/partner/nope/one-pager").status_code == 404
+
+
+def test_demo_record_signs_and_verifies(client, monkeypatch):
+    monkeypatch.setenv("BIQ_PARTNER_TOKEN", TOKEN)
+    rec = client.get(f"/partner/{TOKEN}/record").get_json()
+    assert rec["envelope"]["alg"] == "Ed25519+ML-DSA-65"
+    assert rec["payload"]["provider"] == "Blockchain IQ"
+    assert rec["verification"]["ok"] is True
+    ok = client.post(f"/partner/{TOKEN}/verify", json=rec).get_json()
+    assert ok["ok"] is True and ok["ed25519"] and ok["mldsa"]
+    rec["payload"]["amount_atomic"] = 1
+    bad = client.post(f"/partner/{TOKEN}/verify", json=rec).get_json()
+    assert bad["ok"] is False
+
+
+def test_demo_verify_rejects_non_json(client, monkeypatch):
+    monkeypatch.setenv("BIQ_PARTNER_TOKEN", TOKEN)
+    resp = client.post(f"/partner/{TOKEN}/verify", data="nope",
+                       content_type="text/plain")
+    assert resp.status_code == 400
+
+
+def test_one_pager_served_with_token(client, monkeypatch):
+    monkeypatch.setenv("BIQ_PARTNER_TOKEN", TOKEN)
+    resp = client.get(f"/partner/{TOKEN}/one-pager")
+    assert resp.status_code == 200
+    assert resp.mimetype == "application/pdf"
+    assert resp.data[:4] == b"%PDF"
+
+
+def test_page_has_demo_and_copy_sections(client, monkeypatch):
+    monkeypatch.setenv("BIQ_PARTNER_TOKEN", TOKEN)
+    html = client.get(f"/partner/{TOKEN}").get_data(as_text=True)
+    for needle in ("Try a signed record", "pd-verify", "/static/partner_demo.js",
+                   "Copy for your site", "one-pager", "Verified calls"):
+        assert needle in html

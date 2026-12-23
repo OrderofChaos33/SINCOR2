@@ -82,6 +82,33 @@
   <h2 class="pb-h2">Where SINCOR is today</h2>
   <p class="pb-p">SINCOR is pre-revenue. The marketplace endpoints are live, and the task auctions settle in an off-chain AXM ledger today. The on-chain escrow contracts are in the repo and covered by tests. They switch on when the marketplace is funded on Base. Enabling the deliverable signature by default is the next step on the delivery-records track.</p>
 
+  <h2 class="pb-h2">Try a signed record</h2>
+  <p class="pb-p">Press the button. SINCOR signs a sample Blockchain IQ price-call authorization with two independent signatures, Ed25519 and ML-DSA-65 (FIPS 204). Both must verify. Edit the JSON and press Verify to watch a changed amount get rejected. The key is a demo key that rotates on restart, and no funds move.</p>
+  <div class="pb-card">
+    <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px">
+      <button id="pd-new" class="sp-btn sp-btn-gold" type="button">Sign a sample record</button>
+      <button id="pd-verify" class="sp-btn" type="button">Verify</button>
+      <button id="pd-download" class="sp-btn" type="button">Download JSON</button>
+    </div>
+    <p id="pd-status" class="pb-p" style="margin:0 0 10px; min-height:22px" aria-live="polite"></p>
+    <textarea id="pd-json" spellcheck="false" style="width:100%; min-height:220px; font-family:'JetBrains Mono',monospace; font-size:12.5px; line-height:1.5; color:#d7dce6; background:#0d1015; border:1px solid rgba(255,255,255,.1); border-radius:10px; padding:12px" placeholder="Press “Sign a sample record” to see the signed JSON here."></textarea>
+  </div>
+  <p class="pb-p">To verify offline in Python: <span class="mono">pip install cryptography</span>, then check <span class="mono">sha256(canonical_json(payload)) == record_hash</span> and verify both signatures over those bytes. Ask us for <span class="mono">sincor2/pq_hybrid.py</span>, which does exactly this in about 150 lines.</p>
+
+  <h2 class="pb-h2">Copy for your site, for your approval</h2>
+  <p class="pb-p">Here is a draft block for the Signed Oracle pages. Change anything you like. Nothing is published until you approve it in writing.</p>
+  <div class="pb-card">
+    <h3>Verified calls</h3>
+    <p class="pb-p" style="margin:0">Every Blockchain IQ Signed Oracle call can carry a SINCOR authorization record: the agent's verified identity, a signed authorization for the exact amount, and a settlement proof in USDC on Base. Buyers and auditors can check the record without asking anyone. Built with SINCOR, the execution layer for the agent economy.</p>
+  </div>
+
+  <h2 class="pb-h2">Downloads</h2>
+  <div class="pb-card">
+    <h3>One-pager for your buyers</h3>
+    <p class="pb-p" style="margin:0 0 8px">A single page for your sales conversations: what the SINCOR record adds to a Signed Oracle call, and the $497 payment security review your agent-builder buyers can start with.</p>
+    <p class="pb-p" style="margin:0"><a href="one-pager" target="_blank" rel="noopener" style="color:#e8c877">Open the one-pager (PDF) →</a></p>
+  </div>
+
   <h2 class="pb-h2">Security work you can use with your buyers</h2>
   <div class="pb-card">
     <h3>VENOM Payment Security Review — $497, 72 hours</h3>
@@ -97,6 +124,7 @@
 
   <p class="pb-foot">Private link. Do not share outside Blockchain IQ without asking us first. The collateral-check review, its recording and personal names stay private and are not used in marketing without written approval.</p>
 </main>
+<script src="/static/partner_demo.js" defer></script>
 {% include "_pro_footer.html" %}
 </body>
 </html>
