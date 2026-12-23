@@ -68,6 +68,8 @@ def persist_env(tmp_path, monkeypatch):
     monkeypatch.setenv("SINCOR_BOUNTY_POOL_PATH", str(tmp_path / "pool.json"))
     monkeypatch.setenv("SINCOR_BOARD_CHECKPOINT_AUTOREPAIR", "1")
     monkeypatch.delenv("DATABASE_URL", raising=False)
+    import sincor2.a2a_inbound as inbound
+    inbound._REPAIR_STATE["attempted"] = False
     return env
 
 
@@ -185,9 +187,11 @@ def test_repair_salvages_older_verified_checkpoint(persist_env):
     fabric2 = get_fabric()
     assert set(fabric2.tasks) >= {t1["task_id"], t2["task_id"]}
     # Backups exist and the failing store was quarantined, not deleted.
+    # The store itself is preserved by the quarantine rename (no copy),
+    # and the small JSON side files are copied into board_backups/.
     backups = list((persist_env["checkpoints"].parent / "board_backups")
                    .glob("*/*"))
-    assert any(p.name == "checkpoints.db" for p in backups)
+    assert any(p.name == "a2a_tasks.json" for p in backups)
     assert list(persist_env["checkpoints"].parent.glob(
         "checkpoints.db.corrupt-*"))
     # And saves resume: a new task lands in the fresh checkpoint store.
@@ -221,6 +225,19 @@ def test_repair_from_legacy_json_when_nothing_salvages(persist_env,
     fabric2 = get_fabric()
     assert t1["task_id"] in fabric2.tasks
     assert fabric2.tasks[t1["task_id"]]["state"] == "open"
+
+
+def test_repair_runs_at_most_once_per_process(persist_env, monkeypatch):
+    """Production 2026-12-23: the first repair attempt hung; every
+    subsequent caller must not start another (potential) hang."""
+    import sincor2.a2a_inbound as inbound
+    fabric = get_fabric()
+    create_task("lead-enrichment", bounty_axm=2.0)
+    _save_tasks(fabric)
+    _corrupt_latest_board_checkpoint(persist_env["checkpoints"])
+    assert inbound._repair_board_checkpoint_store("first") is True
+    # Second attempt in the same process refuses without touching disk.
+    assert inbound._repair_board_checkpoint_store("second") is False
 
 
 def test_repair_refuses_when_nothing_verified_exists(persist_env,
