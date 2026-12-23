@@ -135,38 +135,45 @@ def canonical_json(obj: Dict[str, Any]) -> str:
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
 
 
-def verify(envelope: Dict[str, Any] | str, message: bytes) -> bool:
-    """True only if BOTH signatures verify and the key id matches the keys."""
+def verify_parts(envelope: Dict[str, Any] | str, message: bytes) -> Dict[str, bool]:
+    """Per-component check: payload-independent key id, Ed25519, ML-DSA."""
+    out = {"kid_match": False, "ed25519": False, "mldsa": False}
     if isinstance(envelope, str):
         try:
             envelope = json.loads(envelope)
         except ValueError:
-            return False
+            return out
     if not isinstance(envelope, dict) or envelope.get("alg") != ALG:
-        return False
+        return out
     try:
         from cryptography.hazmat.primitives.asymmetric import ed25519 as _ed
 
         ed_vk = bytes.fromhex(envelope["ed25519_vk"])
         pq_vk = bytes.fromhex(envelope["mldsa_vk"])
-        if envelope.get("kid") != key_id(ed_vk, pq_vk):
-            return False
         ed_sig = bytes.fromhex(envelope["ed25519_sig"])
         pq_sig = bytes.fromhex(envelope["mldsa_sig"])
     except (KeyError, ValueError, TypeError):
-        return False
-    mldsa = _mldsa()
-    if mldsa is None:
-        return False
+        return out
+    out["kid_match"] = envelope.get("kid") == key_id(ed_vk, pq_vk)
     try:
         _ed.Ed25519PublicKey.from_public_bytes(ed_vk).verify(ed_sig, message)
+        out["ed25519"] = True
     except Exception:
-        return False
-    try:
-        mldsa.MLDSA65PublicKey.from_public_bytes(pq_vk).verify(pq_sig, message)
-    except Exception:
-        return False
-    return True
+        pass
+    mldsa = _mldsa()
+    if mldsa is not None:
+        try:
+            mldsa.MLDSA65PublicKey.from_public_bytes(pq_vk).verify(pq_sig, message)
+            out["mldsa"] = True
+        except Exception:
+            pass
+    return out
+
+
+def verify(envelope: Dict[str, Any] | str, message: bytes) -> bool:
+    """True only if the key id matches and BOTH signatures verify."""
+    parts = verify_parts(envelope, message)
+    return bool(parts["kid_match"] and parts["ed25519"] and parts["mldsa"])
 
 
 def signer_from_env(prefix: str = "SINCOR_PQ") -> Optional[HybridSigner]:
