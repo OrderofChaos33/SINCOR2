@@ -457,6 +457,7 @@ SKU_TAXABILITY: dict[str, str] = {
     "sadas_execution": "service",
     "webbuilder_site": "service",
     "venom_pilot": "service",
+    "venom_review": "service",
     # Digital goods and SaaS subscriptions are taxable at the Iowa rate.
     "digital_bi_template_pack": "digital",
     "digital_ai_agent_bundle": "digital",

@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VENOM Payment Security Review — $497, 72 hours — SINCOR</title>
+<meta name="description" content="A focused 72-hour security review of one agent payment flow: payouts, settlement, treasury or checkout. Every finding comes with a working proof, a written fix, and the full $497 credited toward the VENOM Pilot within 30 days.">
+<link rel="shortcut icon" href="/static/sincor_favicon.png">
+<link rel="canonical" href="https://getsincor.com/venom/review">
+<meta property="og:title" content="VENOM Payment Security Review — $497. One payment flow. Proof in 72 hours.">
+<meta property="og:description" content="One agent money path reviewed in 72 hours: working proof for every finding, the fix in writing, and the full fee credited toward the VENOM Pilot.">
+<meta property="og:image" content="https://getsincor.com/static/sincor_og_1200x630.jpg">
+<meta name="theme-color" content="#0a0c10">
+<link rel="stylesheet" href="/static/sincor-pro.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Sora:wght@600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  .vp-hero { padding: 72px 0 28px; position: relative; overflow: hidden; }
+  .vp-hero::before { content:""; position:absolute; inset:0; pointer-events:none;
+    background: radial-gradient(680px 340px at 20% -60px, rgba(212,169,78,.16), transparent 65%),
+                radial-gradient(700px 360px at 90% -80px, rgba(61,220,132,.07), transparent 65%); }
+  .vp-eyebrow { display:inline-flex; align-items:center; gap:9px; font-family:"JetBrains Mono",monospace; font-size:12px;
+    letter-spacing:.18em; text-transform:uppercase; color:var(--gold-bright,#e8c877); border:1px solid rgba(212,169,78,.28);
+    border-radius:999px; padding:7px 14px; background:rgba(212,169,78,.06); }
+  .vp-h1 { font-family:var(--font-display,"Sora",sans-serif); font-size:clamp(36px,5.2vw,60px); line-height:1.07;
+    font-weight:800; margin:20px 0 14px; letter-spacing:-.01em; color:#fff; }
+  .vp-h1 .gold { background:linear-gradient(120deg,#f0d38a,#d4a94e 55%,#9a7429); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .vp-lede { font-size:19px; line-height:1.7; color:#aeb6c7; max-width:760px; }
+  .vp-price { display:flex; align-items:baseline; gap:12px; margin:26px 0 8px; }
+  .vp-price strong { font-family:"Sora",sans-serif; font-size:44px; color:#fff; }
+  .vp-price span { color:#8b93a7; font-size:14px; }
+  .vp-cta { display:flex; flex-wrap:wrap; gap:12px; margin:18px 0 8px; }
+  .vp-note { font-size:13px; color:#8b93a7; }
+  .vp-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:18px; margin:30px 0 10px; }
+  .vp-card { border:1px solid rgba(255,255,255,.08); background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,.015));
+    border-radius:16px; padding:22px; }
+  .vp-card h3 { font-family:"Sora",sans-serif; color:#fff; font-size:17px; margin:0 0 10px; }
+  .vp-card p, .vp-card li { color:#aeb6c7; font-size:14.5px; line-height:1.7; }
+  .vp-card ul { margin:0; padding-left:18px; }
+  .vp-section { margin:42px 0; }
+  .vp-section h2 { font-family:"Sora",sans-serif; color:#fff; font-size:26px; margin:0 0 14px; }
+  .vp-section p, .vp-section li { color:#aeb6c7; line-height:1.75; font-size:15.5px; }
+  .vp-timeline { list-style:none; padding:0; margin:0; border-left:2px solid rgba(212,169,78,.35); }
+  .vp-timeline li { padding:0 0 18px 20px; position:relative; }
+  .vp-timeline li::before { content:""; position:absolute; left:-7px; top:6px; width:12px; height:12px; border-radius:50%;
+    background:#d4a94e; box-shadow:0 0 0 3px rgba(212,169,78,.18); }
+  .vp-timeline strong { color:#fff; display:block; font-family:"JetBrains Mono",monospace; font-size:12px; letter-spacing:.12em; text-transform:uppercase; margin-bottom:4px; }
+  .vp-faq { border-top:1px solid rgba(255,255,255,.08); }
+  .vp-faq details { border-bottom:1px solid rgba(255,255,255,.08); padding:16px 0; }
+  .vp-faq summary { color:#fff; font-weight:600; cursor:pointer; }
+  .vp-faq p { margin:10px 0 0; }
+</style>
+</head>
+<body>
+<main class="sp-wrap">
+  <div style="padding-top:22px; display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap">
+    <a href="/" style="display:inline-flex; align-items:center; gap:10px; text-decoration:none">
+      <img src="/static/sincor_favicon.png" alt="SINCOR" width="30" height="30">
+      <span style="font-family:Sora,sans-serif; font-weight:800; letter-spacing:.14em; color:#fff; font-size:14px">SINCOR</span>
+    </a>
+    <div style="display:flex; gap:18px; font-size:13.5px">
+      <a href="/venom" style="color:#aeb6c7; text-decoration:none">VENOM</a>
+      <a href="/venom/pilot" style="color:#aeb6c7; text-decoration:none">Pilot</a>
+      <a href="/pricing" style="color:#aeb6c7; text-decoration:none">Pricing</a>
+    </div>
+  </div>
+
+  <header class="vp-hero">
+    <span class="vp-eyebrow"><span style="width:7px;height:7px;border-radius:50%;background:#3ddc84;box-shadow:0 0 10px #3ddc84"></span> VENOM · Payment Security Review</span>
+    <h1 class="vp-h1">One payment flow.<br><span class="gold">Proof in 72 hours.</span></h1>
+    <p class="vp-lede">Your agents move money: payouts, settlement, treasury, or checkout. Pick the one flow you trust least. We trace it end to end, try to break it on a local fork or your test environment, and hand you a working proof for every finding, a written fix, and a re-test.</p>
+    <div class="vp-price"><strong>$497</strong><span>one-time · 100% credited toward the VENOM Pilot within 30 days</span></div>
+    <div class="vp-cta">
+      {% if paypal_enabled %}<a class="sp-btn sp-btn-gold" href="{{ pay_url('rail-pack-venom_review') }}">Start the review →</a>{% else %}<a class="sp-btn sp-btn-gold" href="{{ pay_url('rail-pack-venom_review') }}">Pay $497 in USDC on Base →</a>{% endif %}
+      <a class="sp-btn" href="mailto:court@getsincor.com?subject=VENOM%20Payment%20Security%20Review">Pay by invoice instead</a>
+    </div>
+    <p class="vp-note">PayPal checkout: card, Apple Pay, Venmo, or PayPal balance. Paying starts the clock. You send code, a local fork, or public scope; no keys, ever. The flow is confirmed with you in writing within one business day.</p>
+  </header>
+
+  <div class="vp-grid">
+    <div class="vp-card">
+      <h3>What we check</h3>
+      <ul>
+        <li>Who can move funds, and what stops someone who should not</li>
+        <li>Authorization, replay, and double-settle on the same flow</li>
+        <li>Price and amount handling: can a client set its own price?</li>
+        <li>Signer, key, and secret exposure in the code path</li>
+        <li>Failure modes: what happens when the chain, RPC, or webhook lies</li>
+      </ul>
+    </div>
+    <div class="vp-card">
+      <h3>What you get</h3>
+      <p>A short written report ranked by real impact, a working proof-of-concept bound to every finding, the fix written by the team that built the attack, and a re-test that shows each proof is dead. Items we cannot prove are labeled suspicions, not findings.</p>
+    </div>
+    <div class="vp-card">
+      <h3>The credit</h3>
+      <p>The full $497 is credited toward the <a href="/venom/pilot" style="color:#e8c877">VENOM Pilot ($3,500, 14 days)</a> within 30 days of review delivery. Same team, same method, and you are never paying twice for the same work.</p>
+    </div>
+  </div>
+
+  <section class="vp-section">
+    <h2>The 72-hour clock</h2>
+    <ol class="vp-timeline">
+      <li><strong>Hour 0 — Written scope</strong>You name the flow and the access; we confirm the scope and start in writing.</li>
+      <li><strong>Hours 1–24 — Trace</strong>Money-path tracing, access control, and upgrade surface on the chosen flow.</li>
+      <li><strong>Hours 25–48 — Proof</strong>Every ranked finding gets a working proof on a local fork or your test environment.</li>
+      <li><strong>Hours 49–72 — Fix and re-test</strong>The fix, a re-test seat, and the written report, delivered to you.</li>
+    </ol>
+  </section>
+
+  <section class="vp-section">
+    <h2>What is not included</h2>
+    <p>One payment flow, up to roughly 500 lines of Solidity or one payment module. Economic-attack simulation, differential fuzzing, multi-contract protocol surfaces, and the 14-day clock live in the <a href="/venom/pilot" style="color:#e8c877">VENOM Pilot</a>. If your surface is bigger, we will tell you in writing and point you to the Pilot instead of overselling the review.</p>
+  </section>
+
+  <section class="vp-section">
+    <h2>Questions buyers ask</h2>
+    <div class="vp-faq">
+      <details><summary>Do you need mainnet access or private keys?</summary><p>No. We work on code you provide, a local fork, or your public bounty scope. We never ask for keys and never touch unauthorized live systems.</p></details>
+      <details><summary>What if you find nothing?</summary><p>You still get the report, the methodology, the evidence trail, and a clean-scope statement inside the agreed scope.</p></details>
+      <details><summary>Can we start today?</summary><p>Yes. Paying starts the clock, and we confirm the written scope and the flow by email within one business day.</p></details>
+      <details><summary>Refunds?</summary><p>Full refund before work starts on the scoped flow; final sale after delivery, with defects fixed at no charge. The full policy is at <a href="/refunds" style="color:#e8c877">getsincor.com/refunds</a>.</p></details>
+    </div>
+  </section>
+
+  <section class="vp-section" style="text-align:center; border:1px solid rgba(212,169,78,.3); border-radius:18px; padding:34px 22px; background:rgba(212,169,78,.05)">
+    <h2 style="margin-bottom:8px">Name the flow you trust least.</h2>
+    <p style="max-width:620px; margin:0 auto 18px">Seventy-two hours, one payment flow, a working proof for every finding, and the full fee credited if you move to the Pilot.</p>
+    {% if paypal_enabled %}<a class="sp-btn sp-btn-gold" href="{{ pay_url('rail-pack-venom_review') }}">Start the review →</a>{% else %}<a class="sp-btn sp-btn-gold" href="{{ pay_url('rail-pack-venom_review') }}">Pay $497 in USDC on Base →</a>{% endif %}
+    <p class="vp-note" style="margin-top:12px">Questions first? Email <a href="mailto:court@getsincor.com" style="color:#e8c877">court@getsincor.com</a> and we will answer in writing within one business day.</p>
+  </section>
+</main>
+{% include "_pro_footer.html" %}
+</body>
+</html>

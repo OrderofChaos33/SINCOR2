@@ -37,7 +37,7 @@ SECTION_REDIRECTS = {
 }
 
 CRAWL_PAGES = (
-    "/", "/pricing", "/store", "/venom", "/venom/pilot", "/sitemap",
+    "/", "/pricing", "/store", "/venom", "/venom/pilot", "/venom/review", "/sitemap",
     "/refunds", "/seal", "/seal/check", "/marketplace", "/shield",
     "/blog", "/blog/memory-protection", "/store/parahelion",
     "/store/venom-security-review", "/products", "/toa", "/live",
