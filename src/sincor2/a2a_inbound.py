@@ -621,25 +621,101 @@ def _board_autorepair_enabled() -> bool:
     return str(raw).strip().lower() in {"1", "true", "yes", "on"}
 
 
+_REPAIR_STATE: Dict[str, bool] = {"attempted": False}
+_REPAIR_THREAD_LOCK = threading.Lock()
+#: Salvage is skipped on stores this large (event rows): walking the
+#: chain row-by-row would hold boot too long; the legacy JSON board is
+#: the fallback in that case.
+_SALVAGE_MAX_EVENTS = 300_000
+_SALVAGE_DEADLINE_S = 25.0
+
+
+@contextmanager
+def _store_lock_nonblocking(path: Path):
+    """Try to take the store's sidecar flock WITHOUT waiting. Yields
+    True when the lock was taken, False when another thread/process
+    holds it. Always releases what it took."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock_fh = open(Path(str(path) + ".lock"), "a+b")
+    took = False
+    try:
+        if fcntl is None:
+            took = True
+        else:
+            try:
+                fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                took = True
+            except OSError:
+                took = False
+        yield took
+    finally:
+        try:
+            if took and fcntl is not None:
+                fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+        finally:
+            lock_fh.close()
+
+
 def _repair_board_checkpoint_store(reason: str) -> bool:
     """Repair a board checkpoint store that failed verification.
 
-    Never deletes data. Under the store's sidecar lock:
+    2026-12-23 revision after the first production attempt hung the
+    worker: the original copied the whole checkpoint DB (multi-GB) as
+    a "backup" while holding the store lock — the healthcheck failed
+    and the container was killed. Now:
 
-    1. Back up the store (db + wal/shm), the tasks JSON and the agent
-       registry into ``<db dir>/board_backups/<UTC timestamp>/``.
-    2. Salvage the newest checkpoint version that still verifies
-       against the run's hash chain.
-    3. Quarantine the failing store as ``<db>.corrupt-<timestamp>``.
-    4. With a salvaged snapshot: build a fresh store and re-checkpoint
-       the salvaged state as v1, pairing the tasks JSON to it.
-       Without one: leave a fresh empty store only when the legacy
-       tasks JSON exists and parses (it becomes the boot source);
-       otherwise restore the quarantined store and return False so
-       boot keeps failing closed.
+    * runs at most ONCE per process and never waits on the store lock
+      (a busy lock means another repair is in flight: give up);
+    * never copies the DB — quarantine RENAMES it (and its -wal/-shm)
+      to ``<name>.corrupt-<UTC stamp>``, which preserves it byte for
+      byte without the copy; only the small JSON side files are copied
+      (64 MB cap each) into ``board_backups/<stamp>/``;
+    * salvages the newest checkpoint that still verifies against the
+      run's hash chain, bounded to _SALVAGE_MAX_EVENTS rows and
+      _SALVAGE_DEADLINE_S seconds;
+    * rebuilds a fresh store: salvaged snapshot re-checkpointed as v1
+      (tasks JSON re-paired), or from the legacy tasks JSON; refuses
+      and restores the quarantined store when neither exists so boot
+      keeps failing closed.
 
     Returns True when the board can now load. Never raises.
     """
+    if not _REPAIR_THREAD_LOCK.acquire(timeout=0.5):
+        logger.warning("[A2A] board checkpoint repair already in progress; "
+                       "skipping")
+        return False
+    try:
+        if _REPAIR_STATE["attempted"]:
+            logger.warning("[A2A] board checkpoint repair already attempted "
+                           "in this process; refusing to retry")
+            return False
+        _REPAIR_STATE["attempted"] = True
+        return _repair_board_checkpoint_store_locked(reason)
+    except Exception as err:  # noqa: BLE001 - repair never raises
+        logger.error("[A2A] board checkpoint repair failed: %s", err)
+        return False
+    finally:
+        _REPAIR_THREAD_LOCK.release()
+
+
+def _count_events_ro(db_path: Path, run_id: str) -> Optional[int]:
+    """Row count for run_id, via a read-only connection (None when the
+    file is not a readable SQLite DB)."""
+    import sqlite3
+    try:
+        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=5)
+        try:
+            row = conn.execute(
+                "SELECT COUNT(*) FROM ws_events WHERE run_id = ?",
+                (run_id,)).fetchone()
+            return int(row[0]) if row else 0
+        finally:
+            conn.close()
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _repair_board_checkpoint_store_locked(reason: str) -> bool:
     try:
         db_path = Path(_board_checkpoint_db_path())
         if not db_path.is_file():
@@ -647,20 +723,23 @@ def _repair_board_checkpoint_store(reason: str) -> bool:
         stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
         tasks_path = _tasks_persist_path()
         agents_path = _persist_path()
-        with _store_lock(db_path):
+        with _store_lock_nonblocking(db_path) as took:
+            if not took:
+                logger.warning("[A2A] board checkpoint store is locked by "
+                               "another repair; skipping")
+                return False
             backup_dir = db_path.parent / "board_backups" / stamp
             backup_dir.mkdir(parents=True, exist_ok=True)
-            for src in (db_path,
-                        Path(str(db_path) + "-wal"),
-                        Path(str(db_path) + "-shm"),
-                        tasks_path, agents_path):
+            for src in (tasks_path, agents_path):
                 try:
-                    if src is not None and Path(src).is_file():
+                    if (src is not None and Path(src).is_file()
+                            and Path(src).stat().st_size <= 64 * 1024 * 1024):
                         shutil.copy2(src, backup_dir / Path(src).name)
                 except Exception as err:  # noqa: BLE001 - best effort copy
                     logger.warning("[A2A] board backup copy failed for %s: %s",
                                    src, err)
             salvaged = None
+            deadline = time.monotonic() + _SALVAGE_DEADLINE_S
             try:
                 from sincor2.workflow_state import (
                     BOARD_CHECKPOINT_NAME,
@@ -670,13 +749,24 @@ def _repair_board_checkpoint_store(reason: str) -> bool:
                 )
                 probe = WorkflowStateStore.open(str(db_path))
                 try:
-                    salvaged = salvage_latest_verified_checkpoint(
-                        probe, BOARD_RUN_ID, BOARD_CHECKPOINT_NAME)
+                    event_count = _count_events_ro(db_path, BOARD_RUN_ID)
+                    if event_count is None or event_count <= _SALVAGE_MAX_EVENTS:
+                        salvaged = salvage_latest_verified_checkpoint(
+                            probe, BOARD_RUN_ID, BOARD_CHECKPOINT_NAME)
+                    else:
+                        logger.warning(
+                            "[A2A] board checkpoint has %d events (> %d); "
+                            "skipping salvage", event_count,
+                            _SALVAGE_MAX_EVENTS)
                 finally:
                     probe.close()
             except Exception as err:  # noqa: BLE001 - unreadable store
                 logger.warning("[A2A] board checkpoint salvage probe failed: %s",
                                err)
+                salvaged = None
+            if time.monotonic() > deadline:
+                logger.warning("[A2A] board checkpoint salvage exceeded %.0fs; "
+                               "ignoring result", _SALVAGE_DEADLINE_S)
                 salvaged = None
             json_state = _read_legacy_tasks_json(tasks_path)
             quarantined = []
