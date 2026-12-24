@@ -62,6 +62,15 @@ DEFAULT_APPROVALS: List[Dict[str, str]] = [
                "source. Approving starts sending on the next 2-hour cycle (cap 40/day)."},
     {"key": "protect_main", "title": "Protect main with required CI checks",
      "detail": "main has no branch protection; merges go through without required checks."},
+    {"key": "publish_sales_packet",
+     "title": "Approve the Proof-of-Work sales packet (4 deliverables)",
+     "detail": "Performance Index, On-Chain Proofs sheet, SEAL/VENOM/Parahelion case "
+               "studies and Outbound Sequence V2. All numbers are verified production "
+               "telemetry; the 40-50k allocation claim is not used. Approve to publish."},
+    {"key": "reply_responder_imap",
+     "title": "Enable IMAP on the Zoho mailbox for 5-minute replies",
+     "detail": "In Zoho Mail settings, turn on IMAP access (App passwords already work). "
+               "The 2-minute reply responder then reads inbound and replies in-thread."},
 ]
 
 
