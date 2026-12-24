@@ -51,8 +51,8 @@ SCAN_SINCE_DAYS = 3
 # Court (2026-12-23 15:08 CST): no email to Blockchain IQ / Jeremy at all
 # until he says the partner page is delivered. If Jeremy writes, report it
 # (sales_reply_log status=blocked) and do not reply.
-BLOCKED_EMAILS = {"jeremy@blockchainiq.io", "jeremy@blockchain-iq.io"}
-BLOCKED_DOMAINS = ("blockchainiq.", "blockchain-iq.", "biq.io")
+BLOCKED_EMAILS = {"jeremy@blockchainiq.io", "jeremy@blockchain-iq.io", "jeremy@blockchainiq.co"}
+BLOCKED_DOMAINS = ("blockchainiq.", "blockchain-iq.", "biq.io", "biq.co")
 MACHINE_LOCALPARTS = ("no-reply", "noreply", "donotreply", "do-not-reply", "mailer-daemon",
                       "postmaster", "notifications", "bounce")
 
@@ -71,7 +71,7 @@ def is_blocked(addr: str) -> bool:
     if a in BLOCKED_EMAILS:
         return True
     domain = a.rsplit("@", 1)[-1] if "@" in a else ""
-    return any(("blockchainiq" in domain) or ("blockchain-iq" in domain)
+    return any(("blockchainiq" in domain) or ("blockchain-iq" in domain) or ("biq." in domain)
                or domain.endswith(d) for d in BLOCKED_DOMAINS)
 
 
