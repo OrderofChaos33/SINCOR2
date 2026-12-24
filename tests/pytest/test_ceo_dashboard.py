@@ -119,7 +119,7 @@ def test_revenue_from_orders_sqlite(tmp_path):
 
 
 def test_revenue_missing_db_is_none_not_fake(tmp_path):
-    r = cd._revenue(str(tmp_path / "nope.db"))
+    r = cd._revenue(str(tmp_path / "nonexistent" / "nope.db"))
     assert r["today_usd"] == 0.0 and r["error"]
 
 
@@ -147,4 +147,23 @@ def test_revenue_counts_orders_table(tmp_path):
     assert r["today_usd"] == 497.0
     assert r["all_time_usd"] == 597.0
     assert r["sources"]["orders_with_amount"] == 2
-    assert r["orders_db"]["orders_status"] == {"paid": 2, "completed": 1}
+    assert r["orders_db"]["orders.db"]["orders_status"] == {"paid": 2, "completed": 1}
+
+
+def test_revenue_scans_paypal_orders_db(tmp_path):
+    from datetime import datetime
+    orders = tmp_path / "orders.db"
+    sqlite3.connect(orders).close()
+    now = cd._day_start_local(0).timestamp() + 3600
+    pp = sqlite3.connect(tmp_path / "paypal_orders.db")
+    pp.execute("CREATE TABLE paypal_orders (order_id TEXT PRIMARY KEY, status TEXT,"
+               " created_at REAL, captured_cents INTEGER)")
+    pp.execute("INSERT INTO paypal_orders VALUES('v1','captured',?,49700)", (now,))
+    pp.execute("INSERT INTO paypal_orders VALUES('t1','created',?,0)", (now,))
+    pp.commit()
+    pp.close()
+    r = cd._revenue(str(orders))
+    assert r["today_usd"] == 497.0
+    assert r["paypal_captured_all_time_usd"] == 497.0
+    assert r["pending_paypal_orders"] == 1
+    assert r["orders_db"]["paypal_orders.db"]["paypal_status"]["captured"][0] == 1

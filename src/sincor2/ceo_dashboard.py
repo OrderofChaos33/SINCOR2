@@ -253,48 +253,33 @@ def _engine_metrics(state: Dict[str, Any], now_ms: int) -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 # revenue
 # ---------------------------------------------------------------------------
+def _revenue_scan(path: str, out: Dict[str, Any], d1: float, d7: float,
+                  d30: float) -> None:
+    """Add every paid sale found in one sqlite file to `out`."""
+    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
 
-def _revenue(orders_path: str) -> Dict[str, Any]:
-    out: Dict[str, Any] = {
-        "today_usd": 0.0, "last_7_days_usd": 0.0, "last_30_days_usd": 0.0,
-        "all_time_usd": 0.0, "paypal_captured_all_time_usd": 0.0,
-        "ledger_payments_paid_all_time": 0, "pending_paypal_orders": 0,
-        "error": None,
-    }
-    if not os.path.exists(orders_path):
-        out["error"] = "orders database not found"
-        return out
-    d1 = _day_start_local(0).timestamp()
-    d7 = _day_start_local(6).timestamp()
-    d30 = _day_start_local(29).timestamp()
-    try:
-        conn = sqlite3.connect(f"file:{orders_path}?mode=ro", uri=True, timeout=5)
-    except sqlite3.Error as err:
-        out["error"] = f"orders db unreadable: {err}"
-        return out
+    def add(ts_s: Any, usd: float) -> None:
+        """Count one paid sale, bucketed by the day it was paid."""
+        ts = _epoch(ts_s)
+        if ts is None:
+            return
+        out["all_time_usd"] += usd
+        if ts >= d1:
+            out["today_usd"] += usd
+        if ts >= d7:
+            out["last_7_days_usd"] += usd
+        if ts >= d30:
+            out["last_30_days_usd"] += usd
+
     try:
         cur = conn.cursor()
-        st = os.stat(orders_path)
-        out["orders_db"] = {"path": os.path.basename(orders_path), "bytes": st.st_size,
-                            "modified": datetime.fromtimestamp(st.st_mtime, LOCAL_TZ).isoformat()}
+        st = os.stat(path)
+        db: Dict[str, Any] = {
+            "bytes": st.st_size,
+            "modified": datetime.fromtimestamp(st.st_mtime, LOCAL_TZ).isoformat()}
+        out["orders_db"][os.path.basename(path)] = db
         cur.execute("SELECT name FROM sqlite_master WHERE type='table'")
         tables = {r[0] for r in cur.fetchall()}
-        out["orders_db"]["tables"] = sorted(tables)
-
-        def add(ts_s: Any, usd: float) -> None:
-            """Count one paid sale, bucketed by the day it was paid."""
-            ts = _epoch(ts_s)
-            if ts is None:
-                return
-            out["all_time_usd"] += usd
-            if ts >= d1:
-                out["today_usd"] += usd
-            if ts >= d7:
-                out["last_7_days_usd"] += usd
-            if ts >= d30:
-                out["last_30_days_usd"] += usd
-
-        out["sources"] = {}
         if "paypal_orders" in tables:
             cur.execute(
                 "SELECT created_at, captured_cents FROM paypal_orders WHERE status='captured'")
@@ -304,29 +289,30 @@ def _revenue(orders_path: str) -> Dict[str, Any]:
                 add(ts, usd)
                 out["paypal_captured_all_time_usd"] += usd
                 n += 1
-            out["sources"]["paypal_orders_captured"] = n
+            out["sources"]["paypal_orders_captured"] = \
+                out["sources"].get("paypal_orders_captured", 0) + n
             cur.execute(
-                "SELECT COUNT(*) FROM paypal_orders WHERE status NOT IN ('captured','voided','failed','cancelled')")
-            out["pending_paypal_orders"] = cur.fetchone()[0]
-            cur.execute("SELECT status, COUNT(*), MAX(created_at) FROM paypal_orders GROUP BY status")
-            out["orders_db"]["paypal_status"] = {r[0]: [r[1], r[2]] for r in cur.fetchall()}
+                "SELECT COUNT(*) FROM paypal_orders WHERE status NOT IN"
+                " ('captured','voided','failed','cancelled')")
+            out["pending_paypal_orders"] += cur.fetchone()[0]
+            cur.execute("SELECT status, COUNT(*), MAX(created_at) FROM paypal_orders"
+                        " GROUP BY status")
+            db["paypal_status"] = {r[0]: [r[1], r[2]] for r in cur.fetchall()}
         if "payments" in tables:
             q = ("SELECT created_at, amount_display FROM payments WHERE state IN "
                  "(" + ",".join("?" * len(PAID_STATES)) + ")")
             cur.execute(q, PAID_STATES)
             n = 0
             for ts_s, amount in cur.fetchall():
-                ts = _epoch(ts_s)
-                if ts is None:
+                if _epoch(ts_s) is None:
                     continue
                 out["ledger_payments_paid_all_time"] += 1
-                add(ts, _num(amount))
+                add(ts_s, _num(amount))
                 n += 1
-            out["sources"]["payments_paid"] = n
+            out["sources"]["payments_paid"] = out["sources"].get("payments_paid", 0) + n
         if "orders" in tables:
             cur.execute("SELECT payment_status, COUNT(*) FROM orders GROUP BY payment_status")
-            by_status = {str(r[0] or "").lower(): r[1] for r in cur.fetchall()}
-            out["orders_db"]["orders_status"] = by_status
+            db["orders_status"] = {str(r[0] or "").lower(): r[1] for r in cur.fetchall()}
             cur.execute("SELECT created_at, amount, currency FROM orders")
             n = 0
             for ts_s, amount, cur_code in cur.fetchall():
@@ -337,22 +323,66 @@ def _revenue(orders_path: str) -> Dict[str, Any]:
                     else:
                         add(ts_s, usd)
                     n += 1
-            out["sources"]["orders_with_amount"] = n
+            out["sources"]["orders_with_amount"] = \
+                out["sources"].get("orders_with_amount", 0) + n
         if "platform_checkouts" in tables:
             cur.execute("SELECT status, COUNT(*), SUM(amount_display) FROM platform_checkouts"
                         " GROUP BY status")
-            rows = cur.fetchall()
-            out["orders_db"]["platform_checkouts_status"] = {
-                str(r[0]): [r[1], round(_num(r[2]), 2)] for r in rows}
-    except sqlite3.Error as err:
-        out["error"] = f"orders db query failed: {err}"
+            db["platform_checkouts_status"] = {
+                str(r[0]): [r[1], round(_num(r[2]), 2)] for r in cur.fetchall()}
     finally:
         conn.close()
+
+
+def _payment_db_paths(primary: str) -> List[str]:
+    """Every sqlite file that can hold paid sales: orders, PayPal, ledger."""
+    paths: List[str] = []
+
+    def want(p: Optional[str]) -> None:
+        if not p:
+            return
+        rp = os.path.realpath(p)
+        if rp not in {os.path.realpath(x) for x in paths}:
+            paths.append(p)
+
+    want(primary)
+    d = os.path.dirname(os.path.realpath(primary)) or "."
+    for name in ("paypal_orders.db", "payment_ledger.db"):
+        want(os.path.join(d, name))
+    try:
+        for name in sorted(os.listdir(d)):
+            if name.endswith(".db") and os.path.isfile(os.path.join(d, name)):
+                want(os.path.join(d, name))
+    except OSError:
+        pass
+    return paths
+
+
+def _revenue(orders_path: str) -> Dict[str, Any]:
+    out: Dict[str, Any] = {
+        "today_usd": 0.0, "last_7_days_usd": 0.0, "last_30_days_usd": 0.0,
+        "all_time_usd": 0.0, "paypal_captured_all_time_usd": 0.0,
+        "ledger_payments_paid_all_time": 0, "pending_paypal_orders": 0,
+        "error": None, "sources": {}, "orders_db": {},
+    }
+    d1 = _day_start_local(0).timestamp()
+    d7 = _day_start_local(6).timestamp()
+    d30 = _day_start_local(29).timestamp()
+    found = 0
+    for path in _payment_db_paths(orders_path):
+        if not os.path.isfile(path):
+            continue
+        found += 1
+        try:
+            _revenue_scan(path, out, d1, d7, d30)
+        except sqlite3.Error as err:
+            out["error"] = f"{os.path.basename(path)}: {err}"
+    if not found:
+        out["error"] = "no payment database found"
     for k in ("today_usd", "last_7_days_usd", "last_30_days_usd", "all_time_usd",
               "paypal_captured_all_time_usd"):
         out[k] = round(out[k], 2)
     return out
-
 
 # ---------------------------------------------------------------------------
 # pipeline
