@@ -75,6 +75,9 @@ def test_scheduler_defaults_match_founder_decisions():
         "launch_review_notify": False,
         "partner_notify": False,
         "activity_engine_cycle": True,
+        # Court SLA 2026-12-24 (PR #874): reply responder defaults OFF,
+        # env opt-in via REPLY_RESPONDER_ENABLED (set in prod).
+        "sales_reply_responder": False,
     }
     assert set(central.SCHEDULER_DEFAULTS) == set(expected_enabled)
     for job_id, enabled in expected_enabled.items():
