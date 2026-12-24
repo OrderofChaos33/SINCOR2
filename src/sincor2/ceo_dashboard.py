@@ -54,6 +54,12 @@ DEFAULT_APPROVALS: List[Dict[str, str]] = [
      "detail": "The 2-hour outreach cycle aborts every run because the postal address is unset. It stays off until you decide."},
     {"key": "void_test_orders", "title": "Void the two unpaid PayPal test orders",
      "detail": "court+checkouttest@sincor.com orders created during live checkout testing."},
+    {"key": "outreach_allow_crm_sends",
+     "title": "Send cold outreach to the CRM lead list (3,531 web3 builders)",
+     "detail": "One-tap go-ahead for the CRM batch: personalized emails from "
+               "support@getsincor.com with the postal address and a working opt-out. "
+               "Yelp and Google Places keys are invalid, so the CRM list is the live "
+               "source. Approving starts sending on the next 2-hour cycle (cap 40/day)."},
     {"key": "protect_main", "title": "Protect main with required CI checks",
      "detail": "main has no branch protection; merges go through without required checks."},
 ]

@@ -36,6 +36,8 @@ from __future__ import annotations
 
 import logging
 import os
+import time
+from typing import Any, Dict, List, Optional
 from typing import Set, Tuple
 
 logger = logging.getLogger("sincor2.comms_gating")
@@ -106,6 +108,44 @@ def approved_recipients() -> Set[str]:
     return {r.strip().lower() for r in raw.replace(";", ",").split(",") if r.strip()}
 
 
+_CRM_APPROVAL_CACHE: Dict[str, Any] = {"at": 0.0, "ok": False}
+CRM_BATCH_APPROVAL_KEY = "outreach_allow_crm_sends"
+
+
+def _crm_batch_approved() -> bool:
+    """Court's one-tap go-ahead for the CRM lead batch (web3 builder list).
+
+    Requires OUTREACH_ALLOW_DISCOVERED=true AND the CEO dashboard decision
+    ``outreach_allow_crm_sends`` in status ``approved``. Cached 60s; any
+    error fails closed.
+    """
+    if (os.environ.get("OUTREACH_ALLOW_DISCOVERED") or "").lower() != "true":
+        return False
+    now = time.time()
+    if now - _CRM_APPROVAL_CACHE["at"] < 60:
+        return bool(_CRM_APPROVAL_CACHE["ok"])
+    ok = False
+    try:
+        import psycopg2
+
+        from sincor2 import ceo_dashboard as cd
+
+        conn = psycopg2.connect(cd._db_url(), connect_timeout=5)
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT status FROM ceo_approvals WHERE key=%s",
+                            (CRM_BATCH_APPROVAL_KEY,))
+                row = cur.fetchone()
+                ok = bool(row and row[0] == "approved")
+        finally:
+            conn.close()
+    except Exception as err:
+        logger.warning("[COMMS] CRM batch approval check failed (fail closed): %s", err)
+        ok = False
+    _CRM_APPROVAL_CACHE.update({"at": now, "ok": ok})
+    return ok
+
+
 def outreach_send_allowed(recipient: str) -> Tuple[bool, str]:
     """Check all three gates for a single outreach email recipient.
 
@@ -119,9 +159,9 @@ def outreach_send_allowed(recipient: str) -> Tuple[bool, str]:
     allowlist = approved_recipients()
     if not allowlist:
         _log_if_armed_without_allowlist()
-        return False, "no_approved_recipients"
-    if (recipient or "").strip().lower() not in allowlist:
-        return False, "recipient_not_allowlisted"
+    r = (recipient or "").strip().lower()
+    if r not in allowlist and not _crm_batch_approved():
+        return False, "recipient_not_allowlisted" if allowlist else "no_approved_recipients"
     # Suppression list (Wren PR 8): an unsubscribed address is never sent
     # to, even when allowlisted. A broken suppression store fails CLOSED —
     # sending blind is worse than not sending.

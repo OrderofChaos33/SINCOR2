@@ -228,7 +228,83 @@ class OutreachEngine:
             },
         }
 
-    def send_outreach_email(self, lead: Dict, resend_client) -> bool:
+    # -- CRM builder list (fallback source) --------------------------------
+
+    def fetch_crm_leads(self, limit: int = 40) -> List[Dict]:
+        """Web3 builder leads from the CRM ``leads`` table (stage=new)."""
+        try:
+            import psycopg2
+
+            from sincor2 import ceo_dashboard as cd
+
+            conn = psycopg2.connect(cd._db_url(), connect_timeout=8)
+            try:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "SELECT email, name, org, hook FROM leads"
+                        " WHERE stage='new' AND email ~* '^[a-z0-9._%%+-]+@[a-z0-9.-]+\\.[a-z]{2,}$'"
+                        " AND email NOT ILIKE '%%blockchainiq%%' AND email NOT ILIKE '%%blockchain-iq%%'"
+                        " ORDER BY first_seen_at DESC NULLS LAST, id LIMIT %s",
+                        (int(limit) * 5,))
+                    rows = cur.fetchall()
+            finally:
+                conn.close()
+        except Exception as err:
+            logger.warning("[OUTREACH] CRM lead fetch failed: %s", err)
+            return []
+        out: List[Dict] = []
+        for email, name, org, hook in rows:
+            out.append({"id": f"crm:{email.lower()}", "email": (email or "").strip(),
+                        "name": (name or "").strip(), "org": (org or "").strip(),
+                        "hook": (hook or "").strip()})
+        return out
+
+    @staticmethod
+    def _clean_hook(hook: str, org: str) -> str:
+        """One factual sentence about the lead; Court's voice rules (no dashes)."""
+        h = (hook or "").replace("\u2014", ",").replace("\u2013", ",").replace(" -- ", ", ")
+        h = h.split(". ", 1)[0].strip().rstrip(".")
+        for sep in ("; ", ", which", ", so", ", "):
+            if sep in h and len(h) > 170:
+                h = h.split(sep)[0]
+                break
+        if len(h) > 260:
+            h = h[:257].rsplit(" ", 1)[0] + "..."
+        return h or f"{org or 'Your team'} builds on-chain agent infrastructure."
+
+    def _build_crm_payload(self, lead: Dict, unsub: str, postal: str) -> Dict:
+        from sincor2.sales_training_data import FACT_CATALOG
+
+        review = FACT_CATALOG["offers"]["venom_review"]
+        org = lead.get("org") or lead.get("name") or "your team"
+        hook = self._clean_hook(lead.get("hook", ""), org)
+        text = (
+            f"Hi {org},\n\n"
+            f"{hook}\n\n"
+            "I run SINCOR, a settlement and verification layer for agent payments. "
+            f"For teams with payment or settlement flows like yours, we offer a ${review['price_usd']} "
+            f"VENOM Payment Security Review: {review['duration_hours']} hours on one payment flow, "
+            "every finding backed by a working proof and a written fix. "
+            f"{review['credit']}\n\n"
+            f"Details and checkout, no call needed: {review['page']}\n\n"
+            "If payments aren't relevant for you, just reply and I'll close the loop.\n\n"
+            "Court\nSINCOR Business Solutions LLC\n"
+            f"Unsubscribe: {unsub}\n{postal}"
+        )
+        html_text = text.replace("&", "&amp;").replace("<", "&lt;").replace("\n", "<br>")
+        subject = f"Payment flow review for {org}"
+        return {
+            "from": f"{self.from_name} <{self.from_email}>",
+            "to": (lead.get("email") or "").strip(),
+            "subject": subject,
+            "html": f"<div style='font-family:Arial,sans-serif;max-width:600px;line-height:1.5'>{html_text}</div>",
+            "text": text,
+            "reply_to": self.from_email,
+            "headers": {"List-Unsubscribe": f"<{unsub}>",
+                        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"},
+        }
+
+    def send_outreach_email(self, lead: Dict, resend_client, template: str = "snapshot") -> bool:
         email = (lead.get("email", "") or "").strip()
         if not email:
             return False
@@ -259,7 +335,13 @@ class OutreachEngine:
             logger.warning("[OUTREACH] global daily cap reached — refusing send to %s", email)
             return False
         try:
-            payload = self._build_send_payload(lead)
+            if template == "crm_v1":
+                from sincor2 import comms_compliance as _cc
+
+                _unsub = _cc.unsubscribe_url(email)
+                payload = self._build_crm_payload(lead, _unsub, _cc.postal_address()) if _unsub else None
+            else:
+                payload = self._build_send_payload(lead)
             if payload is None:
                 logger.error(
                     "[OUTREACH] cannot sign unsubscribe link (no token secret "
@@ -351,9 +433,27 @@ class OutreachEngine:
                 self._mark_sent(lead["id"])
                 sent_count += 1
             time.sleep(2)
+        source = "yelp"
+        if not leads:
+            # Yelp key invalid in prod (400 on every call, 2026-12-24) and
+            # Google Places key invalid too: fall back to the CRM lead list
+            # (web3 builders with personalized hooks). Sends still require
+            # Court's one-tap approval (comms_gating CRM batch gate).
+            leads = self.fetch_crm_leads(limit=self.daily_limit)
+            source = "crm"
+            for lead in leads:
+                if sent_count >= self.daily_limit:
+                    break
+                if lead["id"] in self._sent_ids:
+                    continue
+                if self.send_outreach_email(lead, resend_client, template="crm_v1"):
+                    self._mark_sent(lead["id"])
+                    sent_count += 1
+                time.sleep(2)
         summary = {
             "status": "ok", "timestamp": datetime.utcnow().isoformat(),
-            "category": category, "location": location, "leads_found": len(leads),
+            "category": category, "location": location, "source": source,
+            "leads_found": len(leads),
             "sent": sent_count, "total_sent_ever": len(self._sent_ids),
             "close_path": BUY_URL, "treasury": TREASURY,
         }
