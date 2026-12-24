@@ -33,7 +33,7 @@ from zoneinfo import ZoneInfo
 logger = logging.getLogger("sincor.ceo")
 
 LOCAL_TZ = ZoneInfo("America/Chicago")
-BOARD_RUN_ID = "default"
+BOARD_RUN_ID = "marketplace-board"  # fallback only; latest row wins
 TREASURY = "0x09E2891432827D8835d2E9b83B25e2a5ba9612Ac"
 USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
 BASE_RPCS = ("https://mainnet.base.org", "https://base.llamarpc.com")
@@ -95,6 +95,27 @@ def _num(v: Any, default: float = 0.0) -> float:
         return float(v)
     except (TypeError, ValueError):
         return default
+
+
+def _epoch(v: Any) -> Optional[float]:
+    """Accept epoch seconds, epoch milliseconds, or ISO-8601 text."""
+    if v is None:
+        return None
+    if isinstance(v, (int, float)):
+        x = float(v)
+    else:
+        s = str(v).strip()
+        try:
+            x = float(s)
+        except ValueError:
+            try:
+                dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+            except ValueError:
+                return None
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=LOCAL_TZ)
+            return dt.timestamp()
+    return x / 1000.0 if x > 1e11 else x  # milliseconds -> seconds
 
 
 # ---------------------------------------------------------------------------
@@ -253,42 +274,76 @@ def _revenue(orders_path: str) -> Dict[str, Any]:
         return out
     try:
         cur = conn.cursor()
+        st = os.stat(orders_path)
+        out["orders_db"] = {"path": os.path.basename(orders_path), "bytes": st.st_size,
+                            "modified": datetime.fromtimestamp(st.st_mtime, LOCAL_TZ).isoformat()}
         cur.execute("SELECT name FROM sqlite_master WHERE type='table'")
         tables = {r[0] for r in cur.fetchall()}
+        out["orders_db"]["tables"] = sorted(tables)
+
+        def add(ts_s: Any, usd: float) -> None:
+            """Count one paid sale, bucketed by the day it was paid."""
+            ts = _epoch(ts_s)
+            if ts is None:
+                return
+            out["all_time_usd"] += usd
+            if ts >= d1:
+                out["today_usd"] += usd
+            if ts >= d7:
+                out["last_7_days_usd"] += usd
+            if ts >= d30:
+                out["last_30_days_usd"] += usd
+
+        out["sources"] = {}
         if "paypal_orders" in tables:
             cur.execute(
                 "SELECT created_at, captured_cents FROM paypal_orders WHERE status='captured'")
+            n = 0
             for ts, cents in cur.fetchall():
                 usd = (cents or 0) / 100.0
-                out["all_time_usd"] += usd
+                add(ts, usd)
                 out["paypal_captured_all_time_usd"] += usd
-                if ts >= d1:
-                    out["today_usd"] += usd
-                if ts >= d7:
-                    out["last_7_days_usd"] += usd
-                if ts >= d30:
-                    out["last_30_days_usd"] += usd
+                n += 1
+            out["sources"]["paypal_orders_captured"] = n
             cur.execute(
                 "SELECT COUNT(*) FROM paypal_orders WHERE status NOT IN ('captured','voided','failed','cancelled')")
             out["pending_paypal_orders"] = cur.fetchone()[0]
+            cur.execute("SELECT status, COUNT(*), MAX(created_at) FROM paypal_orders GROUP BY status")
+            out["orders_db"]["paypal_status"] = {r[0]: [r[1], r[2]] for r in cur.fetchall()}
         if "payments" in tables:
             q = ("SELECT created_at, amount_display FROM payments WHERE state IN "
                  "(" + ",".join("?" * len(PAID_STATES)) + ")")
             cur.execute(q, PAID_STATES)
+            n = 0
             for ts_s, amount in cur.fetchall():
-                try:
-                    ts = datetime.fromisoformat(str(ts_s)).timestamp()
-                except ValueError:
+                ts = _epoch(ts_s)
+                if ts is None:
                     continue
-                usd = _num(amount)
                 out["ledger_payments_paid_all_time"] += 1
-                out["all_time_usd"] += usd
-                if ts >= d1:
-                    out["today_usd"] += usd
-                if ts >= d7:
-                    out["last_7_days_usd"] += usd
-                if ts >= d30:
-                    out["last_30_days_usd"] += usd
+                add(ts, _num(amount))
+                n += 1
+            out["sources"]["payments_paid"] = n
+        if "orders" in tables:
+            cur.execute("SELECT payment_status, COUNT(*) FROM orders GROUP BY payment_status")
+            by_status = {str(r[0] or "").lower(): r[1] for r in cur.fetchall()}
+            out["orders_db"]["orders_status"] = by_status
+            cur.execute("SELECT created_at, amount, currency FROM orders")
+            n = 0
+            for ts_s, amount, cur_code in cur.fetchall():
+                usd = _num(amount)
+                if usd > 0 and (cur_code or "USD").upper() == "USD":
+                    if _epoch(ts_s) is None:
+                        out["all_time_usd"] += usd  # paid, date unknown
+                    else:
+                        add(ts_s, usd)
+                    n += 1
+            out["sources"]["orders_with_amount"] = n
+        if "platform_checkouts" in tables:
+            cur.execute("SELECT status, COUNT(*), SUM(amount_display) FROM platform_checkouts"
+                        " GROUP BY status")
+            rows = cur.fetchall()
+            out["orders_db"]["platform_checkouts_status"] = {
+                str(r[0]): [r[1], round(_num(r[2]), 2)] for r in rows}
     except sqlite3.Error as err:
         out["error"] = f"orders db query failed: {err}"
     finally:
@@ -317,15 +372,17 @@ def _pipeline(conn) -> Dict[str, Any]:
         out["leads_total"] = sum(by_stage.values())
         out["leads_active"] = sum(v for k, v in by_stage.items() if k in ACTIVE_STAGES)
         cur.execute(
-            "SELECT lead_email, org, subject, direction, message_at, outcome"
+            "SELECT lead_email, org, subject, direction,"
+            " COALESCE(message_at, created_at), outcome"
             " FROM sales_training_examples WHERE lead_email IS NOT NULL"
-            " ORDER BY message_at DESC LIMIT 12")
+            " ORDER BY COALESCE(message_at, created_at) DESC NULLS LAST LIMIT 12")
         threads: Dict[str, Dict[str, Any]] = {}
         for email, org, subject, direction, at, outcome in cur.fetchall():
             key = (email or "").lower()
             if key not in threads:
                 threads[key] = {"email": email, "org": org, "subject": subject,
-                                "last_at": str(at), "last_direction": direction,
+                                "last_at": at.astimezone(timezone.utc).isoformat() if hasattr(at, "astimezone") else str(at),
+                                "last_direction": direction,
                                 "outcome": outcome, "messages": 0}
             threads[key]["messages"] += 1
         out["conversations"] = list(threads.values())
@@ -398,16 +455,19 @@ def collect(orders_path: Optional[str] = None) -> Dict[str, Any]:
         try:
             with conn.cursor() as cur:
                 cur.execute(
-                    "SELECT state FROM sincor_board_snapshots WHERE run_id=%s"
-                    " ORDER BY saved_at DESC LIMIT 1", (BOARD_RUN_ID,))
+                    "SELECT run_id, state, saved_at FROM sincor_board_snapshots"
+                    " ORDER BY saved_at DESC LIMIT 1")
                 row = cur.fetchone()
             if row:
-                state = json.loads(row[0]) if isinstance(row[0], str) else row[0]
+                run_id, raw_state, row_saved = row
+                state = json.loads(raw_state) if isinstance(raw_state, str) else raw_state
                 saved_ms = int(state.get("saved_at") or 0)
                 out["engine"] = _engine_metrics(state, saved_ms or int(time.time() * 1000))
                 out["engine"]["fresh_minutes"] = round(
                     (time.time() * 1000 - saved_ms) / 60000.0, 1) if saved_ms else None
                 out["engine"]["synthetic_ledger_only"] = True
+                out["engine"]["run_id"] = run_id
+                out["engine"]["snapshot_saved_utc"] = row_saved.astimezone(timezone.utc).isoformat()
             out["approvals"] = _approvals(conn)
             out["pipeline"] = _pipeline(conn)
         except Exception as err:

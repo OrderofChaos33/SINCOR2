@@ -121,3 +121,30 @@ def test_revenue_from_orders_sqlite(tmp_path):
 def test_revenue_missing_db_is_none_not_fake(tmp_path):
     r = cd._revenue(str(tmp_path / "nope.db"))
     assert r["today_usd"] == 0.0 and r["error"]
+
+
+def test_epoch_formats():
+    assert cd._epoch(None) is None
+    assert cd._epoch("garbage") is None
+    assert cd._epoch(1_798_000_000) == 1_798_000_000
+    assert cd._epoch(1_798_000_000_000) == 1_798_000_000
+    assert abs(cd._epoch("2027-01-01T00:00:00+00:00") - 1_798_761_600) < 1
+
+
+def test_revenue_counts_orders_table(tmp_path):
+    db = tmp_path / "orders.db"
+    conn = sqlite3.connect(db)
+    conn.execute("CREATE TABLE orders (order_id TEXT, amount REAL, currency TEXT,"
+                 " payment_status TEXT, created_at TEXT)")
+    today = cd._day_start_local(0) + cd.timedelta(hours=2) if hasattr(cd, "timedelta") \
+        else cd._day_start_local(0).replace(hour=2)
+    conn.execute("INSERT INTO orders VALUES('a',497,'USD','paid',?)", (today.isoformat(),))
+    conn.execute("INSERT INTO orders VALUES('b',100,'USD','completed',NULL)")
+    conn.execute("INSERT INTO orders VALUES('c',3500,'EUR','paid',?)", (today.isoformat(),))
+    conn.commit()
+    conn.close()
+    r = cd._revenue(str(db))
+    assert r["today_usd"] == 497.0
+    assert r["all_time_usd"] == 597.0
+    assert r["sources"]["orders_with_amount"] == 2
+    assert r["orders_db"]["orders_status"] == {"paid": 2, "completed": 1}
