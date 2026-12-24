@@ -758,6 +758,16 @@ def ceo_data(token: str):
     return _private(jsonify(collect()))
 
 
+@bp.route("/ceo/<token>/index")
+def ceo_index(token: str):
+    """Aggregate execution/reliability telemetry for the proof-of-work packet."""
+    if not _ceo_ok(token):
+        abort(404)
+    from sincor2.proof_index import collect_index
+
+    return _private(jsonify(collect_index()))
+
+
 @bp.route("/ceo/<token>/approve", methods=["POST"])
 def ceo_approve(token: str):
     """Records Court's go-ahead. Only reachable with the secret token and
