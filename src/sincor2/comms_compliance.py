@@ -166,9 +166,21 @@ def global_cap_reached() -> bool:
 # Postal address (CAN-SPAM footer)
 # ---------------------------------------------------------------------------
 
+DEFAULT_POSTAL_ADDRESS = "SINCOR Business Solutions LLC, 715 Park Pl, Clinton, IA 52732"
+
+
 def postal_address() -> str:
-    """Physical postal address for email footers; '' when unset (no send)."""
-    return os.environ.get("SINCOR_POSTAL_ADDRESS", "").strip()
+    """Physical postal address for email footers (CAN-SPAM).
+
+    ``SINCOR_POSTAL_ADDRESS`` overrides; otherwise the registered LLC
+    address above is used so every send can carry a compliant footer.
+    Set ``SINCOR_POSTAL_ADDRESS`` to ``"none"`` to force the old
+    fail-closed behaviour (no address, no sends)."""
+    raw = os.environ.get("SINCOR_POSTAL_ADDRESS")
+    if raw is None:
+        return DEFAULT_POSTAL_ADDRESS
+    raw = raw.strip()
+    return "" if raw.lower() == "none" else raw
 
 
 # ---------------------------------------------------------------------------

@@ -76,6 +76,10 @@ class PDFGenerator:
         for block in sections:
             story.append(Paragraph(block, styles["SincorBody"]))
             story.append(Spacer(1, 6))
+        from sincor2 import comms_compliance
+        story.append(Spacer(1, 18))
+        story.append(Paragraph(
+            comms_compliance.postal_address() + " · getsincor.com", styles["SincorBody"]))
         doc.build(story)
         # Approximate page count from content length
         return max(1, len(sections) // 8 + 1)

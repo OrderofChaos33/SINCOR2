@@ -265,6 +265,11 @@ def _dispatch_job(job_id: str, startup: bool = False) -> None:
 # entirely. Tier 0/1 jobs are returned unwrapped.
 # ---------------------------------------------------------------------------
 
+_NOT_ATTEMPTED_STATUSES = frozenset({
+    "no_postal_address", "no_resend_key", "no_yelp_key", "resend_not_installed",
+})
+
+
 def _effect_guard(job_id: str, func: Callable[[], None]) -> Callable[[], None]:
     from sincor2 import scheduler_idempotency as idem
     from sincor2 import scheduler_tiers
@@ -313,7 +318,17 @@ def _effect_guard(job_id: str, func: Callable[[], None]) -> Callable[[], None]:
             logger.info("[SCHEDULER] %s idempotent skip (key %s)", job_id, key)
             return
 
-        func()
+        result = func()
+        # A cycle that could not even attempt its work (missing postal
+        # address, keys, client) must not consume the slot: leave the key
+        # unmarked so the next fire retries instead of waiting a full
+        # cadence window (seen 2026-12-23: aborted outreach run swallowed
+        # the 02:43Z boot cycle).
+        if isinstance(result, dict) and result.get("status") in _NOT_ATTEMPTED_STATUSES:
+            logger.warning(
+                "[SCHEDULER] %s did not run (status=%s); idempotency key %s left open",
+                job_id, result.get("status"), key)
+            return
         idem.mark_done(key)
 
     guarded.__name__ = f"guarded_{func.__name__}"
@@ -361,11 +376,12 @@ def _sadas_job() -> None:
         logger.info("[SADAS] Discovered %d alpha opportunities", len(anomalies))
 
 
-def _outreach_job() -> None:
+def _outreach_job() -> dict:
     from sincor2.outreach_engine import get_outreach_engine
     engine = get_outreach_engine()
     result = engine.run_cycle()
     logger.info("[OUTREACH] Cycle result: %s", result)
+    return result if isinstance(result, dict) else {"status": "ok"}
 
 
 def _content_agent_job() -> None:

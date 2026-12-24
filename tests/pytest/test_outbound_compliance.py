@@ -166,7 +166,7 @@ class TestPostalAddress:
         # fired exactly as designed and broke only that one pin. Moving
         # it back into send_outreach_email is a one-block change gated on
         # a founder ruling to update that pin (see PR 8 report).
-        armed_env.delenv("SINCOR_POSTAL_ADDRESS", raising=False)
+        armed_env.setenv("SINCOR_POSTAL_ADDRESS", "none")  # explicit opt-out; unset now means the LLC default address
         armed_env.setenv("RESEND_API_KEY", "re_test")
         armed_env.setenv("YELP_API_KEY", "yelp_test")
         from sincor2.outreach_engine import OutreachEngine
