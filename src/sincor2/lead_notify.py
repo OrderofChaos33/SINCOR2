@@ -57,15 +57,11 @@ def daily_cap() -> int:
 
 def _footer(email: str) -> tuple[str, str]:
     """(text, html) footer with postal address and unsubscribe link."""
-    lines = ["", "—", "SINCOR Business Solutions LLC"]
     addr = comms_compliance.postal_address()
-    if addr:
-        lines.append(addr)
+    lines = ["", "—", addr or "SINCOR Business Solutions LLC"]
     unsub = comms_compliance.unsubscribe_url(email) if email else None
     text = "\n".join(lines)
-    html_footer = "<br>—<br>SINCOR Business Solutions LLC"
-    if addr:
-        html_footer += "<br>" + html.escape(addr)
+    html_footer = "<br>—<br>" + html.escape(addr or "SINCOR Business Solutions LLC")
     if unsub:
         text += f"\nUnsubscribe: {unsub}"
         html_footer += f'<br><a href="{html.escape(unsub)}">Unsubscribe</a>'
