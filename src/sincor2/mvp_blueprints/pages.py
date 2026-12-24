@@ -731,6 +731,89 @@ _PARTNER_PAGES = {
 }
 
 
+# ---------------------------------------------------------------------------
+# Court-only operator dashboard (phone-first PWA). CEO_DASH_TOKEN is a
+# 32+ char secret; without it every /ceo route is a plain 404.
+# ---------------------------------------------------------------------------
+
+
+def _ceo_ok(token: str) -> bool:
+    expected = (os.environ.get("CEO_DASH_TOKEN") or "").strip()
+    return len(expected) >= 24 and hmac.compare_digest(expected, token or "")
+
+
+@bp.route("/ceo/<token>")
+def ceo_page(token: str):
+    if not _ceo_ok(token):
+        abort(404)
+    return _private(make_response(render_template("ceo.html")))
+
+
+@bp.route("/ceo/<token>/data")
+def ceo_data(token: str):
+    if not _ceo_ok(token):
+        abort(404)
+    from sincor2.ceo_dashboard import collect
+
+    return _private(jsonify(collect()))
+
+
+@bp.route("/ceo/<token>/approve", methods=["POST"])
+def ceo_approve(token: str):
+    """Records Court's go-ahead. Only reachable with the secret token and
+    the hold-to-confirm header the dashboard button sends."""
+    if not _ceo_ok(token):
+        abort(404)
+    if request.headers.get("X-CEO-Confirm") != "hold-to-confirm":
+        return _private(jsonify({"ok": False, "error": "hold-to-confirm required"})), 400
+    body = request.get_json(silent=True) or {}
+    key = str(body.get("key") or "").strip()
+    from sincor2.ceo_dashboard import DEFAULT_APPROVALS, approve
+
+    if key not in {a["key"] for a in DEFAULT_APPROVALS}:
+        return _private(jsonify({"ok": False, "error": "unknown decision"})), 400
+    res = approve(key, via="phone")
+    return _private(jsonify({"ok": True, **res}))
+
+
+@bp.route("/ceo/<token>/manifest.webmanifest")
+def ceo_manifest(token: str):
+    if not _ceo_ok(token):
+        abort(404)
+    start = f"/ceo/{token}"
+    manifest = {
+        "name": "SINCOR Ops",
+        "short_name": "SINCOR Ops",
+        "id": start,
+        "start_url": start,
+        "scope": start + "/",
+        "display": "standalone",
+        "orientation": "portrait",
+        "background_color": "#0a0c10",
+        "theme_color": "#0a0c10",
+        "icons": [
+            {"src": "/static/ceo/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+            {"src": "/static/ceo/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},
+        ],
+    }
+    resp = make_response(jsonify(manifest))
+    resp.headers["Content-Type"] = "application/manifest+json"
+    return _private(resp)
+
+
+@bp.route("/ceo/<token>/sw.js")
+def ceo_sw(token: str):
+    if not _ceo_ok(token):
+        abort(404)
+    js = ("self.addEventListener('install',e=>self.skipWaiting());"
+          "self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));"
+          "self.addEventListener('fetch',e=>{});")
+    resp = make_response(js)
+    resp.headers["Content-Type"] = "application/javascript"
+    resp.headers["Service-Worker-Allowed"] = f"/ceo/{token}/"
+    return _private(resp)
+
+
 def _partner_template(token: str):
     """Return the template for a matching token, else None."""
     given = token or ""
