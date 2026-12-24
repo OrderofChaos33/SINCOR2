@@ -1586,6 +1586,14 @@ from sincor2.blueprints.unsubscribe import unsubscribe_bp as _unsubscribe_bp
 
 app.register_blueprint(_unsubscribe_bp)
 
+# Public verification page (Court-approved 2026-12-24) and the Resend
+# webhook that feeds bounces/complaints into send_guard.
+from sincor2.blueprints.proofs import proofs_bp as _proofs_bp
+from sincor2.blueprints.email_events import email_events_bp as _email_events_bp
+
+app.register_blueprint(_proofs_bp)
+app.register_blueprint(_email_events_bp)
+
 from sincor2.mvp_blueprints import register_mvp_blueprints
 register_mvp_blueprints(app)
 

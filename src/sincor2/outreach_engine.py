@@ -78,7 +78,12 @@ class OutreachEngine:
         self.data_dir = data_root / "outreach"
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.sent_log_path = self.data_dir / "sent.json"
+        # Touch tracking for the 3-touch sequence: {lead_id: {"ts", "touch",
+        # "mailbox", "message_id"}}. Separate from sent.json so the legacy
+        # sent-id list format stays untouched.
+        self.sent_meta_path = self.data_dir / "sent_meta.json"
         self._sent_ids = self._load_sent_ids()
+        self._sent_meta: Dict[str, Dict] = self._load_sent_meta()
         if not self.yelp_key:
             logger.warning("[OUTREACH] YELP_API_KEY missing")
         if not self.enabled:
@@ -304,7 +309,147 @@ class OutreachEngine:
                         "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"},
         }
 
-    def send_outreach_email(self, lead: Dict, resend_client, template: str = "snapshot") -> bool:
+    # -- 3-touch CRM sequence (Touch 2 proof drop, Touch 3 pilot CTA) ------
+
+    FOLLOWUP_AGES_DAYS = ((3, 2), (6, 3))  # (min age of previous touch, touch no.)
+
+    def _build_crm_followup(self, lead: Dict, touch: int, unsub: str, postal: str,
+                            in_reply_to: str = "") -> Optional[Dict]:
+        """Touch 2 (proof drop) / Touch 3 (pilot CTA). Verified facts only."""
+        org = lead.get("org") or lead.get("name") or "there"
+        if touch == 2:
+            text = (
+                f"Hi {org},\n\n"
+                "Following up with the actual evidence, not another pitch.\n\n"
+                "Our agents sign what they commit to with typed EIP-712 envelopes tied to the "
+                "chain ID, so a signature cannot be replayed on another network. Production "
+                "has 7,935 proofs recorded on the ledger, and the median time from a task "
+                "being posted to completed was 13.6 minutes over the last 24 hours. "
+                "The live numbers are on our verification page.\n\n"
+                "If a payment flow review is useful for your team, I'll scope one for you.\n\n"
+                "Court\nSINCOR Business Solutions LLC\n"
+                f"Live numbers: https://getsincor.com/proofs\n"
+                f"Unsubscribe: {unsub}\n{postal}"
+            )
+        elif touch == 3:
+            text = (
+                f"Hi {org},\n\n"
+                "Last note from me. Two ways to start with us:\n\n"
+                "1. $497 VENOM Payment Security Review. One payment flow, reviewed for "
+                "exploits, every finding written up with a working proof: "
+                "https://getsincor.com/venom/review\n"
+                "2. $3,500 VENOM Pilot. 14 days, one bounded system, full report. The fee is "
+                "credited toward the $9,500 Flagship if you continue within 30 days.\n\n"
+                "Pick one, or tell me it's not a fit and I'll close the loop.\n\n"
+                "Court\nSINCOR Business Solutions LLC\n"
+                f"Unsubscribe: {unsub}\nReply STOP and we will not contact you again.\n{postal}"
+            )
+        else:
+            return None
+        html_text = text.replace("&", "&amp;").replace("<", "&lt;").replace("\n", "<br>")
+        headers = {"List-Unsubscribe": f"<{unsub}>",
+                   "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"}
+        if in_reply_to:
+            headers["In-Reply-To"] = in_reply_to
+            headers["References"] = in_reply_to
+        return {
+            "from": f"{self.from_name} <{self.from_email}>",
+            "to": (lead.get("email") or "").strip(),
+            "subject": f"Re: Payment flow review for {org}",
+            "html": f"<div style='font-family:Arial,sans-serif;max-width:600px;line-height:1.5'>{html_text}</div>",
+            "text": text,
+            "reply_to": self.from_email,
+            "headers": headers,
+        }
+
+    def _load_sent_meta(self) -> Dict[str, Dict]:
+        try:
+            if self.sent_meta_path.exists():
+                d = json.loads(self.sent_meta_path.read_text())
+                return d if isinstance(d, dict) else {}
+        except Exception:
+            pass
+        return {}
+
+    def _record_touch(self, lead_id: str, touch: int, mailbox: str, msg_id: str) -> None:
+        self._sent_meta[lead_id] = {"ts": time.time(), "touch": int(touch),
+                                    "mailbox": mailbox, "message_id": msg_id or ""}
+        try:
+            self.sent_meta_path.write_text(json.dumps(self._sent_meta))
+        except Exception as e:
+            logger.warning("[OUTREACH] Persist touch meta failed: %s", e)
+
+    def _replied_emails(self) -> set:
+        """Addresses that answered (responder log). Follow-ups stop on reply."""
+        out: set = set()
+        try:
+            import psycopg2
+
+            from sincor2 import ceo_dashboard as cd
+
+            conn = psycopg2.connect(cd._db_url(), connect_timeout=5)
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT lower(lead_email) FROM sales_reply_log")
+                    out = {(r[0] or "").strip() for r in cur.fetchall()}
+            finally:
+                conn.close()
+        except Exception as err:
+            logger.info("[OUTREACH] reply log unavailable: %s", err)
+        return out
+
+    def _followup_candidates(self) -> List[tuple]:
+        """(lead, next_touch, prior_message_id) for leads due a Touch 2 or 3."""
+        now = time.time()
+        replied = self._replied_emails()
+        pending: List[tuple] = []
+        for lead_id, meta in self._sent_meta.items():
+            if not lead_id.startswith("crm:"):
+                continue
+            email = lead_id.split(":", 1)[1]
+            if email in replied:
+                continue
+            if email.rsplit("@", 1)[-1] in ("blockchainiq.co", "blockchain-iq.com"):
+                continue
+            age_days = (now - float(meta.get("ts", now))) / 86400
+            touch = int(meta.get("touch", 1))
+            for min_age, next_touch in self.FOLLOWUP_AGES_DAYS:
+                if touch == next_touch - 1 and age_days >= min_age:
+                    pending.append((lead_id, email, next_touch,
+                                    meta.get("message_id", "")))
+                    break
+        if not pending:
+            return []
+        names = self._lead_names([p[1] for p in pending])
+        out: List[tuple] = []
+        for lead_id, email, next_touch, mid in pending:
+            name, org = names.get(email, ("", ""))
+            out.append(({"id": lead_id, "email": email, "name": name, "org": org},
+                        next_touch, mid))
+        return out
+
+    def _lead_names(self, emails: List[str]) -> Dict[str, tuple]:
+        """(name, org) per lead email from the CRM ``leads`` table."""
+        try:
+            import psycopg2
+
+            from sincor2 import ceo_dashboard as cd
+
+            conn = psycopg2.connect(cd._db_url(), connect_timeout=5)
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT lower(email), name, org FROM leads"
+                                " WHERE lower(email) = ANY(%s)", (emails,))
+                    return {(r[0] or "").strip(): ((r[1] or "").strip(), (r[2] or "").strip())
+                            for r in cur.fetchall()}
+            finally:
+                conn.close()
+        except Exception as err:
+            logger.info("[OUTREACH] lead name lookup failed: %s", err)
+            return {}
+
+    def send_outreach_email(self, lead: Dict, resend_client, template: str = "snapshot",
+                            cold: bool = False) -> bool:
         email = (lead.get("email", "") or "").strip()
         if not email:
             return False
@@ -340,6 +485,13 @@ class OutreachEngine:
 
                 _unsub = _cc.unsubscribe_url(email)
                 payload = self._build_crm_payload(lead, _unsub, _cc.postal_address()) if _unsub else None
+            elif template in ("crm_fu2", "crm_fu3"):
+                from sincor2 import comms_compliance as _cc
+
+                _unsub = _cc.unsubscribe_url(email)
+                payload = (self._build_crm_followup(
+                    lead, int(template[-1]), _unsub, _cc.postal_address(),
+                    in_reply_to=lead.get("in_reply_to", "")) if _unsub else None)
             else:
                 payload = self._build_send_payload(lead)
             if payload is None:
@@ -351,6 +503,19 @@ class OutreachEngine:
             subject = payload["subject"]
             text = payload["text"]
             html = payload["html"]
+            # Deliverability gate (Court directive 2026-12-24): window,
+            # warm-up ramp, mailbox rotation, cold-never-from-primary,
+            # health pause, copy personalization.
+            from sincor2 import send_guard
+
+            ok, reason, mailbox = send_guard.check(
+                email, purpose="cold" if cold else "warm",
+                from_email=self.from_email, subject=subject, text=text)
+            if not ok:
+                logger.info("[OUTREACH] send_guard refused (%s): %s", reason, email)
+                return False
+            payload["from"] = f"{self.from_name} <{mailbox}>"
+            payload["reply_to"] = send_guard.reply_to()
             try:
                 from sincor2.compliance_guardrails import guardrails
                 guardrails.check_email_send([email], text + "\n" + html, subject=subject, agent="outreach_agent")
@@ -360,7 +525,20 @@ class OutreachEngine:
             response = resend_client.emails.send(payload)
             msg_id = response.get("id") if isinstance(response, dict) else getattr(response, "id", "unknown")
             comms_compliance.record_send(email)
-            logger.info("[OUTREACH] Sent %s (%s) msg_id=%s", email, lead.get("name"), msg_id)
+            send_guard.record_send(email, mailbox)
+            touch = {"crm_v1": 1, "crm_fu2": 2, "crm_fu3": 3}.get(template, 1)
+            if lead.get("id"):
+                self._record_touch(lead["id"], touch, mailbox, str(msg_id or ""))
+            try:
+                from sincor2.sales_training_data import capture_example
+
+                capture_example(source=f"outreach_{template}", direction="outbound",
+                                message_id=str(msg_id or ""), body=text, lead_email=email,
+                                org=lead.get("org", ""), subject=subject,
+                                context={"template": template, "touch": touch, "mailbox": mailbox})
+            except Exception:
+                pass
+            logger.info("[OUTREACH] Sent %s (%s) via %s msg_id=%s", email, lead.get("name"), mailbox, msg_id)
             return True
         except Exception as e:
             logger.error("[OUTREACH] Send failed for %s: %s", lead.get("name"), e)
@@ -417,6 +595,9 @@ class OutreachEngine:
                 return {"status": "resend_not_installed", "sent": 0, "leads_found": 0}
             resend_client = _ResendRest(resend_key)
         sent_count = 0
+        from sincor2 import send_guard as _sg
+
+        logger.info("[OUTREACH] send_guard status: %s", _sg.status())
         cycle_idx = int(time.time() // 3600) % len(self.TARGET_CATEGORIES)
         category, location = self.TARGET_CATEGORIES[cycle_idx]
         leads = self.fetch_yelp_leads(category, location, limit=25)
@@ -429,10 +610,10 @@ class OutreachEngine:
                 lead["email"] = scraped[0]
             elif lead.get("website") and not lead.get("email"):
                 lead["email"] = self._guess_email(lead["website"])
-            if self.send_outreach_email(lead, resend_client):
+            if self.send_outreach_email(lead, resend_client, cold=True):
                 self._mark_sent(lead["id"])
                 sent_count += 1
-            time.sleep(2)
+                time.sleep(_sg.next_send_delay())
         source = "yelp"
         if not leads:
             # Yelp key invalid in prod (400 on every call, 2026-12-24) and
@@ -446,15 +627,28 @@ class OutreachEngine:
                     break
                 if lead["id"] in self._sent_ids:
                     continue
-                if self.send_outreach_email(lead, resend_client, template="crm_v1"):
+                if self.send_outreach_email(lead, resend_client, template="crm_v1", cold=True):
                     self._mark_sent(lead["id"])
                     sent_count += 1
-                time.sleep(2)
+                    time.sleep(_sg.next_send_delay())
+        # Touch 2 / Touch 3 on silent threads (3 and 6 days after the
+        # previous touch, never after a reply, never to BIQ).
+        followups_sent = 0
+        for lead, next_touch, mid in self._followup_candidates():
+            if sent_count >= self.daily_limit:
+                break
+            lead["in_reply_to"] = mid
+            if self.send_outreach_email(lead, resend_client,
+                                        template=f"crm_fu{next_touch}", cold=True):
+                sent_count += 1
+                followups_sent += 1
+                time.sleep(_sg.next_send_delay())
         summary = {
             "status": "ok", "timestamp": datetime.utcnow().isoformat(),
             "category": category, "location": location, "source": source,
             "leads_found": len(leads),
-            "sent": sent_count, "total_sent_ever": len(self._sent_ids),
+            "sent": sent_count, "followups": followups_sent,
+            "total_sent_ever": len(self._sent_ids),
             "close_path": BUY_URL, "treasury": TREASURY,
         }
         logger.info("[OUTREACH] Cycle complete: %s", summary)

@@ -67,6 +67,18 @@ DEFAULT_APPROVALS: List[Dict[str, str]] = [
      "detail": "Performance Index, On-Chain Proofs sheet, SEAL/VENOM/Parahelion case "
                "studies and Outbound Sequence V2. All numbers are verified production "
                "telemetry; the 40-50k allocation claim is not used. Approve to publish."},
+    {"key": "outreach_secondary_domains",
+     "title": "Buy and verify 2 to 4 secondary sending domains",
+     "detail": "Cold outreach is blocked until secondary mailboxes exist (never cold "
+               "from getsincor.com). Add each domain in Resend, set SPF/DKIM/DMARC, "
+               "then list mailboxes in OUTREACH_SENDING_MAILBOXES. Ramp to 1k-2k/day: "
+               "docs/sales/OUTREACH_SCALE_PLAN.md."},
+    {"key": "resend_webhook_secret",
+     "title": "Connect the Resend webhook (bounces and complaints)",
+     "detail": "In Resend, add webhook https://getsincor.com/webhooks/resend for "
+               "email.bounced, email.complained, email.delivered and set "
+               "RESEND_WEBHOOK_SECRET to its signing secret. Until then the route "
+               "refuses events and the health pause only sees manual marks."},
     {"key": "reply_responder_imap",
      "title": "Enable IMAP on the Zoho mailbox for 5-minute replies",
      "detail": "In Zoho Mail settings, turn on IMAP access (App passwords already work). "
