@@ -22,6 +22,7 @@ from sincor2 import scheduler_idempotency as idem
 from sincor2 import scheduler_tiers as tiers
 
 EXPECTED_TIERS = {
+    "sales_reply_responder": 2,
     "daily_ops": 0,
     "sadas_scan": 0,
     "compliance_checks": 0,
@@ -64,7 +65,7 @@ def _fake_effect(calls):
 
 # --- 1. tier lookup ----------------------------------------------------------
 
-def test_tier_lookup_all_twelve_jobs():
+def test_tier_lookup_all_canonical_jobs():
     assert set(EXPECTED_TIERS) == set(central.CANONICAL_JOB_IDS)
     for job_id, expected in EXPECTED_TIERS.items():
         assert tiers.job_tier(job_id) == expected, job_id

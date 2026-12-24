@@ -54,6 +54,7 @@ class SchedulerJobTimeoutError(TimeoutError):
 # a founder decision — these gate live outbound, trading, and audits.
 # ---------------------------------------------------------------------------
 PER_JOB_TIMEOUTS: Dict[str, int] = {
+    "sales_reply_responder": 240,  # 5-minute reply SLA: poll + draft + send
     "polyclaw_scan": 80,
     "outreach_cycle": 600,
     "content_cycle": 900,

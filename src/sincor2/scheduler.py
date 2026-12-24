@@ -197,6 +197,20 @@ SCHEDULER_DEFAULTS: Dict[str, Dict[str, Any]] = {
         "idempotency_minutes": 2,
         "max_instances": 1,
     },
+    "sales_reply_responder": {
+        "name": "SINCOR Sales Reply Responder",
+        "env_enabled": "REPLY_RESPONDER_ENABLED",
+        "enabled": False,
+        # Court SLA (2026-12-24): intelligent in-thread replies within 5
+        # minutes of any inbound reply. Polls Zoho IMAP every 2 minutes;
+        # no-op with status=no_imap until IMAP is enabled on the account.
+        "kind": "interval",
+        "env_interval_minutes": "REPLY_RESPONDER_INTERVAL_MINUTES",
+        "interval_minutes": 2,
+        "startup_delay_sec": 75,
+        "idempotency_minutes": 2,
+        "max_instances": 1,
+    },
 }
 
 CANONICAL_JOB_IDS: List[str] = list(SCHEDULER_DEFAULTS.keys())
@@ -267,6 +281,8 @@ def _dispatch_job(job_id: str, startup: bool = False) -> None:
 
 _NOT_ATTEMPTED_STATUSES = frozenset({
     "no_postal_address", "no_resend_key", "no_yelp_key", "resend_not_installed",
+    "no_imap", "imap_login_failed", "imap_unreachable", "no_zoho_creds",
+    "no_anthropic_key", "no_postgres", "cycle_error",
 })
 
 
@@ -384,6 +400,13 @@ def _outreach_job() -> dict:
     return result if isinstance(result, dict) else {"status": "ok"}
 
 
+def _sales_reply_responder_job() -> dict:
+    from sincor2.sales_reply_responder import poll_once
+    result = poll_once()
+    logger.info("[REPLY] Responder result: %s", result)
+    return result if isinstance(result, dict) else {"status": "ok"}
+
+
 def _content_agent_job() -> None:
     from sincor2.content_agent import run_autonomous_cycle
     run_autonomous_cycle()
@@ -450,6 +473,7 @@ _JOB_FUNCS: Dict[str, Callable[[], None]] = {
     "daily_ops": _daily_ops_job,
     "sadas_scan": _sadas_job,
     "outreach_cycle": _outreach_job,
+    "sales_reply_responder": _sales_reply_responder_job,
     "content_cycle": _content_agent_job,
     "launch_cycle": _launch_content_job,
     "recursive_optimizer": _recursive_optimizer_job,

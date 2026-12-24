@@ -84,6 +84,7 @@ def test_run_with_timeout_propagates_job_exception():
 # ---------------------------------------------------------------------------
 
 EXPECTED_TIMEOUTS = {
+    "sales_reply_responder": 240,
     "polyclaw_scan": 80,
     "outreach_cycle": 600,
     "content_cycle": 900,

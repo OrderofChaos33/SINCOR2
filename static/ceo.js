@@ -72,6 +72,14 @@
         '<div class="m">' + esc(c.subject || "") + " · " + esc(ago(c.last_at)) +
         " · " + c.messages + " msgs</div></div>";
     }).join("") : '<div class="row"><div class="m">No logged threads yet.</div></div>';
+    var r = d.replies || {};
+    if (r.enabled || r.replied_7d) {
+      $("conv").innerHTML = '<div class="row"><div>Auto-replies (5-min SLA)<span class="pill gold">' +
+        (r.enabled ? "on" : "off") + '</span></div><div class="m">' + r.replied_7d +
+        " answered in 7d · " + (r.needs_human || []).length + " need you" +
+        (r.last_inbound_at ? " · last inbound " + ago(r.last_inbound_at) : "") + "</div></div>" +
+        $("conv").innerHTML;
+    }
 
     var t = d.treasury || {};
     $("tr").innerHTML = fmtUsd(t.usdc) + "<small>USDC</small>";
@@ -88,6 +96,8 @@
       chk("PayPal checkout", c.paypal_rest_configured, c.paypal_rest_configured ? "live" : "off") +
       chk("Outreach postal address", c.outreach_postal_address_set, c.outreach_postal_address_set ? "set" : "unset → cold cycle off") +
       chk("Activity engine", c.activity_engine_enabled, e.fresh_minutes !== undefined ? "snap " + num(e.fresh_minutes) + "m" : undefined) +
+      chk("Auto-reply (2-min poll)", c.reply_responder_enabled && (c.zoho_app_password_len || 0) >= 12,
+        c.reply_responder_enabled ? ((c.zoho_app_password_len || 0) >= 12 ? "armed" : "no Zoho creds") : "off") +
       chk("Zoho app password", (c.zoho_app_password_len || 0) >= 12, c.zoho_app_password_len ? c.zoho_app_password_len + " chars" : "missing");
 
     var apps = d.approvals || [];
