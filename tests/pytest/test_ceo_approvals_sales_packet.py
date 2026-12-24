@@ -14,6 +14,10 @@ def test_reply_responder_imap_item_exists():
     assert "reply_responder_imap" in _keys()
 
 
+def test_outreach_scale_items_exist():
+    assert {"outreach_secondary_domains", "resend_webhook_secret"} <= _keys()
+
+
 def test_approval_items_have_title_and_detail():
     for a in DEFAULT_APPROVALS:
         assert a["title"].strip() and a["detail"].strip()
