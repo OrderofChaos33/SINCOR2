@@ -2,6 +2,8 @@
 
 **As of:** 24 December 2026, 07:16 UTC
 
+**Live numbers:** https://getsincor.com/proofs (read from production on every visit)
+
 ## Status of on-chain settlement
 
 SINCOR's settlement and proof records are currently stored in production ledgers on the SINCOR server (SQLite databases on a Railway volume). As of this date the treasury holds **0 USDC and 0 ETH**, and the telemetry shows **no settlement transactions broadcast to Base**. There are therefore no BaseScan links to publish.

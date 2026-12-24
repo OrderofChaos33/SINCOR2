@@ -4,6 +4,8 @@
 **Source:** SINCOR production telemetry (task board snapshot, scheduler run log, SQLite proof ledgers), read through the read-only `/index` endpoint.
 **Rule for this document:** every number below is read from production or counted from the repository. Nothing is estimated or rounded up. Each line states how it was measured so a technical reader can reproduce it.
 
+**Live numbers:** https://getsincor.com/proofs (read from production on every visit)
+
 ## 1. Volume
 
 | Metric | Value | How measured |
