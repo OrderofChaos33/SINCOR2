@@ -423,6 +423,39 @@ def _pipeline(conn) -> Dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
+# auto-reply responder status (sales_reply_log from sales_reply_responder)
+# ---------------------------------------------------------------------------
+
+def _replies(conn) -> Dict[str, Any]:
+    out: Dict[str, Any] = {"replied_7d": 0, "needs_human": [], "blocked": 0,
+                           "last_inbound_at": None, "enabled": False, "error": None}
+    out["enabled"] = (os.environ.get("REPLY_RESPONDER_ENABLED") or "").lower() == "true"
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT to_regclass('sales_reply_log')")
+            if cur.fetchone()[0] is None:
+                return out
+            cur.execute("SELECT count(*) FROM sales_reply_log WHERE status='replied'"
+                        " AND replied_at > now() - interval '7 days'")
+            out["replied_7d"] = cur.fetchone()[0]
+            cur.execute("SELECT count(*) FROM sales_reply_log WHERE status='blocked'")
+            out["blocked"] = cur.fetchone()[0]
+            cur.execute("SELECT max(received_at) FROM sales_reply_log")
+            at = cur.fetchone()[0]
+            out["last_inbound_at"] = at.astimezone(timezone.utc).isoformat() if at else None
+            cur.execute("SELECT lead_email, subject, detail, received_at FROM sales_reply_log"
+                        " WHERE status IN ('needs_human','draft_failed','smtp_failed')"
+                        " ORDER BY received_at DESC LIMIT 5")
+            out["needs_human"] = [{"email": r[0], "subject": r[1], "detail": r[2],
+                                   "at": r[3].astimezone(timezone.utc).isoformat()}
+                                  for r in cur.fetchall()]
+    except Exception as err:
+        conn.rollback()
+        out["error"] = str(err)[:160]
+    return out
+
+
+# ---------------------------------------------------------------------------
 # treasury
 # ---------------------------------------------------------------------------
 
@@ -468,6 +501,7 @@ def collect(orders_path: Optional[str] = None) -> Dict[str, Any]:
         "as_of": now.isoformat(),
         "errors": [],
         "approvals": [],
+        "replies": None,
         "engine": None,
         "revenue": None,
         "pipeline": None,
@@ -500,6 +534,7 @@ def collect(orders_path: Optional[str] = None) -> Dict[str, Any]:
                 out["engine"]["snapshot_saved_utc"] = row_saved.astimezone(timezone.utc).isoformat()
             out["approvals"] = _approvals(conn)
             out["pipeline"] = _pipeline(conn)
+            out["replies"] = _replies(conn)
         except Exception as err:
             out["errors"].append(f"postgres read: {str(err)[:160]}")
             conn.rollback()
@@ -516,5 +551,6 @@ def collect(orders_path: Optional[str] = None) -> Dict[str, Any]:
         "outreach_enabled": (env.get("OUTREACH_ENABLED") or "").lower() == "true",
         "activity_engine_enabled": (env.get("ACTIVITY_ENGINE_ENABLED") or "").lower() == "true",
         "zoho_app_password_len": len((env.get("ZOHO_APP_PASSWORD") or "").strip()) or None,
+        "reply_responder_enabled": (env.get("REPLY_RESPONDER_ENABLED") or "").lower() == "true",
     }
     return out

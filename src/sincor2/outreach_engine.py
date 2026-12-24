@@ -31,6 +31,27 @@ def _autonomous_on() -> bool:
     return outreach_opted_in()
 
 
+class _ResendEmails:
+    def __init__(self, key: str) -> None:
+        self.key = key
+
+    def send(self, payload: Dict) -> Dict:
+        import httpx
+
+        r = httpx.post("https://api.resend.com/emails", json=payload, timeout=30,
+                       headers={"Authorization": f"Bearer {self.key}"})
+        if r.status_code >= 400:
+            raise RuntimeError(f"resend {r.status_code}: {r.text[:200]}")
+        return r.json()
+
+
+class _ResendRest:
+    """Minimal drop-in for ``resend.Resend`` when the SDK is absent."""
+
+    def __init__(self, key: str) -> None:
+        self.emails = _ResendEmails(key)
+
+
 class OutreachEngine:
     YELP_SEARCH_URL = "https://api.yelp.com/v3/businesses/search"
     PLACES_FIND_URL = "https://maps.googleapis.com/maps/api/place/findplacefromtext/json"
@@ -305,7 +326,14 @@ class OutreachEngine:
             from resend import Resend
             resend_client = Resend(api_key=resend_key)
         except ImportError:
-            return {"status": "resend_not_installed", "sent": 0, "leads_found": 0}
+            # Prod image ships without the resend SDK (outreach aborted every
+            # cycle with resend_not_installed on 2026-12-24). The REST API is
+            # a single POST, so fall back to httpx.
+            try:
+                import httpx  # noqa: F401
+            except ImportError:
+                return {"status": "resend_not_installed", "sent": 0, "leads_found": 0}
+            resend_client = _ResendRest(resend_key)
         sent_count = 0
         cycle_idx = int(time.time() // 3600) % len(self.TARGET_CATEGORIES)
         category, location = self.TARGET_CATEGORIES[cycle_idx]

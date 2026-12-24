@@ -60,6 +60,8 @@ EFFECT_TIERS = {
             # marketplace (outbound publishing). Ledger-only and gasless —
             # no broadcasts, no fund movement — so Tier 2, not Tier 3.
             "activity_engine_cycle",
+            # sends email replies in Court's voice -> outbound tier
+            "sales_reply_responder",
         ),
     },
     TIER_MONEY: {
