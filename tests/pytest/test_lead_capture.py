@@ -110,3 +110,21 @@ def test_fetch_osm_keeps_website_only_and_dedupes(monkeypatch):
 def test_osm_verticals_match_websites_too():
     for v in lc.OSM_VERTICALS.values():
         assert '["website"](bbox)' in v
+
+
+def test_junk_inbox_locals_rejected():
+    for bad in ("press@chain.link", "dpo@iomed.health", "billing@x.io", "newsletter@x.io"):
+        assert not lc.valid_candidate(bad), bad
+
+
+def test_hn_seed_skipped_without_icp_signal(monkeypatch):
+    pages = {"https://smoothies.example.net": "<title>Organic Smoothies</title>hello@organic-smoothies.com",
+             "https://payflow.example.net": "<title>PayFlow payments for SaaS</title>hello@payflow.com"}
+    monkeypatch.setattr(lc, "enrich_url", lambda client, url: {
+        "emails": lc.emails_from_html(pages.get(url, "")),
+        "title": lc.page_title(pages.get(url, "")), "desc": "", "payments": [], "ok": url in pages,
+        "contact_page": False})
+    seeds = [{"source": "hn", "source_url": "https://smoothies.example.net", "org": "S", "vertical": "tech-hiring"},
+             {"source": "hn", "source_url": "https://payflow.example.net", "org": "P", "vertical": "tech-hiring"}]
+    got = lc.capture_from_urls(None, seeds)
+    assert [g["email"] for g in got] == ["hello@payflow.com"]

@@ -47,7 +47,8 @@ FREEMAIL = {"gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "icloud.com"
             "protonmail.com", "aol.com", "live.com", "me.com", "msn.com", "gmx.com"}
 BAD_LOCAL = ("noreply", "no-reply", "donotreply", "donot-reply", "privacy", "legal", "abuse",
              "postmaster", "mailer-daemon", "jobs", "careers", "recruiting", "unsubscribe",
-             "example", "test", "u003e")
+             "example", "test", "u003e", "press", "media", "dpo", "ir", "investor", "investors",
+             "dmca", "webmaster", "welcome", "newsletter", "billing", "accounts-receivable")
 BAD_DOMAIN_PART = ("example.", "sentry.io", "wixpress", "godaddy", "cloudflare", "sentry-next",
                    "email.com", "domain.com", "yourcompany", "acme.", "blockchainiq", "biq.")
 PAY_STACK = {
@@ -71,24 +72,34 @@ OVERPASS_URLS = ("https://overpass-api.de/api/interpreter",
 # website (website-only entries are enriched: homepage + /contact parsed
 # for an email; on 2026-12-25 Dallas had 274 dentists, 104 with sites,
 # only 15 with a published email, so the website is where the leads are).
-# Contact tags only exist on a handful of OSM records; "~*" matches any
-# contact:* tag carrying a website URL.
-_WEB = '(nwr["contact:email"](bbox);nwr[~"contact:.*"~"https?://"](bbox);'
+# Contact clauses are scoped to the vertical's business type so a city
+# bbox does not pull in unrelated offices.
 OSM_VERTICALS: Dict[str, str] = {
-    "medspa": _WEB + 'nwr["amenity"="spa"]["website"](bbox);'
+    "medspa": '(nwr["contact:email"]["amenity"~"spa|beauty|hairdresser"](bbox);'
+              'nwr["contact:website"]["amenity"~"spa|beauty|hairdresser"](bbox);'
+              'nwr["contact:email"]["shop"~"beauty|hairdresser"](bbox);'
+              'nwr["amenity"="spa"]["website"](bbox);'
               'nwr["leisure"="spa"]["website"](bbox);'
-              'nwr["shop"="beauty"]["website"](bbox);)',
-    "dental": _WEB + 'nwr["amenity"="dentist"]["website"](bbox);'
-              'nwr["healthcare"="dentist"]["website"](bbox);)',
-    "hvac": _WEB + 'nwr["craft"="hvac"]["website"](bbox);'
+              'nwr["shop"="beauty"]["website"](bbox););',
+    "dental": '(nwr["contact:email"]["amenity"="dentist"](bbox);'
+              'nwr["contact:website"]["amenity"="dentist"](bbox);'
+              'nwr["amenity"="dentist"]["website"](bbox);'
+              'nwr["healthcare"="dentist"]["website"](bbox););',
+    "hvac": '(nwr["contact:email"]["craft"~"hvac|plumber|electrician"](bbox);'
+            'nwr["contact:website"]["craft"~"hvac|plumber|electrician"](bbox);'
+            'nwr["craft"="hvac"]["website"](bbox);'
             'nwr["shop"="heating"]["website"](bbox);'
-            'nwr["craft"="plumber"]["website"](bbox);)',
-    "legal": _WEB + 'nwr["office"="lawyer"]["website"](bbox);'
+            'nwr["craft"="plumber"]["website"](bbox););',
+    "legal": '(nwr["contact:email"]["office"~"lawyer|accountant"](bbox);'
+             'nwr["contact:website"]["office"~"lawyer|accountant"](bbox);'
+             'nwr["office"="lawyer"]["website"](bbox);'
              'nwr["office"="accountant"]["website"](bbox);'
-             'nwr["amenity"="veterinary"]["website"](bbox);)',
-    "clinic": _WEB + 'nwr["amenity"="clinic"]["website"](bbox);'
+             'nwr["amenity"="veterinary"]["website"](bbox););',
+    "clinic": '(nwr["contact:email"]["amenity"~"clinic|doctors|physiotherapist"](bbox);'
+              'nwr["contact:website"]["amenity"~"clinic|doctors|physiotherapist"](bbox);'
+              'nwr["amenity"="clinic"]["website"](bbox);'
               'nwr["amenity"="doctors"]["website"](bbox);'
-              'nwr["amenity"="physiotherapist"]["website"](bbox);)',
+              'nwr["amenity"="physiotherapist"]["website"](bbox););',
 }
 
 OSM_CITIES: List[Tuple[str, Tuple[float, float, float, float]]] = [
@@ -393,6 +404,12 @@ def capture_from_urls(client: httpx.Client, seeds: List[Dict[str, Any]]) -> List
         email = pick_best(en["emails"])
         if not email:
             continue
+        # HN threads mention many companies; keep only those whose site
+        # reads like a payments/commerce/AI product (the SINCOR buyer).
+        if seed.get("source") == "hn":
+            blob = f"{en['title']} {en['desc']}".lower()
+            if not any(k in blob for k in ICPC):
+                continue
         score = score_lead(email=email, title=en["title"], desc=en["desc"],
                            payments=en["payments"], website=en["ok"],
                            contact_page=en["contact_page"], vertical=seed.get("vertical", ""))
@@ -411,7 +428,11 @@ def capture_from_urls(client: httpx.Client, seeds: List[Dict[str, Any]]) -> List
 
 def fetch_osm(client: httpx.Client, vertical: str, city: str,
               bbox: Tuple[float, float, float, float], limit: int = 60) -> List[Dict[str, Any]]:
-    body = OSM_VERTICALS[vertical].replace("bbox", "%s,%s,%s,%s" % bbox) + f"out tags {limit};"
+    # "[out:json]" is required: without it Overpass answers XML and the
+    # JSON check below skipped every result (OSM yielded 0 leads).
+    body = ("[out:json][timeout:50];"
+            + OSM_VERTICALS[vertical].replace("bbox", "%s,%s,%s,%s" % bbox)
+            + f"out tags {limit};")
     for url in OVERPASS_URLS:
         try:
             r = client.post(url, data={"data": body}, timeout=45,
