@@ -778,9 +778,21 @@ def ceo_approve(token: str):
         return _private(jsonify({"ok": False, "error": "hold-to-confirm required"})), 400
     body = request.get_json(silent=True) or {}
     key = str(body.get("key") or "").strip()
-    from sincor2.ceo_dashboard import DEFAULT_APPROVALS, approve
+    from sincor2.ceo_dashboard import DEFAULT_APPROVALS, _approvals, _db_url, approve
+    import psycopg2
 
-    if key not in {a["key"] for a in DEFAULT_APPROVALS}:
+    allowed = {a["key"] for a in DEFAULT_APPROVALS}
+    if key not in allowed:
+        # Live action items exist in the table itself.
+        try:
+            conn = psycopg2.connect(_db_url(), connect_timeout=5)
+            try:
+                allowed |= {r["key"] for r in _approvals(conn) if r.get("kind") == "action"}
+            finally:
+                conn.close()
+        except Exception:
+            pass
+    if key not in allowed:
         return _private(jsonify({"ok": False, "error": "unknown decision"})), 400
     res = approve(key, via="phone")
     return _private(jsonify({"ok": True, **res}))
