@@ -11,6 +11,17 @@ contract SincorTaskEscrow is ReentrancyGuard {
     IERC20 public immutable sincorToken;
     address public treasury;
 
+    /// @notice Adjudicator authorized to slash tasks (see slashTask).
+    ///         Initialized to the deployer at construction — the same
+    ///         founder-held-adjudicator model as StakeSlashManager and
+    ///         ExecutionEscrowManager — and rotatable by the sitting
+    ///         adjudicator via setAdjudicator.
+    address public adjudicator;
+
+    error Unauthorized();
+
+    event AdjudicatorRotated(address indexed oldAdjudicator, address indexed newAdjudicator);
+
     /// @notice P04 re-auction fee: 10% (1000 bps) of the escrowed reward,
     ///         charged to treasury each time an expired task is re-auctioned.
     ///         The rate is the researched P04 list price (2026-11-16 market
@@ -45,6 +56,16 @@ contract SincorTaskEscrow is ReentrancyGuard {
         require(_sincorToken != address(0) && _treasury != address(0), "Invalid addresses");
         sincorToken = IERC20(_sincorToken);
         treasury = _treasury;
+        adjudicator = msg.sender;
+    }
+
+    /// @notice Rotate the adjudicator. Only the sitting adjudicator may
+    ///         hand the role over (mirrors StakeSlashManager.setAdjudicator).
+    function setAdjudicator(address newAdjudicator) external {
+        if (msg.sender != adjudicator) revert Unauthorized();
+        require(newAdjudicator != address(0), "Invalid adjudicator");
+        emit AdjudicatorRotated(adjudicator, newAdjudicator);
+        adjudicator = newAdjudicator;
     }
 
     function createTask(uint256 rewardAmount, uint256 bondRequired, uint256 duration) external nonReentrant returns (uint256 taskId) {
@@ -96,6 +117,14 @@ contract SincorTaskEscrow is ReentrancyGuard {
         Task storage task = tasks[taskId];
         require(task.status == TaskStatus.Claimed, "Task not active");
         require(block.timestamp > task.expiryTimestamp || msg.sender == task.creator, "Slash condition not met");
+        // Gap 1 fix (keeper-exploit trace, 2026-12-25): slashing is an
+        // adjudicated act. The caller must be the adjudicator or the
+        // task's creator — this contract's per-task dispute authority,
+        // which alone verifies completion (completeTask) and re-auctions
+        // (reauctionTask). Before this check, ANY address could slash an
+        // expired Claimed task and name the reporter who receives half
+        // the agent's bond.
+        if (msg.sender != adjudicator && msg.sender != task.creator) revert Unauthorized();
         require(reporter != address(0), "Invalid reporter");
 
         task.status = TaskStatus.Slashed;
