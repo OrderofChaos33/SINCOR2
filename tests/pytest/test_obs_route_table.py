@@ -182,8 +182,8 @@ PROBE_GET_200 = [
     "/v1/kya/health", "/v1/kya/directory", "/v1/kya/tombstones",
     "/v1/kya/stack", "/v1/underwriting/health",
     "/api/x402/resources", "/api/x402/peek/wallet-sanctions-screen",
-    "/api/defi/catalog", "/api/price/official", "/api/ops/schedulers",
-    "/api/polyclaw/status", "/api/platform/plans",
+    "/api/defi/catalog", "/api/price/official",
+    "/api/platform/plans",
     "/api/token/metadata", "/api/token/security", "/chroma/health",
     "/", "/agents", "/tasks", "/pool", "/catalog", "/pricing",
     "/products", "/agent-card", "/register-agent", "/toa",
@@ -197,6 +197,8 @@ PROBE_GET_200 = [
 # Expected codes observed on a clean build are noted per entry.
 PROBE_GET_NOT_404 = [
     "/api/metrics/treasury",      # 401 JWT-gated (audit §5.1)
+    "/api/ops/schedulers",        # 401 admin-gated (2026-12-25 review finding 5)
+    "/api/polyclaw/status",       # 401 admin-gated (2026-12-25 review finding 5)
     "/v1/a2a/sybil/holds",        # 401 admin-gated
     "/v1/a2a/stream",             # 401 auth-gated
     "/api/obs/vitals",            # 401 session-gated (beta)

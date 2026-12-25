@@ -146,7 +146,10 @@ class TestStatusViewAfterBootstrap:
         ps = live_env
         ps._bootstrap_live_client()
         assert ps._live_adapter is not None
-        monkeypatch.setattr(ps, "_is_admin_request", lambda req: False)
+        # Admin caller: _status_view is admin-gated since 2026-12-25
+        # (external review finding 5); the bootstrapped-adapter payload
+        # assertions below are the admin view of the same data.
+        monkeypatch.setattr(ps, "_is_admin_request", lambda req: True)
         app = Flask(__name__)
         with app.test_request_context("/api/polyclaw/status"):
             body, status = ps._status_view()

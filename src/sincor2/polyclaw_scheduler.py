@@ -121,6 +121,14 @@ def _polyclaw_job_running() -> bool:
 def _status_view():
     from flask import jsonify, request
 
+    # Admin-only (2026-12-25 review finding 5): live/dry-run posture and
+    # the trading address are operator data, not a public liveness probe.
+    # Same refusal shape as mvp_app._require_admin
+    # (401 {"error": "Unauthorized"}), checked through this module's
+    # existing _is_admin_request mirror (admin header key / admin token).
+    if not _is_admin_request(request):
+        return jsonify({"error": "Unauthorized"}), 401
+
     scheduler_running = _polyclaw_job_running()
     live = os.getenv("POLYCLAW_LIVE", "false").lower() == "true"
     addr = None
@@ -154,11 +162,9 @@ def _status_view():
         "key_error": key_error,
         "timestamp": datetime.utcnow().isoformat(),
     }
-    # Admin-only financial detail
-    is_admin = _is_admin_request(request)
-    if not is_admin:
-        return jsonify(base), 200
-
+    # Financial detail — every caller past the admin gate above is an
+    # admin, so the detail block always runs (it was previously the only
+    # gated section, behind a public base payload).
     try:
         from sincor2.bankroll import get_bankroll
         from sincor2.shadow_portfolio import compare_performance
@@ -182,8 +188,8 @@ def register_polyclaw_status_route(app: Any) -> None:
 
     Call from mvp_app at the same point the old start_polyclaw_scheduler(app)
     was called: mvp_app defines its own legacy status route later, so Flask's
-    first-registered rule lets this real implementation win (public sees
-    mode/liveness only; admin sees full financials).
+    first-registered rule lets this real implementation win. The view is
+    admin-gated (2026-12-25): anonymous and non-admin callers get 401.
     """
     try:
         app.add_url_rule(
