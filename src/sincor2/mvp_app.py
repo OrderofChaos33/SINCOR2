@@ -1594,6 +1594,16 @@ from sincor2.blueprints.email_events import email_events_bp as _email_events_bp
 app.register_blueprint(_proofs_bp)
 app.register_blueprint(_email_events_bp)
 
+# Partner-program signup portal: GET /partners is the public application
+# page and POST /api/partners/apply deposits applications into Postgres
+# (partner_applications, via sincor2.partner_applications). Public by
+# design — the form IS the signup surface; validation lives in the
+# blueprint and the endpoint answers 503 rather than faking receipt
+# when no database store is available.
+from sincor2.blueprints.partners import partners_bp as _partners_bp
+
+app.register_blueprint(_partners_bp)
+
 from sincor2.mvp_blueprints import register_mvp_blueprints
 register_mvp_blueprints(app)
 
