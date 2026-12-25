@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from flask import Blueprint
 
+from sincor2.a2a_rate_limits import MemoryRateLimitStore, Window
+
 bp = Blueprint("mvp_ops", __name__)
 
 
@@ -66,6 +68,9 @@ def _job_enabled(job_id):
 @bp.route('/api/ops/schedulers', methods=['GET'])
 def ops_schedulers_status():
     """Overview of background schedulers and env gates (central scheduler)."""
+    denied = _require_admin(request)
+    if denied:
+        return denied
     return jsonify({
         'launch_ops': {
             'enabled': _job_enabled('launch_cycle'),
@@ -136,6 +141,9 @@ def ops_schedulers_status():
 @bp.route('/api/outreach/status', methods=['GET'])
 def outreach_status():
     """Show outreach engine status (admin use)."""
+    denied = _require_admin(request)
+    if denied:
+        return denied
     try:
         from sincor2.outreach_engine import get_outreach_engine
         engine = get_outreach_engine()
@@ -157,6 +165,9 @@ def outreach_status():
 @bp.route('/api/polyclaw/status', methods=['GET'])
 def polyclaw_status():
     """Show Polyclaw autonomous trading agent status."""
+    denied = _require_admin(request)
+    if denied:
+        return denied
     try:
         from pathlib import Path
         trades_log = Path.home() / ".openclaw" / "workspace" / "polyclaw_trades.jsonl"
@@ -187,10 +198,47 @@ def polyclaw_status():
         return jsonify({'error': str(e)}), 500
 
 
+# ---------------------------------------------------------------------------
+# Signup rate limit (2026-12-25 review finding 1): POST /api/signup sends a
+# welcome email per call, so an unverified caller could spray leads and
+# outbound mail. Per-client-IP sliding windows over the repo's shared
+# in-memory rate-limit store (sincor2.a2a_rate_limits, the same store the
+# A2A limiter uses): 5/min and 20/hour. The check runs before lead
+# capture, so a refused signup records nothing and sends nothing.
+# ---------------------------------------------------------------------------
+_SIGNUP_RATE_POLICY = 'signup'
+_SIGNUP_RATE_WINDOWS = [Window(5, 60), Window(20, 3600)]
+_signup_rate_store = MemoryRateLimitStore()
+
+
+def _signup_rate_limited() -> bool:
+    import time as _time
+
+    try:
+        from flask_limiter.util import get_remote_address
+        client_ip = get_remote_address() or 'unknown'
+    except Exception:
+        client_ip = request.remote_addr or 'unknown'
+    allowed, _info = _signup_rate_store.check(
+        _SIGNUP_RATE_POLICY, f'ip:{client_ip}',
+        _SIGNUP_RATE_WINDOWS, _time.monotonic(),
+    )
+    return not allowed
+
+
 @bp.route('/api/signup', methods=['POST'])
 def api_signup():
-    """Signup endpoint — collect email + name, persist lead, return confirmation."""
+    """Signup endpoint — collect email + name, persist lead, return confirmation.
+
+    Lead capture ONLY (2026-12-25 review finding 1): this handler must not
+    mint a customer session. It previously set session['user_email'] for
+    an unverified address, which unlocked /dashboard, /obs/vitals and
+    /api/obs/vitals. A customer session is established solely by the real
+    login/verification paths (mvp_blueprints/auth.py, mvp_app OAuth).
+    """
     try:
+        if _signup_rate_limited():
+            return jsonify({'error': 'Too many requests'}), 429
         data = request.get_json() or {}
         email = data.get('email', '').strip().lower()
         name = data.get('name', '').strip()
@@ -203,8 +251,6 @@ def api_signup():
             return jsonify({'error': 'Invalid email address'}), 400
 
         _upsert_lead(email, name)
-        session['user_email'] = email
-        session['user_name'] = name
         logger.info('[SIGNUP] New lead: %s (%s) plan=%s', name, email, plan or 'none')
 
         if email_sender:
