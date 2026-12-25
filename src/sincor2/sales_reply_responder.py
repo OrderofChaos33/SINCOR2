@@ -257,18 +257,76 @@ def draft_reply(sender_name: str, subject: str, body: str, history: str = "") ->
     raise RuntimeError(f"anthropic failed: {last_err}")
 
 
+_STOP = {"the", "and", "for", "you", "your", "that", "with", "this", "have", "are", "what",
+         "would", "could", "about", "there", "from", "they", "them", "been", "were", "when",
+         "hi", "hello", "thanks", "thank", "best", "regards", "sent", "just", "will", "can"}
+
+
+def _content_words(text: str) -> set:
+    return {w for w in re.findall(r"[a-z0-9']+", (text or "").lower())
+            if len(w) >= 5 and w not in _STOP}
+
+
+def reply_quality_flags(draft: str, their_body: str) -> List[str]:
+    """Catches nonsensical or off-target drafts before they are sent.
+
+    Court (2026-12-25): the responder sent a nonsensical reply to Jeremy.
+    A draft must (1) answer what they wrote: share at least one content
+    word with their message when they wrote a real sentence, (2) stay
+    short, (3) avoid template artifacts, (4) not invent figures: every
+    number in the draft must appear in the fact catalog, (5) not repeat
+    itself, and (6) sign off as Court.
+    """
+    flags: List[str] = []
+    d = (draft or "").strip()
+    if not d:
+        return ["empty draft"]
+    words = d.split()
+    if len(words) > 160:
+        flags.append(f"too long ({len(words)} words)")
+    if len(words) < 12:
+        flags.append("too short to answer anything")
+    if re.search(r"\{\{|\}\}|\[(name|company|your name)\]|undefined|None\b|<[a-z]+>", d):
+        flags.append("template artifact")
+    their = _content_words(their_body)
+    if len(_content_words(their_body)) >= 3 and not (_content_words(d) & their):
+        flags.append("does not reference anything they wrote")
+    try:
+        from sincor2.sales_training_data import FACT_CATALOG
+        catalog = json.dumps(FACT_CATALOG)
+    except Exception:
+        catalog = ""
+    for num in re.findall(r"\$?\d[\d,.]*%?", d):
+        core = num.strip("$").rstrip("%").replace(",", "").rstrip(".")
+        if core and core not in catalog.replace(",", "") and num not in catalog:
+            # Calendar dates like "the 20th" are allowed; figures are not.
+            if not re.match(r"^\d{1,2}(st|nd|rd|th)$", num):
+                flags.append(f"figure not in catalog: {num}")
+    sents = [s.strip().lower() for s in re.split(r"[.!?]\s", d) if len(s.strip()) > 20]
+    if len(sents) != len(set(sents)):
+        flags.append("repeats a sentence")
+    if not re.search(r"\bCourt\s*$", d.strip().splitlines()[-1].strip()) and "Court" not in d[-80:]:
+        flags.append("missing Court sign-off")
+    return flags
+
+
 def draft_cleanly(sender_name: str, subject: str, body: str) -> Tuple[str, str]:
-    """Draft; regenerate once on humanizer flags. Returns (text, model)."""
+    """Draft; regenerate once on humanizer or quality flags. Returns (text, model)."""
+
+    def gate(t: str) -> List[str]:
+        return humanizer_flags(t) + reply_quality_flags(t, body)
+
     text, model = draft_reply(sender_name, subject, body)
-    flags = humanizer_flags(text)
+    flags = gate(text)
     if flags:
-        logger.info("[REPLY] humanizer flags, regenerating: %s", flags[:3])
+        logger.info("[REPLY] voice/quality flags, regenerating: %s", flags[:3])
         text, model = draft_reply(
             sender_name, subject, body,
-            history="Your previous draft was rejected by the voice gate: "
-                    + "; ".join(flags[:6]) + ". Write a fresh version without those.")
-        if humanizer_flags(text):
-            raise ValueError("humanizer: " + "; ".join(humanizer_flags(text)[:4]))
+            history="Your previous draft was rejected by the voice and quality gate: "
+                    + "; ".join(flags[:6]) + ". Answer their actual message directly, "
+                    "reference what they wrote, stay short, and use no figures that are not in the catalog.")
+        if gate(text):
+            raise ValueError("voice/quality: " + "; ".join(gate(text)[:4]))
     return text, model
 
 
