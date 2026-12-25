@@ -44,7 +44,6 @@ logger = logging.getLogger("sincor.recursive_optimizer")
 @dataclass
 class OptimizationProposal:
     """A single, justified, dimension-scoped improvement proposal."""
-    timestamp: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     target_file: str
     change_type: str  # e.g., "extract_method", "add_retry_circuit", "improve_error_msg", "reduce_coupling"
     dimension: str  # one of flow|architecture|usability|resilience|speed
@@ -52,6 +51,7 @@ class OptimizationProposal:
     before_metrics: Dict[str, Any]
     after_metrics: Dict[str, Any]  # projected or measured post-application
     diff_preview: str
+    timestamp: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     risk_level: str = "low"  # low|medium|high (high requires HITL)
     status: str = "proposed"  # proposed|approved|applied|rolled_back|rejected
     audit_id: str = field(default_factory=lambda: f"opt_{int(datetime.now().timestamp()*1000)}")
