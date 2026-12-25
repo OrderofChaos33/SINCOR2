@@ -483,6 +483,19 @@ def capture_cycle(limit: int = 200) -> Dict[str, Any]:
             out["sources"]["hn"] = {"error": str(err)[:120]}
         # Local SMB verticals: rotate city x vertical each cycle.
         combos = [(v, c) for v in OSM_VERTICALS for c in OSM_CITIES]
+        # Rotate across cities/verticals and remember where we stopped, so
+        # a restart does not re-scan the same 6 combos (2026-12-25: every
+        # boot restarted at medspa Dallas).
+        try:
+            from sincor2 import outreach_metrics as _om
+
+            rows = _om._query_rows(
+                "SELECT (meta->>'next_rotate')::int FROM outreach_events"
+                " WHERE kind='capture_cycle' AND meta ? 'next_rotate'"
+                " ORDER BY at DESC LIMIT 1")
+            rotate = rotate or (int(rows[0][0]) if rows and rows[0][0] is not None else 0)
+        except Exception:
+            pass
         start = rotate % len(combos)
         got = 0
         for i in range(min(6, len(combos))):
@@ -493,6 +506,7 @@ def capture_cycle(limit: int = 200) -> Dict[str, Any]:
             out.setdefault("osm_cities", []).append(f"{v}@{city}")
             if got >= cap:
                 break
+        out["next_rotate"] = (start + 6) % len(combos)
         out["sources"]["osm"] = {"found": got}
         # Enrich OSM leads that have a website (find an email when the OSM
         # record had none, detect the payment stack, score). Parallel: 8
@@ -535,7 +549,8 @@ def capture_cycle(limit: int = 200) -> Dict[str, Any]:
         from sincor2 import outreach_metrics
 
         outreach_metrics.record("capture_cycle", detail=f"captured {out['stored'].get('inserted', 0)}",
-                                meta={"sources": out["sources"], "stored": out["stored"]})
+                                meta={"sources": out["sources"], "stored": out["stored"],
+                                      "next_rotate": out.get("next_rotate", 0)})
     except Exception:
         pass
     return out
