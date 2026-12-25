@@ -211,6 +211,19 @@ SCHEDULER_DEFAULTS: Dict[str, Dict[str, Any]] = {
         "idempotency_minutes": 2,
         "max_instances": 1,
     },
+    "lead_capture_cycle": {
+        "name": "SINCOR Lead Capture",
+        "env_enabled": "LEAD_CAPTURE_ENABLED",
+        # Court (2026-12-25): capture must go UP, not stop. Capturing is
+        # inbound-only (public sources); it never sends email. Sending to
+        # new leads still needs OUTREACH_ALLOW_DISCOVERED=true.
+        "enabled": True,
+        "kind": "interval",
+        "env_interval_hours": "LEAD_CAPTURE_INTERVAL_HOURS",
+        "interval_hours": 2,
+        "startup_delay_sec": 150,
+        "max_instances": 1,
+    },
 }
 
 CANONICAL_JOB_IDS: List[str] = list(SCHEDULER_DEFAULTS.keys())
@@ -407,6 +420,13 @@ def _sales_reply_responder_job() -> dict:
     return result if isinstance(result, dict) else {"status": "ok"}
 
 
+def _lead_capture_job() -> dict:
+    from sincor2.lead_capture import capture_cycle
+    result = capture_cycle()
+    logger.info("[CAPTURE] Cycle result: %s", result)
+    return result if isinstance(result, dict) else {"status": "ok"}
+
+
 def _content_agent_job() -> None:
     from sincor2.content_agent import run_autonomous_cycle
     run_autonomous_cycle()
@@ -474,6 +494,7 @@ _JOB_FUNCS: Dict[str, Callable[[], None]] = {
     "sadas_scan": _sadas_job,
     "outreach_cycle": _outreach_job,
     "sales_reply_responder": _sales_reply_responder_job,
+    "lead_capture_cycle": _lead_capture_job,
     "content_cycle": _content_agent_job,
     "launch_cycle": _launch_content_job,
     "recursive_optimizer": _recursive_optimizer_job,
