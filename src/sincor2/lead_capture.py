@@ -47,7 +47,8 @@ FREEMAIL = {"gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "icloud.com"
             "protonmail.com", "aol.com", "live.com", "me.com", "msn.com", "gmx.com"}
 BAD_LOCAL = ("noreply", "no-reply", "donotreply", "donot-reply", "privacy", "legal", "abuse",
              "postmaster", "mailer-daemon", "jobs", "careers", "recruiting", "unsubscribe",
-             "example", "test", "u003e")
+             "example", "test", "u003e", "press", "media", "dpo", "ir", "investor", "investors",
+             "dmca", "webmaster", "welcome", "newsletter", "billing", "accounts-receivable")
 BAD_DOMAIN_PART = ("example.", "sentry.io", "wixpress", "godaddy", "cloudflare", "sentry-next",
                    "email.com", "domain.com", "yourcompany", "acme.", "blockchainiq", "biq.")
 PAY_STACK = {
@@ -67,16 +68,38 @@ OVERPASS_URLS = ("https://overpass-api.de/api/interpreter",
                  "https://overpass.kumi.systems/api/interpreter",
                  "https://overpass.private.coffee/api/interpreter")
 
-# One Overpass query per vertical: businesses that publish an email.
+# One Overpass query per vertical: businesses that publish an email OR a
+# website (website-only entries are enriched: homepage + /contact parsed
+# for an email; on 2026-12-25 Dallas had 274 dentists, 104 with sites,
+# only 15 with a published email, so the website is where the leads are).
+# Contact clauses are scoped to the vertical's business type so a city
+# bbox does not pull in unrelated offices.
 OSM_VERTICALS: Dict[str, str] = {
-    "medspa": 'nwr["contact:email"]["amenity"="spa"](bbox);'
-              'nwr["contact:email"]["healthcare"="spa"](bbox);'
-              'nwr["contact:email"]["shop"="beauty"](bbox);',
-    "dental": 'nwr["contact:email"]["amenity"="dentist"](bbox);'
-              'nwr["contact:email"]["healthcare"="dentist"](bbox);',
-    "hvac": 'nwr["contact:email"]["craft"="hvac"](bbox);'
-            'nwr["contact:email"]["shop"="heating"](bbox);',
-    "legal": 'nwr["contact:email"]["office"="lawyer"](bbox);',
+    "medspa": '(nwr["contact:email"]["amenity"~"spa|beauty|hairdresser"](bbox);'
+              'nwr["contact:website"]["amenity"~"spa|beauty|hairdresser"](bbox);'
+              'nwr["contact:email"]["shop"~"beauty|hairdresser"](bbox);'
+              'nwr["amenity"="spa"]["website"](bbox);'
+              'nwr["leisure"="spa"]["website"](bbox);'
+              'nwr["shop"="beauty"]["website"](bbox););',
+    "dental": '(nwr["contact:email"]["amenity"="dentist"](bbox);'
+              'nwr["contact:website"]["amenity"="dentist"](bbox);'
+              'nwr["amenity"="dentist"]["website"](bbox);'
+              'nwr["healthcare"="dentist"]["website"](bbox););',
+    "hvac": '(nwr["contact:email"]["craft"~"hvac|plumber|electrician"](bbox);'
+            'nwr["contact:website"]["craft"~"hvac|plumber|electrician"](bbox);'
+            'nwr["craft"="hvac"]["website"](bbox);'
+            'nwr["shop"="heating"]["website"](bbox);'
+            'nwr["craft"="plumber"]["website"](bbox););',
+    "legal": '(nwr["contact:email"]["office"~"lawyer|accountant"](bbox);'
+             'nwr["contact:website"]["office"~"lawyer|accountant"](bbox);'
+             'nwr["office"="lawyer"]["website"](bbox);'
+             'nwr["office"="accountant"]["website"](bbox);'
+             'nwr["amenity"="veterinary"]["website"](bbox););',
+    "clinic": '(nwr["contact:email"]["amenity"~"clinic|doctors|physiotherapist"](bbox);'
+              'nwr["contact:website"]["amenity"~"clinic|doctors|physiotherapist"](bbox);'
+              'nwr["amenity"="clinic"]["website"](bbox);'
+              'nwr["amenity"="doctors"]["website"](bbox);'
+              'nwr["amenity"="physiotherapist"]["website"](bbox););',
 }
 
 OSM_CITIES: List[Tuple[str, Tuple[float, float, float, float]]] = [
@@ -225,7 +248,7 @@ class _Suppress:
         if e in self.blocked:
             return False
         dom = e.rsplit("@", 1)[1]
-        if any(("blockchainiq" in dom) or ("blockchain-iq" in dom) or dom.startswith("biq.")):
+        if "blockchainiq" in dom or "blockchain-iq" in dom or dom.startswith("biq."):
             return False
         return True
 
@@ -381,6 +404,12 @@ def capture_from_urls(client: httpx.Client, seeds: List[Dict[str, Any]]) -> List
         email = pick_best(en["emails"])
         if not email:
             continue
+        # HN threads mention many companies; keep only those whose site
+        # reads like a payments/commerce/AI product (the SINCOR buyer).
+        if seed.get("source") == "hn":
+            blob = f"{en['title']} {en['desc']}".lower()
+            if not any(k in blob for k in ICPC):
+                continue
         score = score_lead(email=email, title=en["title"], desc=en["desc"],
                            payments=en["payments"], website=en["ok"],
                            contact_page=en["contact_page"], vertical=seed.get("vertical", ""))
@@ -399,7 +428,11 @@ def capture_from_urls(client: httpx.Client, seeds: List[Dict[str, Any]]) -> List
 
 def fetch_osm(client: httpx.Client, vertical: str, city: str,
               bbox: Tuple[float, float, float, float], limit: int = 60) -> List[Dict[str, Any]]:
-    body = OSM_VERTICALS[vertical].replace("bbox", "%s,%s,%s,%s" % bbox) + f"out tags {limit};"
+    # "[out:json]" is required: without it Overpass answers XML and the
+    # JSON check below skipped every result (OSM yielded 0 leads).
+    body = ("[out:json][timeout:50];"
+            + OSM_VERTICALS[vertical].replace("bbox", "%s,%s,%s,%s" % bbox)
+            + f"out tags {limit};")
     for url in OVERPASS_URLS:
         try:
             r = client.post(url, data={"data": body}, timeout=45,
@@ -408,12 +441,20 @@ def fetch_osm(client: httpx.Client, vertical: str, city: str,
                 continue
             els = r.json().get("elements", [])
             out = []
+            seen_dom = set()
             for e in els:
                 tags = e.get("tags") or {}
                 email = pick_best([tags.get("contact:email", ""), tags.get("email", "")])
-                if not email:
+                site = (tags.get("website") or tags.get("contact:website")
+                        or next((v for k, v in tags.items()
+                                 if k.startswith("contact:") and str(v).startswith("http")), ""))
+                if not email and not site:
                     continue
-                site = tags.get("website") or tags.get("contact:website")
+                dom = urlparse(site).netloc.lower().replace("www.", "") if site else ""
+                if dom and dom in seen_dom:
+                    continue
+                if dom:
+                    seen_dom.add(dom)
                 name = tags.get("name") or ""
                 out.append({"email": email, "org": name[:80], "name": None,
                             "source_url": site, "vertical": vertical, "source": "osm",
@@ -444,7 +485,7 @@ def capture_cycle(limit: int = 200) -> Dict[str, Any]:
         combos = [(v, c) for v in OSM_VERTICALS for c in OSM_CITIES]
         start = rotate % len(combos)
         got = 0
-        for i in range(min(4, len(combos))):
+        for i in range(min(6, len(combos))):
             v, (city, bbox) = combos[(start + i) % len(combos)]
             batch = fetch_osm(client, v, city, bbox, limit=60)
             all_leads += batch
@@ -452,24 +493,40 @@ def capture_cycle(limit: int = 200) -> Dict[str, Any]:
             out.setdefault("osm_cities", []).append(f"{v}@{city}")
             if got >= cap:
                 break
-        out["sources"]["osm"] = {"leads": got}
-        # Enrich OSM leads that have a website (payment stack + score).
-        for ld in all_leads:
-            if ld["source"] != "osm":
-                continue
+        out["sources"]["osm"] = {"found": got}
+        # Enrich OSM leads that have a website (find an email when the OSM
+        # record had none, detect the payment stack, score). Parallel: 8
+        # workers keep ~200 sites inside the job timeout.
+        osm = [ld for ld in all_leads if ld["source"] == "osm"]
+
+        def _enrich_osm(ld: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             url = ld["source_url"]
-            en = enrich_url(client, url) if url else {"ok": False, "payments": [], "emails": [],
-                                                      "contact_page": False, "title": "", "desc": ""}
-            better = pick_best(en.get("emails", []))
-            if better and ld["email"].rsplit("@", 1)[1] not in better:
-                pass  # keep the published contact:email
+            if not url:
+                return None  # OSM record without email or site: nothing to reach
+            en = enrich_url(client, url)
+            email = ld["email"] or pick_best(en.get("emails", []))
+            if not email:
+                return None
+            ld["email"] = email
+            if en.get("title") and (not ld["org"] or len(ld["org"]) < 4):
+                ld["org"] = en["title"][:80]
             ld["enrichment"].update({"score": score_lead(
-                email=ld["email"], title=ld["org"], desc=en.get("desc", ""),
+                email=email, title=ld["org"], desc=en.get("desc", ""),
                 payments=en.get("payments", []), website=en.get("ok", False),
                 contact_page=en.get("contact_page", False), vertical=ld["vertical"]),
                 "payments": en.get("payments", [])})
             ld["hook"] = hook_for(title=ld["org"], payments=en.get("payments", []),
                                   vertical=ld["vertical"], website=en.get("ok", False))
+            return ld
+
+        if osm:
+            from concurrent.futures import ThreadPoolExecutor
+
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                enriched = list(pool.map(_enrich_osm, osm[:min(cap, 120)]))
+            osm = [ld for ld in enriched if ld]
+            out["sources"]["osm"]["leads"] = len(osm)
+        all_leads = [ld for ld in all_leads if ld["source"] != "osm"] + osm
     all_leads = [ld for ld in all_leads
                  if (ld.get("enrichment") or {}).get("score", 0) >= int(os.environ.get("LEAD_CAPTURE_MIN_SCORE", "35"))]
     all_leads.sort(key=lambda ld: -(ld.get("enrichment") or {}).get("score", 0))
