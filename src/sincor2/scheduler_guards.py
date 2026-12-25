@@ -63,6 +63,7 @@ PER_JOB_TIMEOUTS: Dict[str, int] = {
     "daily_ops": 900,
     "subscription_reminders": 600,
     "recursive_optimizer": 1800,
+    "lead_capture_cycle": 900,  # HN + Overpass + enrichment pass, every 2h
     "compliance_checks": 300,
     "launch_review_notify": 300,
     "partner_notify": 300,
