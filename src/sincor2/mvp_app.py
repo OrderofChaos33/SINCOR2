@@ -1030,6 +1030,47 @@ def apply_security_headers(response):
     return response
 
 
+# Public marketing pages a shared cache may hold (SEO pass 2026-12-25).
+# Exact paths plus the public catalog prefixes; anything authenticated,
+# session-bearing, or under /api is out of scope by construction.
+_PUBLIC_MARKETING_CACHE_EXACT = frozenset({
+    '/', '/pricing', '/venom', '/venom/pilot', '/venom/review',
+    '/venom/flagship', '/seal', '/seal/check', '/marketplace',
+    '/products', '/store', '/antivenom', '/partners', '/shield',
+    '/scan', '/blog', '/whitepaper', '/security', '/terms', '/privacy',
+    '/refunds', '/sitemap',
+})
+_PUBLIC_MARKETING_CACHE_PREFIXES = ('/products/', '/store/', '/blog/')
+
+
+@app.after_request
+def apply_public_marketing_cache(response):
+    """Give public marketing pages a shared-cache lifetime.
+
+    Only plain 200 HTML GETs on the allowlisted marketing routes, only
+    when the view set no Cache-Control of its own, and never on a
+    response that sets a cookie (a session was just established, so the
+    page is no longer anonymous-shareable). API and authenticated
+    surfaces never match the allowlist.
+    """
+    if request.method != 'GET' or response.status_code != 200:
+        return response
+    if 'text/html' not in (response.content_type or ''):
+        return response
+    if response.headers.get('Set-Cookie'):
+        return response
+    if 'Cache-Control' in response.headers:
+        return response
+    path = request.path
+    if path in _PUBLIC_MARKETING_CACHE_EXACT or path.startswith(
+        _PUBLIC_MARKETING_CACHE_PREFIXES
+    ):
+        response.headers['Cache-Control'] = (
+            'public, s-maxage=3600, stale-while-revalidate=86400'
+        )
+    return response
+
+
 def validate_email(email):
     if not email or not isinstance(email, str):
         return None

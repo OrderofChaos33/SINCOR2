@@ -110,6 +110,11 @@ def llms_txt():
     return _serve_static_text("llms.txt", "text/plain")
 
 
+@bp.route("/llms-full.txt", methods=["GET"])
+def llms_full_txt():
+    return _serve_static_text("llms-full.txt", "text/plain")
+
+
 @bp.route("/ai.txt", methods=["GET"])
 def ai_txt():
     return _serve_static_text("ai.txt", "text/plain")

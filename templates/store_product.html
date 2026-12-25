@@ -15,6 +15,53 @@
 <meta name="twitter:image" content="https://getsincor.com/static/sincor_og_1200x630.jpg">
 <meta name="theme-color" content="#0a0c10">
 <link rel="canonical" href="https://getsincor.com/store/{{ product.slug }}">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": "https://getsincor.com/#organization",
+      "name": "SINCOR Business Solutions LLC",
+      "url": "https://getsincor.com/",
+      "logo": "https://getsincor.com/static/sincor_logo_new.jpg",
+      "email": "court@getsincor.com",
+      "address": {
+        "@type": "PostalAddress",
+        "streetAddress": "715 Park Pl",
+        "addressLocality": "Clinton",
+        "addressRegion": "IA",
+        "postalCode": "52732",
+        "addressCountry": "US"
+      },
+      "contactPoint": {
+        "@type": "ContactPoint",
+        "email": "support@getsincor.com",
+        "contactType": "customer support"
+      },
+      "sameAs": [
+        "https://x.com/getsincor",
+        "https://facebook.com/getsincor",
+        "https://warpcast.com/getsincor",
+        "https://github.com/OrderofChaos33/SINCOR2"
+      ]
+    },
+    {
+      "@type": "Product",
+      "name": {{ product.name | tojson }},
+      "description": {{ product.tagline | tojson }},
+      "brand": {"@type": "Brand", "name": "SINCOR"}{% if product.schema_price %},
+      "offers": {
+        "@type": "Offer",
+        "url": "https://getsincor.com/store/{{ product.slug }}",
+        "priceCurrency": "USD",
+        "price": {{ product.schema_price }},
+        "seller": {"@id": "https://getsincor.com/#organization"}
+      }{% endif %}
+    }
+  ]
+}
+</script>
 <link rel="stylesheet" href="/static/sincor-pro.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
