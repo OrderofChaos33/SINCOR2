@@ -315,8 +315,39 @@ def _imap_connect(user: str, pw: str) -> imaplib.IMAP4_SSL:
     return m
 
 
+def _heartbeat(status: str, detail: str = "") -> None:
+    """Best-effort write of the poller's latest outcome for the CEO app."""
+    try:
+        import psycopg2
+
+        conn = psycopg2.connect(_db_url(), connect_timeout=5)
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "CREATE TABLE IF NOT EXISTS sales_reply_heartbeat ("
+                    " job TEXT PRIMARY KEY, status TEXT NOT NULL, detail TEXT,"
+                    " at TIMESTAMPTZ NOT NULL DEFAULT now())")
+                cur.execute(
+                    "INSERT INTO sales_reply_heartbeat(job,status,detail,at)"
+                    " VALUES('sales_reply_responder',%s,%s,now())"
+                    " ON CONFLICT (job) DO UPDATE SET status=EXCLUDED.status,"
+                    " detail=EXCLUDED.detail, at=now()",
+                    (status, (detail or "")[:300]))
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception:
+        logger.debug("[REPLY] heartbeat write skipped", exc_info=True)
+
+
 def poll_once(send: bool = True) -> Dict[str, Any]:
-    """One responder cycle. Never raises."""
+    """One responder cycle. Never raises. Writes a heartbeat each run."""
+    out = _poll_once(send)
+    _heartbeat(out.get("status") or "unknown", out.get("error") or "")
+    return out
+
+
+def _poll_once(send: bool = True) -> Dict[str, Any]:
     out: Dict[str, Any] = {"status": "ok", "seen": 0, "replied": 0, "blocked": 0,
                            "machine": 0, "needs_human": 0, "dupes": 0, "error": None}
     user = os.environ.get("ZOHO_MAIL_USER", "").strip()

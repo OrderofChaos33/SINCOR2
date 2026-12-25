@@ -73,11 +73,14 @@
         " · " + c.messages + " msgs</div></div>";
     }).join("") : '<div class="row"><div class="m">No logged threads yet.</div></div>';
     var r = d.replies || {};
+    var hb = r.heartbeat || {};
+    var hbTxt = hb.status ? ("poller: " + hb.status + (hb.age_min != null ? " · " + Math.round(hb.age_min) + "m ago" : "")) : "poller: no heartbeat yet";
     if (r.enabled || r.replied_7d) {
       $("conv").innerHTML = '<div class="row"><div>Auto-replies (5-min SLA)<span class="pill gold">' +
         (r.enabled ? "on" : "off") + '</span></div><div class="m">' + r.replied_7d +
         " answered in 7d · " + (r.needs_human || []).length + " need you" +
-        (r.last_inbound_at ? " · last inbound " + ago(r.last_inbound_at) : "") + "</div></div>" +
+        (r.last_inbound_at ? " · last inbound " + ago(r.last_inbound_at) : "") +
+        " · " + esc(hbTxt) + "</div></div>" +
         $("conv").innerHTML;
     }
 
@@ -96,17 +99,33 @@
       chk("PayPal checkout", c.paypal_rest_configured, c.paypal_rest_configured ? "live" : "off") +
       chk("Outreach postal address", c.outreach_postal_address_set, c.outreach_postal_address_set ? "set" : "unset → cold cycle off") +
       chk("Activity engine", c.activity_engine_enabled, e.fresh_minutes !== undefined ? "snap " + num(e.fresh_minutes) + "m" : undefined) +
-      chk("Auto-reply (2-min poll)", c.reply_responder_enabled && (c.zoho_app_password_len || 0) >= 12,
-        c.reply_responder_enabled ? ((c.zoho_app_password_len || 0) >= 12 ? "armed" : "no Zoho creds") : "off") +
-      chk("Zoho app password", (c.zoho_app_password_len || 0) >= 12, c.zoho_app_password_len ? c.zoho_app_password_len + " chars" : "missing");
+      chk("Auto-reply (2-min poll)", c.reply_responder_enabled && (c.zoho_app_password_len || 0) >= 16,
+        c.reply_responder_enabled ? ((c.zoho_app_password_len || 0) >= 16 ? "armed" : "Zoho creds invalid") : "off") +
+      chk("Zoho app password", (c.zoho_app_password_len || 0) >= 16, c.zoho_app_password_len ? c.zoho_app_password_len + " of 16 chars" : "missing") +
+      chk("Resend webhook", c.resend_webhook_configured, c.resend_webhook_configured ? "live" : "missing secret") +
+      chk("Sending mailboxes", (c.outreach_mailboxes || 0) > 0, (c.outreach_mailboxes || 0) + " in ramp");
 
     var apps = d.approvals || [];
+    function pill(a) {
+      if (a.status === "pending") return '<span class="pill gold">waiting on you</span>';
+      if (a.status === "acknowledged") return '<span class="pill">you marked done · checking</span>';
+      if (a.status === "resolved") return '<span class="pill ok">done ' + esc(ago(a.decided_at)) + "</span>";
+      return '<span class="pill ok">approved ' + esc(ago(a.decided_at)) + "</span>";
+    }
+    function rowHtml(a) {
+      var link = a.link ? ' <a class="lk" target="_blank" rel="noopener" href="' + esc(a.link) + '">' +
+        esc(a.link_label || "Open") + " &rarr;</a>" : "";
+      return '<div class="row"><div>' + esc(a.title) + pill(a) + '</div><div class="m">' +
+        esc(a.detail) + link + "</div></div>";
+    }
+    var isOpen = function (a) { return a.status === "pending" || a.status === "acknowledged"; };
+    var openItems = apps.filter(isOpen);
+    var closed = apps.filter(function (a) { return !isOpen(a); });
+    $("apps").innerHTML = (openItems.length ? openItems.map(rowHtml).join("")
+      : '<div class="row"><div class="m">Nothing waiting on you.</div></div>') +
+      (closed.length ? '<div class="row"><div class="m">Cleared: ' +
+        closed.slice(0, 6).map(function (a) { return esc(a.title); }).join(" · ") + "</div></div>" : "");
     pending = apps.filter(function (a) { return a.status === "pending"; });
-    $("apps").innerHTML = apps.map(function (a) {
-      var st = a.status === "pending" ? '<span class="pill gold">waiting</span>'
-        : '<span class="pill ok">approved ' + esc(ago(a.decided_at)) + "</span>";
-      return '<div class="row"><div>' + esc(a.title) + st + '</div><div class="m">' + esc(a.detail) + "</div></div>";
-    }).join("");
 
     var cur = pending[0];
     var btn = $("ga-btn");
@@ -115,8 +134,8 @@
       $("ga-d").textContent = cur.detail;
       btn.classList.remove("empty");
     } else {
-      $("ga-t").textContent = "Nothing waiting";
-      $("ga-d").textContent = "Every decision on the board is approved.";
+      $("ga-t").textContent = "Nothing waiting on you";
+      $("ga-d").textContent = "Every decision is approved and every action is cleared. New items appear here within a minute.";
       btn.classList.add("empty");
     }
   }
@@ -150,7 +169,7 @@
       headers: { "Content-Type": "application/json", "X-CEO-Confirm": "hold-to-confirm" },
       body: JSON.stringify({ key: cur.key })
     }).then(function (r) { return r.json(); }).then(function (res) {
-      $("ga-t").textContent = res.changed ? "Approved: " + cur.title : "Already decided";
+      $("ga-t").textContent = res.changed ? (cur.kind === "action" ? "Marked done: " + cur.title : "Approved: " + cur.title) : "Already decided";
       setTimeout(load, 400);
     }).catch(function () { $("ga-t").textContent = "Approval failed — try again"; });
   }
@@ -161,5 +180,8 @@
   btn.addEventListener("contextmenu", function (e) { e.preventDefault(); });
 
   load();
-  setInterval(load, 60000);
+  setInterval(load, 30000);
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden) load();
+  });
 })();

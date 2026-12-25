@@ -81,9 +81,153 @@ DEFAULT_APPROVALS: List[Dict[str, str]] = [
                "refuses events and the health pause only sees manual marks."},
     {"key": "reply_responder_imap",
      "title": "Enable IMAP on the Zoho mailbox for 5-minute replies",
-     "detail": "In Zoho Mail settings, turn on IMAP access (App passwords already work). "
-               "The 2-minute reply responder then reads inbound and replies in-thread."},
+     "detail": "In Zoho Mail settings, turn on IMAP access, then set a fresh 16-character "
+               "app password. The 2-minute reply responder then reads inbound and replies "
+               "in-thread."},
 ]
+
+# Live action items are recomputed on every refresh from real system state
+# (mailbox health, payment config, sending capacity, warm threads). They
+# are separate from the one-time decisions above: an action stays
+# "waiting on you" until the underlying condition clears, and clears
+# itself (status=resolved) when it does.
+LIVE_ACTION_KIND = "action"
+ZOHO_APP_PASSWORD_LEN = 16
+STALE_SNAPSHOT_MIN = 30
+HEARTBEAT_STALE_MIN = 10
+
+
+def live_actions(out: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Court-only action items derived from the freshest collected state."""
+    actions: List[Dict[str, Any]] = []
+
+    def add(key: str, priority: int, title: str, detail: str,
+            link: str = "", link_label: str = "") -> None:
+        actions.append({"key": key, "priority": priority, "title": title,
+                        "detail": detail, "link": link, "link_label": link_label})
+
+    checks = out.get("checks") or {}
+    replies = out.get("replies") or {}
+    hb = replies.get("heartbeat") or {}
+    plen = int(checks.get("zoho_app_password_len") or 0)
+
+    # 1. Inbound replies: the 5-minute SLA only works when IMAP is on.
+    hb_status = hb.get("status")
+    hb_age = hb.get("age_min")
+    imap_bad = hb_status in ("no_imap", "imap_login_failed", "imap_unreachable", "no_zoho_creds")
+    imap_dead = hb_age is not None and hb_age > HEARTBEAT_STALE_MIN and not replies.get("enabled")
+    if 0 < plen < ZOHO_APP_PASSWORD_LEN:
+        add("live_zoho_app_password", 1,
+            f"Zoho app password is {plen} chars; Zoho app passwords are 16",
+            "Open https://accounts.zoho.com/home#security/device-specific-password, create "
+            "an app password named sincor-imap, and save it as ZOHO_APP_PASSWORD in Railway.",
+            "https://accounts.zoho.com/home#security/device-specific-password", "Open Zoho")
+    if imap_bad or imap_dead:
+        why = f"responder heartbeat says {hb_status}" if imap_bad else \
+            "responder has not checked in recently"
+        add("live_enable_imap", 1, "Turn on IMAP so replies get answered in 5 minutes",
+            f"Zoho Mail Admin Console > Control Panel > Mail Accounts > Email Configuration > "
+            f"IMAP/POP > Enable ({why}).",
+            "https://mailadmin.zoho.com", "Open Zoho Mail admin")
+
+    # 2. Bounce and complaint tracking.
+    if not checks.get("resend_webhook_configured"):
+        add("live_resend_webhook", 2, "Connect the Resend webhook (bounce/complaint guard)",
+            "Resend > Webhooks > Add: https://getsincor.com/webhooks/resend, then set "
+            "RESEND_WEBHOOK_SECRET in Railway.",
+            "https://resend.com/webhooks", "Open Resend")
+
+    # 3. Sending capacity.
+    mailboxes = int(checks.get("outreach_mailboxes") or 0)
+    if mailboxes and mailboxes < 6:
+        add("live_more_domains", 3, f"Only {mailboxes} sending mailbox; add 5 more for 1k-2k/day",
+            "Buy domains, verify SPF/DKIM/DMARC in Resend, then add mailboxes to "
+            "OUTREACH_SENDING_MAILBOXES. The send guard warms each one up automatically.",
+            "https://www.namecheap.com/domains/registration/", "Buy domains")
+
+    # 4. Follow-up suppression can't see who replied.
+    if checks.get("reply_log_table") is False:
+        add("live_reply_log_table", 3, "Production DB has no sales_reply_log table",
+            "Follow-ups cannot skip leads who already replied. The table is created on the "
+            "first responder run against this DB; otherwise run the migration.",
+            "https://getsincor.com/proofs", "")
+
+    # 5. Real money in.
+    rev = out.get("revenue") or {}
+    pipe = out.get("pipeline") or {}
+    treasury = out.get("treasury") or {}
+    if not (rev.get("all_time_usd") or 0) > 0:
+        warm = [c for c in (pipe.get("conversations") or [])
+                if c.get("outcome") not in ("declined", "closed-lost")]
+        who = ", ".join((c.get("org") or c.get("email") or "?") for c in warm[:3]) or "none yet"
+        add("live_first_sale", 1, "Close the first paying client",
+            f"Warm threads: {who}. Unpaid checkouts open: "
+            f"{int(rev.get('pending_paypal_orders') or 0)}. The engine keeps the cold list "
+            f"and follow-ups running every weekday.",
+            "https://getsincor.com/pricing", "Open pricing")
+    if treasury.get("usdc") == 0 and treasury.get("eth") == 0:
+        add("live_fund_treasury", 4, "Treasury on Base is empty",
+            f"Send USDC (Base) to {treasury.get('address') or TREASURY} so settlement payouts "
+            f"and agent wallets have funds.", f"https://basescan.org/address/"
+            f"{treasury.get('address') or TREASURY}", "View on BaseScan")
+
+    # 6. Engine freshness.
+    eng = out.get("engine") or {}
+    fresh = eng.get("fresh_minutes")
+    if fresh is not None and fresh > STALE_SNAPSHOT_MIN:
+        add("live_engine_stale", 2, f"Auction board snapshot is {int(fresh)} min old",
+            "The activity engine has not saved a board snapshot recently; check its Railway logs.")
+
+    actions.sort(key=lambda a: (a["priority"], a["key"]))
+    return actions
+
+
+def _approvals_table(conn) -> None:
+    with conn.cursor() as cur:
+        cur.execute(
+            "CREATE TABLE IF NOT EXISTS ceo_approvals ("
+            " key TEXT PRIMARY KEY, title TEXT NOT NULL, detail TEXT NOT NULL,"
+            " status TEXT NOT NULL DEFAULT 'pending',"
+            " created_at TIMESTAMPTZ NOT NULL DEFAULT now(), decided_at TIMESTAMPTZ,"
+            " decided_via TEXT)")
+        for col, ddl in (("kind", "TEXT DEFAULT 'decision'"),
+                         ("priority", "INTEGER DEFAULT 5"),
+                         ("link", "TEXT"),
+                         ("link_label", "TEXT"),
+                         ("last_seen_at", "TIMESTAMPTZ")):
+            cur.execute(f"ALTER TABLE ceo_approvals ADD COLUMN IF NOT EXISTS {col} {ddl}")
+    conn.commit()
+
+
+def sync_live_actions(conn, actions: List[Dict[str, Any]]) -> None:
+    """Upsert current action items; resolve any live action that cleared.
+
+    A resolved action that comes back is reopened as pending (Court sees
+    it again). An action Court acknowledged stays acknowledged until its
+    condition clears, then flips to resolved.
+    """
+    _approvals_table(conn)
+    keys = [a["key"] for a in actions]
+    with conn.cursor() as cur:
+        for a in actions:
+            cur.execute(
+                "INSERT INTO ceo_approvals(key,title,detail,status,kind,priority,link,"
+                "link_label,last_seen_at) VALUES(%s,%s,%s,'pending','action',%s,%s,%s,now())"
+                " ON CONFLICT (key) DO UPDATE SET title=EXCLUDED.title,"
+                " detail=EXCLUDED.detail, kind='action', priority=EXCLUDED.priority,"
+                " link=EXCLUDED.link, link_label=EXCLUDED.link_label, last_seen_at=now(),"
+                " status=CASE WHEN ceo_approvals.status IN ('resolved')"
+                " THEN 'pending' ELSE ceo_approvals.status END",
+                (a["key"], a["title"], a["detail"], a["priority"],
+                 a.get("link") or None, a.get("link_label") or None))
+        cur.execute(
+            "UPDATE ceo_approvals SET status='resolved', decided_at=now()"
+            " WHERE kind='action' AND status IN ('pending','acknowledged')"
+            " AND NOT (key = ANY(%s))", (keys,))
+        resolved = cur.rowcount
+    conn.commit()
+    if resolved:
+        logger.info("[CEO] %d live action(s) resolved", resolved)
 
 
 # ---------------------------------------------------------------------------
@@ -150,22 +294,23 @@ def _epoch(v: Any) -> Optional[float]:
 # ---------------------------------------------------------------------------
 
 def ensure_approvals(conn) -> None:
+    _approvals_table(conn)
     with conn.cursor() as cur:
-        cur.execute(
-            "CREATE TABLE IF NOT EXISTS ceo_approvals ("
-            " key TEXT PRIMARY KEY, title TEXT NOT NULL, detail TEXT NOT NULL,"
-            " status TEXT NOT NULL DEFAULT 'pending',"
-            " created_at TIMESTAMPTZ NOT NULL DEFAULT now(), decided_at TIMESTAMPTZ,"
-            " decided_via TEXT)")
         for a in DEFAULT_APPROVALS:
             cur.execute(
-                "INSERT INTO ceo_approvals(key,title,detail) VALUES(%s,%s,%s)"
+                "INSERT INTO ceo_approvals(key,title,detail,kind,priority)"
+                " VALUES(%s,%s,%s,'decision',5)"
                 " ON CONFLICT (key) DO NOTHING", (a["key"], a["title"], a["detail"]))
     conn.commit()
 
 
 def approve(key: str, via: str = "phone") -> Dict[str, Any]:
-    """Record Court's go-ahead on one pending item."""
+    """Record Court's go-ahead on one pending item.
+
+    Decisions flip to approved. Live actions flip to acknowledged: Court
+    did his part; the item clears (resolved) on its own once the system
+    confirms the fix.
+    """
     import psycopg2
 
     conn = psycopg2.connect(_db_url(), connect_timeout=5)
@@ -173,8 +318,9 @@ def approve(key: str, via: str = "phone") -> Dict[str, Any]:
         ensure_approvals(conn)
         with conn.cursor() as cur:
             cur.execute(
-                "UPDATE ceo_approvals SET status='approved', decided_at=now(),"
-                " decided_via=%s WHERE key=%s AND status='pending'", (via, key))
+                "UPDATE ceo_approvals SET decided_at=now(), decided_via=%s,"
+                " status=CASE WHEN kind='action' THEN 'acknowledged' ELSE 'approved' END"
+                " WHERE key=%s AND status='pending'", (via, key))
             changed = cur.rowcount
         conn.commit()
         logger.info("[CEO] approval %s via %s (changed=%s)", key, via, changed)
@@ -187,18 +333,41 @@ def _approvals(conn) -> List[Dict[str, Any]]:
     ensure_approvals(conn)
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT key,title,detail,status,created_at,decided_at,decided_via"
-            " FROM ceo_approvals ORDER BY (status='pending') DESC,"
-            " CASE status WHEN 'pending' THEN 0 ELSE 1 END, decided_at DESC NULLS LAST,"
-            " created_at")
+            "SELECT key,title,detail,status,created_at,decided_at,decided_via,"
+            " COALESCE(kind,'decision'), COALESCE(priority,5), link, link_label"
+            " FROM ceo_approvals ORDER BY"
+            " CASE WHEN status='pending' THEN 0 ELSE 1 END,"
+            " COALESCE(priority,5), created_at")
         rows = cur.fetchall()
     return [
         {"key": r[0], "title": r[1], "detail": r[2], "status": r[3],
          "created_at": r[4].isoformat() if r[4] else None,
          "decided_at": r[5].isoformat() if r[5] else None,
-         "decided_via": r[6]}
+         "decided_via": r[6], "kind": r[7], "priority": r[8],
+         "link": r[9], "link_label": r[10]}
         for r in rows
     ]
+
+
+def _responder_heartbeat(conn) -> Dict[str, Any]:
+    """Latest sales_reply_responder heartbeat (table written by the poller)."""
+    out: Dict[str, Any] = {"status": None, "detail": None, "age_min": None}
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT to_regclass('sales_reply_heartbeat')")
+            if cur.fetchone()[0] is None:
+                return out
+            cur.execute("SELECT status, detail, at FROM sales_reply_heartbeat"
+                        " WHERE job='sales_reply_responder'")
+            row = cur.fetchone()
+        if row:
+            at = row[2]
+            out.update({"status": row[0], "detail": (row[1] or "")[:200],
+                        "age_min": round((datetime.now(timezone.utc) - at).total_seconds() / 60, 1)
+                        if at else None})
+    except Exception:
+        conn.rollback()
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -340,7 +509,19 @@ def _revenue_scan(path: str, out: Dict[str, Any], d1: float, d7: float,
         if "orders" in tables:
             cur.execute("SELECT payment_status, COUNT(*) FROM orders GROUP BY payment_status")
             db["orders_status"] = {str(r[0] or "").lower(): r[1] for r in cur.fetchall()}
-            cur.execute("SELECT created_at, amount, currency FROM orders")
+            # Count only paid rows; test and checkout-test orders never count.
+            cur.execute("PRAGMA table_info(orders)")
+            cols = {r[1] for r in cur.fetchall()}
+            where = ["lower(COALESCE(payment_status,'')) IN ('paid','completed','fulfilled','settled')"]
+            if "order_type" in cols:
+                where.append("lower(COALESCE(order_type,'')) <> 'test'")
+            if "customer_email" in cols:
+                where.append("lower(customer_email) NOT LIKE '%checkouttest@%'")
+                where.append("lower(customer_email) NOT LIKE '%@example.com'")
+                where.append("lower(customer_email) NOT LIKE 'paid-p0@%'")
+            if "order_id" in cols:
+                where.append("lower(COALESCE(order_id,'')) NOT LIKE 'ord\\_test%'")
+            cur.execute("SELECT created_at, amount, currency FROM orders WHERE " + " AND ".join(where))
             n = 0
             for ts_s, amount, cur_code in cur.fetchall():
                 usd = _num(amount)
@@ -534,6 +715,7 @@ def collect(orders_path: Optional[str] = None) -> Dict[str, Any]:
         "pipeline": None,
         "treasury": None,
         "checks": {},
+        "actions": [],
     }
     try:
         import psycopg2
@@ -562,6 +744,7 @@ def collect(orders_path: Optional[str] = None) -> Dict[str, Any]:
             out["approvals"] = _approvals(conn)
             out["pipeline"] = _pipeline(conn)
             out["replies"] = _replies(conn)
+            out["replies"]["heartbeat"] = _responder_heartbeat(conn)
         except Exception as err:
             out["errors"].append(f"postgres read: {str(err)[:160]}")
             conn.rollback()
@@ -572,6 +755,21 @@ def collect(orders_path: Optional[str] = None) -> Dict[str, Any]:
         out["errors"].append(out["revenue"]["error"])
     out["treasury"] = _treasury()
     env = os.environ
+    reply_log_table: Optional[bool] = None
+    db2 = None
+    try:
+        import psycopg2 as _pg
+        db2 = _pg.connect(_db_url(), connect_timeout=5)
+    except Exception:
+        db2 = None
+    if db2 is not None:
+        try:
+            with db2.cursor() as cur:
+                cur.execute("SELECT to_regclass('sales_reply_log')")
+                reply_log_table = cur.fetchone()[0] is not None
+        except Exception:
+            db2.rollback()
+            reply_log_table = None
     out["checks"] = {
         "paypal_rest_configured": bool(env.get("PAYPAL_REST_API_ID") and env.get("PAYPAL_REST_API_SECRET")),
         "outreach_postal_address_set": bool((env.get("SINCOR_POSTAL_ADDRESS") or "").strip()),
@@ -579,5 +777,18 @@ def collect(orders_path: Optional[str] = None) -> Dict[str, Any]:
         "activity_engine_enabled": (env.get("ACTIVITY_ENGINE_ENABLED") or "").lower() == "true",
         "zoho_app_password_len": len((env.get("ZOHO_APP_PASSWORD") or "").strip()) or None,
         "reply_responder_enabled": (env.get("REPLY_RESPONDER_ENABLED") or "").lower() == "true",
+        "resend_webhook_configured": bool((env.get("RESEND_WEBHOOK_SECRET") or "").strip()),
+        "outreach_mailboxes": len([m for m in (env.get("OUTREACH_SENDING_MAILBOXES") or "").split(",") if m.strip()]),
+        "reply_log_table": reply_log_table,
     }
+    out["actions"] = live_actions(out)
+    if db2 is not None:
+        try:
+            sync_live_actions(db2, out["actions"])
+            out["approvals"] = _approvals(db2)
+        except Exception as err:
+            out["errors"].append(f"actions sync: {str(err)[:160]}")
+            db2.rollback()
+        finally:
+            db2.close()
     return out

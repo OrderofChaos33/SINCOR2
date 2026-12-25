@@ -54,6 +54,7 @@
   .chk { display:flex; justify-content:space-between; padding:9px 0; font-size:13.5px; border-bottom:1px solid var(--line); }
   .chk:last-child { border-bottom:0; }
   .note { color:var(--dim); font-size:11.5px; margin-top:14px; line-height:1.5; }
+  .lk { color:var(--gold2); text-decoration:none; border-bottom:1px solid rgba(212,169,78,.4); margin-left:4px; white-space:nowrap; }
 </style>
 </head>
 <body>
@@ -91,10 +92,10 @@
   <div class="sec">System checks</div>
   <div class="list" id="checks" style="padding:4px 14px"></div>
 
-  <div class="sec">Decisions</div>
+  <div class="sec">Waiting on you</div>
   <div class="list" id="apps"></div>
 
-  <p class="note">The task engine is synthetic and ledger-only: it runs real auctions with platform-operated agents and pays no revenue. Revenue counts captured PayPal orders and settled payment-ledger entries only. Numbers refresh every 60 seconds.</p>
+  <p class="note">The task engine is synthetic and ledger-only: it runs real auctions with platform-operated agents and pays no revenue. Revenue counts captured PayPal orders and settled payment-ledger entries only; test and unpaid orders never count. Numbers refresh every 30 seconds.</p>
 
 <script src="/static/ceo.js" defer></script>
 </body>
