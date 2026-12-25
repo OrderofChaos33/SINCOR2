@@ -22,6 +22,7 @@ Used by ``sales_reply_responder.poll_once``. Never raises.
 from __future__ import annotations
 
 import re
+import time
 from typing import Dict, List, Tuple
 
 REVIEW_URL = "https://getsincor.com/venom/review"
@@ -36,6 +37,9 @@ _RULES: List[Tuple[str, re.Pattern, int]] = [
     ("already_covered", re.compile(r"\b(we (already )?(have|work with|use)|in house|internal team|"
                                    r"soc ?2|audit(ed)? last year)\b", re.I), 5),
     ("pricing", re.compile(r"\b(price|pricing|cost|how much|rates?|budget|quote|fee|fees)\b", re.I), 7),
+    # Heyyyy method (06:41): money decisions are a human yes, always.
+    ("refund_or_legal", re.compile(r"\b(refund|invoice|contract|msa|nda|terms|liabilit|"
+                                   r"legal|lawsuit|gdpr|dpa|po\b|purchase order)\b", re.I), 8),
     ("book_call", re.compile(r"\b(call|meeting|book|calendar|schedule|zoom|demo|talk)\b", re.I), 6),
     ("refer_other", re.compile(r"\b(wrong person|talk to|reach out to|cc'?ing|not my area|"
                                r"our (cto|ciso|head|vp|founder))\b", re.I), 6),
@@ -72,6 +76,11 @@ PLAYBOOK: Dict[str, Dict[str, str]] = {
         "auto_reply": True,
         "strategy": "Give the exact price and what it covers in one or two sentences, then the link. "
                     "No call needed. Ask if they want the scope for their specific flow.",
+    },
+    "refund_or_legal": {
+        "auto_reply": False,
+        "strategy": "Refunds, contracts and legal terms are Court's call personally; never answer them. "
+                    "Park for Court and he replies the same day.",
     },
     "book_call": {
         "auto_reply": True,
@@ -145,3 +154,65 @@ def directive(intent: str) -> str:
 def auto_reply_allowed(intent: str) -> bool:
     pb = PLAYBOOK.get(intent)
     return bool(pb and pb.get("auto_reply", True))
+
+
+#: Intents that count as a positive signal for the reply-rate scoreboard.
+POSITIVE_INTENTS = frozenset({"interested", "pricing", "book_call", "security_detail",
+                              "refer_other"})
+
+
+def _ago(ts) -> str:
+    try:
+        hrs = max(0.0, (time.time() - float(ts)) / 3600)
+        return f"{hrs:.1f}h ago" if hrs < 48 else f"{hrs / 24:.0f}d ago"
+    except Exception:
+        return "?"
+
+
+def before_you_reply(sender_email: str, subject: str, body: str) -> str:
+    """'What do I know about this?' (Heyyyyy 08:48): thread history,
+    what we already sent, and the lessons tier, as prompt context.
+    Never raises; returns "" when nothing is known."""
+    parts: List[str] = []
+    try:
+        from sincor2 import sales_lessons
+
+        tl = list(reversed(sales_lessons.timeline(sender_email, limit=8)))
+        if tl:
+            parts.append("What we already know about this lead (logbook, newest last):")
+            parts += [f"- {_ago(t.get('ts'))}: {t.get('kind')} {str(t.get('detail', ''))[:120]}"
+                      for t in tl]
+    except Exception:
+        pass
+    try:
+        import psycopg2
+        import os
+
+        url = (os.environ.get("DATABASE_URL") or "").strip().replace(
+            "postgresql+psycopg2://", "postgresql://")
+        if url:
+            conn = psycopg2.connect(url, connect_timeout=5)
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT name, org, hook, stage, source, bank FROM leads"
+                                " WHERE lower(email)=lower(%s) LIMIT 1", (sender_email,))
+                    row = cur.fetchone()
+                if row:
+                    name, org, hook, stage, source, bank = row
+                    parts.append(f"Lead record: name={name or '?'}, org={org or '?'}, "
+                                 f"stage={stage}, source={source or 'import'}, score={bank}, "
+                                 f"what they do: {hook or '?'}")
+            finally:
+                conn.close()
+    except Exception:
+        pass
+    try:
+        from sincor2 import sales_lessons
+
+        lessons = sales_lessons.lessons_for("outreach", limit=4)
+        if lessons:
+            parts.append("Lessons from past replies (why, not just what):")
+            parts += [f"- {l[:160]}" for l in lessons]
+    except Exception:
+        pass
+    return "\n".join(parts)

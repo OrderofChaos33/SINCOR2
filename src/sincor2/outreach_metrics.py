@@ -115,6 +115,7 @@ def summary() -> Dict[str, Any]:
     out: Dict[str, Any] = {"ok": False, "sent_today": 0, "sent_7d": 0, "contacted_7d": 0,
                            "followups_7d": 0, "replies_7d": 0, "bounces_7d": 0,
                            "unsubscribes_7d": 0, "last_cycle_at": None, "last_cycle_sent": 0,
+                           "positive_replies_7d": 0, "by_intent": {},
                            "variants": {}, "recent_cycles": []}
     try:
         rows = _query_rows(
@@ -144,6 +145,15 @@ def summary() -> Dict[str, Any]:
             " FROM outreach_events WHERE at > now() - interval '7 days'"
             " GROUP BY 1 ORDER BY 1")
         out["variants"] = {v: {"sent": int(s), "replied": int(r)} for v, s, r in var}
+        # Per-intent success metric (Heyyyyy 13:24: departments own a number).
+        # Positive = they asked price, said they are interested, or asked to talk.
+        intent = _query_rows(
+            "SELECT COALESCE(NULLIF(detail,''),'?'), COUNT(*) FROM outreach_events"
+            " WHERE kind='reply' AND at > now() - interval '7 days' GROUP BY 1")
+        out["by_intent"] = {k: int(n) for k, n in intent}
+        out["positive_replies_7d"] = sum(
+            n for k, n in out["by_intent"].items()
+            if k in ("interested", "pricing", "book_call", "security_detail", "refer_other"))
         last = _query_rows(
             "SELECT at, COALESCE((meta->>'sent')::int, 0), detail FROM outreach_events"
             " WHERE kind='cycle' ORDER BY at DESC LIMIT 6")
