@@ -173,6 +173,20 @@ def _record(conn, message_id: str, lead_email: str, subject: str, status: str,
             " detail=EXCLUDED.detail, replied_at=EXCLUDED.replied_at",
             (message_id, lead_email, subject[:200], None, status, detail[:1000]))
     conn.commit()
+    # LOGBOOK / LESSONS tiers (sales_lessons): every inbound reply is logged;
+    # clear positive/negative signals become reusable lessons. Never raises.
+    try:
+        from sincor2 import sales_lessons
+
+        positive = None
+        low = (detail or "").lower()
+        if any(k in low for k in ("price", "how much", "send me", "link", "yes", "interested", "book", "pay")):
+            positive = True
+        elif any(k in low for k in ("not now", "not a fit", "unsubscribe", "stop", "no thanks")):
+            positive = False
+        sales_lessons.reply_outcome_lesson(lead_email, positive, f"{status}: {subject[:120]}")
+    except Exception:
+        pass
 
 
 def _mark_lead_replied(conn, lead_email: str) -> None:

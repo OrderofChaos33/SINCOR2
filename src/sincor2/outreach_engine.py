@@ -297,7 +297,11 @@ class OutreachEngine:
             f"Unsubscribe: {unsub}\n{postal}"
         )
         html_text = text.replace("&", "&amp;").replace("<", "&lt;").replace("\n", "<br>")
-        subject = f"Payment flow review for {org}"
+        # Subject-line variant (sales_lessons): A/B/C per lead, reply rate picks.
+        from sincor2 import sales_lessons
+
+        variant = sales_lessons.variant_for(lead.get("email", ""))
+        subject = sales_lessons.subject_for(variant, org)
         return {
             "from": f"{self.from_name} <{self.from_email}>",
             "to": (lead.get("email") or "").strip(),
@@ -530,6 +534,15 @@ class OutreachEngine:
             if lead.get("id"):
                 self._record_touch(lead["id"], touch, mailbox, str(msg_id or ""))
             try:
+                from sincor2 import sales_lessons
+
+                sales_lessons.log_event(
+                    email, "sent",
+                    f"v={sales_lessons.variant_for(email) if template == 'crm_v1' else '-'}"
+                    f" t{touch} {mailbox}")
+            except Exception:
+                pass
+            try:
                 from sincor2.sales_training_data import capture_example
 
                 capture_example(source=f"outreach_{template}", direction="outbound",
@@ -648,11 +661,21 @@ class OutreachEngine:
             "category": category, "location": location, "source": source,
             "leads_found": len(leads),
             "sent": sent_count, "followups": followups_sent,
+            "variants": sales_lessons_variant_stats(),
             "total_sent_ever": len(self._sent_ids),
             "close_path": BUY_URL, "treasury": TREASURY,
         }
         logger.info("[OUTREACH] Cycle complete: %s", summary)
         return summary
+
+
+def sales_lessons_variant_stats() -> Dict[str, Dict[str, int]]:
+    """Reply-rate scoreboard per subject variant (never raises)."""
+    try:
+        from sincor2 import sales_lessons
+        return sales_lessons.variant_stats()
+    except Exception:
+        return {}
 
 
 _engine: Optional[OutreachEngine] = None
