@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Partner Program — SINCOR</title>
+<meta name="description" content="The SINCOR Partner Program: refer clients to SINCOR and earn a 10% partner share on tagged closes. Apply here — we review every application within 3 business days.">
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<link rel="shortcut icon" href="/static/sincor_favicon.png">
+<meta property="og:title" content="Partner Program — SINCOR">
+<meta property="og:description" content="Refer clients to SINCOR and earn a 10% partner share on tagged closes. Apply to the SINCOR Partner Program.">
+<meta property="og:url" content="https://getsincor.com/partners">
+<meta name="theme-color" content="#0a0c10">
+<link rel="canonical" href="https://getsincor.com/partners">
+<link rel="stylesheet" href="/static/sincor-pro.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Sora:wght@600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Page extras on top of the shared sincor-pro.css design system. */
+.sp-section.bordered { border-top: 1px solid var(--line); }
+.sp-form { max-width: 640px; }
+.sp-form .sp-field { margin-bottom: 18px; }
+.sp-form label { display: block; font-weight: 600; margin-bottom: 6px; font-size: 14.5px; }
+.sp-form label .req { color: var(--gold-bright, #f0c664); }
+.sp-form label .opt { color: var(--text-faint); font-weight: 400; }
+.sp-form input, .sp-form textarea {
+  width: 100%; box-sizing: border-box; padding: 11px 13px;
+  background: var(--surface, #10131a); color: var(--text, #e8eaf0);
+  border: 1px solid var(--line, #262b38); border-radius: 8px;
+  font: inherit; font-size: 15px;
+}
+.sp-form input:focus, .sp-form textarea:focus { outline: 2px solid var(--gold, #d4a94e); outline-offset: 0; }
+.sp-hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+.sp-notice { border: 1px solid var(--gold, #d4a94e); border-radius: 10px; padding: 16px 18px; max-width: 640px; margin-bottom: 24px; }
+.sp-notice.error { border-color: #c0453e; }
+/* Founding-cohort spotlight band. */
+.sp-spot {
+  border: 1px solid var(--gold-hairline, rgba(212, 169, 78, 0.45)); border-radius: 18px;
+  background: linear-gradient(180deg, rgba(24, 33, 52, 0.88), rgba(10, 15, 26, 0.92));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 24px 60px rgba(0, 0, 0, 0.35);
+  padding: 44px 40px; position: relative; overflow: hidden;
+}
+.sp-spot::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(700px 300px at 85% 0%, rgba(212, 169, 78, 0.14), transparent 60%);
+}
+.sp-spot > * { position: relative; }
+.sp-spot .sp-h2 { margin-bottom: 12px; }
+.sp-spot p { color: var(--text-dim); font-size: 17px; line-height: 1.65; max-width: 62ch; margin: 0 0 28px; }
+@media (max-width: 620px) { .sp-spot { padding: 32px 24px; } }
+/* Reveal on scroll — same pattern as the homepage. */
+.reveal { opacity: 0; transform: translateY(26px); transition: opacity .85s cubic-bezier(0.22, 0.61, 0.21, 1), transform .85s cubic-bezier(0.22, 0.61, 0.21, 1); }
+.reveal.in { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  .reveal { opacity: 1; transform: none; transition: none; }
+}
+</style>
+</head>
+<body>
+{% include "_pro_nav.html" %}
+
+<header class="sp-hero">
+  <div class="sp-wrap">
+    <span class="sp-eyebrow">SINCOR Partner Program</span>
+    <h1 class="sp-h1">Send us clients. <span class="gold">Share in what closes.</span></h1>
+    <p class="sp-lede">The SINCOR Partner Program is for people and companies whose audience runs AI agents that move money — builders, advisors, communities, and platforms. Partners refer clients to SINCOR; when a referred client signs and pays, the partner earns a <strong>10% partner share on tagged closes</strong> — sales attributed to that partner's referrals.</p>
+    <div class="sp-cta-row">
+      <a href="#apply" class="sp-btn sp-btn-gold sp-btn-xl sp-cta-primary">Apply to the program →</a>
+      <a href="#how-it-works" class="sp-btn sp-btn-ghost">How it works</a>
+    </div>
+    <div class="sp-facts">
+      <div class="sp-fact"><div class="fv">10%</div><div class="fk">Partner share on tagged closes</div></div>
+      <div class="sp-fact"><div class="fv">$350</div><div class="fk">Your share per Pilot close ($3,500)</div></div>
+      <div class="sp-fact"><div class="fv">$950</div><div class="fk">Your share per Flagship close ($9,500)</div></div>
+      <div class="sp-fact"><div class="fv">3 business days</div><div class="fk">Application review window</div></div>
+    </div>
+  </div>
+</header>
+
+<section class="sp-section tight">
+  <div class="sp-wrap">
+    <span class="sp-eyebrow">Why partner</span>
+    <h2 class="sp-h2">Your audience. Our close. Your share.</h2>
+    <div class="sp-grid c3 reveal">
+      <div class="sp-card">
+        <span class="sp-tag">Paid on closes</span>
+        <h3>Earn on both products</h3>
+        <p>The 10% partner share applies to the Pilot at $3,500 and the Flagship at $9,500 alike — every tagged close your referrals produce.</p>
+      </div>
+      <div class="sp-card">
+        <span class="sp-tag">Attribution</span>
+        <h3>Tagged from first contact</h3>
+        <p>Approved partners get a tagged path for their referrals, so the clients you send are attributed to you from the first conversation — not whoever touched them last.</p>
+      </div>
+      <div class="sp-card">
+        <span class="sp-tag">Fast review</span>
+        <h3>Reviewed within 3 business days</h3>
+        <p>Every application is reviewed within 3 business days and answered at the work email you apply with. No black hole, no drip sequence.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sp-section tight">
+  <div class="sp-wrap">
+    <div class="sp-spot reveal">
+      <span class="sp-eyebrow">Founding cohort</span>
+      <h2 class="sp-h2">The first 25 Verified Partners get a homepage spot</h2>
+      <p>The first 25 partners to be approved and verified are featured on the SINCOR homepage — your name and company in front of every visitor while the program is young. When the 25 spots are gone, they're gone.</p>
+      <div class="sp-cta-row">
+        <a href="#apply" class="sp-btn sp-btn-gold sp-cta-primary">Claim your spot →</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sp-section" id="how-it-works">
+  <div class="sp-wrap">
+    <span class="sp-eyebrow">How it works</span>
+    <h2 class="sp-h2">Three steps</h2>
+    <div class="sp-grid c3 reveal">
+      <div class="sp-card">
+        <span class="sp-tag">Step 1</span>
+        <h3>Apply</h3>
+        <p>Fill out the application below. We review every application within 3 business days and reply to the work email you give us.</p>
+      </div>
+      <div class="sp-card">
+        <span class="sp-tag">Step 2</span>
+        <h3>Refer</h3>
+        <p>Approved partners get a tagged path for their referrals, so the clients you send are attributed to you from the first conversation.</p>
+      </div>
+      <div class="sp-card">
+        <span class="sp-tag">Step 3</span>
+        <h3>Earn your share</h3>
+        <p>When a referred client signs and pays, you earn the 10% partner share on that close — on the Pilot at $3,500 and the Flagship at $9,500 alike.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sp-section bordered" id="apply">
+  <div class="sp-wrap">
+    <span class="sp-eyebrow">Apply</span>
+    <h2 class="sp-h2">Partner application</h2>
+    {% if received %}
+    <div class="sp-notice" id="apply-confirmation">
+      <strong>Application received</strong> — we review within 3 business days and reply to your work email.
+    </div>
+    {% endif %}
+    {% if form_error %}
+    <div class="sp-notice error" id="apply-error">{{ form_error }}</div>
+    {% endif %}
+    <form class="sp-form" id="partner-apply-form" method="post" action="/api/partners/apply">
+      <div class="sp-field">
+        <label for="pa-full-name">Full name <span class="req">*</span></label>
+        <input id="pa-full-name" name="full_name" type="text" required maxlength="200" autocomplete="name">
+      </div>
+      <div class="sp-field">
+        <label for="pa-company">Company <span class="req">*</span></label>
+        <input id="pa-company" name="company" type="text" required maxlength="200" autocomplete="organization">
+      </div>
+      <div class="sp-field">
+        <label for="pa-email">Work email <span class="req">*</span></label>
+        <input id="pa-email" name="email" type="email" required maxlength="320" autocomplete="email">
+      </div>
+      <div class="sp-field">
+        <label for="pa-website">Website <span class="opt">(optional)</span></label>
+        <input id="pa-website" name="website" type="url" maxlength="500" placeholder="https://">
+      </div>
+      <div class="sp-field">
+        <label for="pa-audience">What you bring <span class="opt">(your audience or channel)</span></label>
+        <textarea id="pa-audience" name="audience" rows="3" maxlength="2000" placeholder="Who do you reach, and why would they need SINCOR?"></textarea>
+      </div>
+      <div class="sp-field">
+        <label for="pa-referrals">Estimated referrals per month <span class="opt">(optional)</span></label>
+        <input id="pa-referrals" name="est_monthly_referrals" type="number" min="0" step="1">
+      </div>
+      <div class="sp-field">
+        <label for="pa-notes">Notes <span class="opt">(optional)</span></label>
+        <textarea id="pa-notes" name="notes" rows="3" maxlength="2000"></textarea>
+      </div>
+      <div class="sp-hp" aria-hidden="true">
+        <label>Leave this field empty<input name="sincor_hp" type="text" tabindex="-1" autocomplete="off"></label>
+      </div>
+      <button class="sp-btn sp-btn-gold" type="submit">Submit application</button>
+      <p id="apply-status" role="status" style="margin-top:14px"></p>
+    </form>
+  </div>
+</section>
+
+{% include "_pro_footer.html" %}
+
+<script>
+(function () {
+  var form = document.getElementById("partner-apply-form");
+  var status = document.getElementById("apply-status");
+  if (!form) return;
+  form.addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    status.textContent = "Sending…";
+    var payload = {};
+    new FormData(form).forEach(function (value, key) { payload[key] = value; });
+    fetch("/api/partners/apply", {
+      method: "POST",
+      headers: {"Content-Type": "application/json", "Accept": "application/json"},
+      body: JSON.stringify(payload)
+    }).then(function (resp) {
+      return resp.json().then(function (body) { return {ok: resp.ok, body: body}; });
+    }).then(function (result) {
+      if (result.ok && result.body.success) {
+        status.textContent = result.body.message;
+        form.reset();
+      } else {
+        status.textContent = result.body.error || "Something went wrong. Please try again.";
+      }
+    }).catch(function () {
+      status.textContent = "Something went wrong. Please try again.";
+    });
+  });
+})();
+</script>
+<script>
+(function () {
+  var revealEls = document.querySelectorAll(".reveal");
+  if (!revealEls.length) return;
+  if ('IntersectionObserver' in window) {
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (en) {
+        if (en.isIntersecting) { en.target.classList.add('in'); io.unobserve(en.target); }
+      });
+    }, { threshold: 0.08 });
+    revealEls.forEach(function (el) { io.observe(el); });
+  } else {
+    revealEls.forEach(function (el) { el.classList.add('in'); });
+  }
+})();
+</script>
+</body>
+</html>
