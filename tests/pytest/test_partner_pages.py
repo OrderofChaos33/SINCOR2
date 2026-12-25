@@ -52,7 +52,12 @@ def test_partner_page_renders_for_blockchainiq(client, monkeypatch):
 
 def test_partner_page_not_in_sitemap(client):
     xml = client.get("/sitemap.xml").get_data(as_text=True)
-    assert "<loc>http://localhost/partner" not in xml
+    # Exact-URL match: the public /partners program page was added to
+    # the sitemap on 2026-12-25 (SEO scope decision) and its <loc>
+    # contains "/partner" as a prefix substring. What must never be
+    # listed is this private page's own URL, bare or tokenised.
+    assert "<loc>http://localhost/partner</loc>" not in xml
+    assert "<loc>http://localhost/partner/" not in xml
 
 
 def test_demo_record_requires_token(client, monkeypatch):
