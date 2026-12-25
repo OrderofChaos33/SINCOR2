@@ -277,22 +277,49 @@ class OutreachEngine:
             h = h[:257].rsplit(" ", 1)[0] + "..."
         return h or f"{org or 'Your team'} builds on-chain agent infrastructure."
 
+    @staticmethod
+    def _first_name(lead: Dict) -> str:
+        name = (lead.get("name") or "").strip()
+        if not name or "@" in name or name.lower() in ("jeremydavidson",):
+            return (lead.get("org") or "").strip() or "there"
+        first = re.split(r"[\s,]+", name)[0]
+        return first if first[:1].isupper() and len(first) >= 2 else (lead.get("org") or "there")
+
+    @staticmethod
+    def _opening_question(hook: str, org: str) -> str:
+        """One genuine question about what they do, built from the real hook.
+
+        Court (2026-12-25): the first touch must open with a real question
+        about their work, personalized, not a pitch.
+        """
+        h = hook.rstrip(".")
+        low = h.lower()
+        if any(k in low for k in ("payment", "settle", "payout", "checkout", "billing")):
+            return (f"Saw that {h[:170]}. How are you handling payments and payouts today, "
+                    "and has anyone audited that path?")
+        if any(k in low for k in ("agent", "a2a", "swarm", "autonom")):
+            return (f"Saw that {h[:170]}. When your agents transact with each other, "
+                    "who signs off on the money side?")
+        if any(k in low for k in ("marketplace", "escrow", "commerce", "store")):
+            return (f"Saw that {h[:170]}. How do sellers get paid out right now?")
+        return (f"Saw that {h[:170]}. What part of the money flow worries you most today?")
+
     def _build_crm_payload(self, lead: Dict, unsub: str, postal: str) -> Dict:
         from sincor2.sales_training_data import FACT_CATALOG
 
         review = FACT_CATALOG["offers"]["venom_review"]
         org = lead.get("org") or lead.get("name") or "your team"
-        hook = self._clean_hook(lead.get("hook", ""), org)
+        hook = OutreachEngine._clean_hook(lead.get("hook", ""), org)
+        who = OutreachEngine._first_name(lead)
+        question = OutreachEngine._opening_question(hook, org)
         text = (
-            f"Hi {org},\n\n"
-            f"{hook}\n\n"
-            "I run SINCOR, a settlement and verification layer for agent payments. "
-            f"For teams with payment or settlement flows like yours, we offer a ${review['price_usd']} "
-            f"VENOM Payment Security Review: {review['duration_hours']} hours on one payment flow, "
-            "every finding backed by a working proof and a written fix. "
-            f"{review['credit']}\n\n"
-            f"Details and checkout, no call needed: {review['page']}\n\n"
-            "If payments aren't relevant for you, just reply and I'll close the loop.\n\n"
+            f"Hi {who},\n\n"
+            f"{question}\n\n"
+            "Reason I'm asking: I run SINCOR, and we review payment flows. "
+            f"4 hours, one flow, ${review['price_usd']}, every finding comes with a working proof "
+            "and a written fix. If the answer is useful to you, the details are here: "
+            f"{review['page']}\n\n"
+            "Even one line back helps, whether it's relevant or not.\n\n"
             "Court\nSINCOR Business Solutions LLC\n"
             f"Unsubscribe: {unsub}\n{postal}"
         )

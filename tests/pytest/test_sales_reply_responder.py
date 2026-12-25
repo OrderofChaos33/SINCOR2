@@ -51,7 +51,10 @@ def test_imap_disabled_reported(monkeypatch):
 
 
 def test_regenerate_once_then_send_clean(monkeypatch):
-    drafts = iter(["Great stuff — let's talk.", "Thanks, happy to walk you through the review. Court"])
+    drafts = iter(["Great stuff — let's talk.",
+                   "Thanks Ayoola, glad you're interested in the review. It's $497 for one "
+                   "payment flow over 4 hours, with every finding backed by a working proof. "
+                   "Want me to send the scope today?\n\nCourt"])
     monkeypatch.setattr(rr, "draft_reply", lambda *a, **k: (next(drafts), "m"))
     text, _ = rr.draft_cleanly("Ayoola", "Re: SINCOR", "Interested")
     assert "—" not in text
