@@ -414,7 +414,8 @@ def _outreach_job() -> dict:
 
 
 def _sales_reply_responder_job() -> dict:
-    from sincor2.sales_reply_responder import poll_once
+    from sincor2.sales_reply_responder import ensure_log_at_boot, poll_once
+    ensure_log_at_boot()
     result = poll_once()
     logger.info("[REPLY] Responder result: %s", result)
     return result if isinstance(result, dict) else {"status": "ok"}

@@ -199,6 +199,52 @@ def _mark_lead_replied(conn, lead_email: str) -> None:
         conn.rollback()
 
 
+def _mark_lead_stage(conn, lead_email: str, stage: str) -> None:
+    try:
+        with conn.cursor() as cur:
+            cur.execute("UPDATE leads SET stage=%s, updated_at=now() WHERE lower(email)=lower(%s)"
+                        " AND stage NOT IN ('negotiating','closed-won')", (stage, lead_email))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+
+
+def _suppress_email(conn, lead_email: str, reason: str) -> None:
+    """Hard suppression for opt-outs (also read by lead_capture)."""
+    try:
+        with conn.cursor() as cur:
+            cur.execute("CREATE TABLE IF NOT EXISTS email_suppressions ("
+                        " email TEXT PRIMARY KEY, reason TEXT, at TIMESTAMPTZ DEFAULT now())")
+            cur.execute("INSERT INTO email_suppressions(email,reason) VALUES(lower(%s),%s)"
+                        " ON CONFLICT (email) DO NOTHING", (lead_email, reason[:200]))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+
+
+def ensure_log_at_boot() -> bool:
+    """Create sales_reply_log in Postgres even before IMAP is enabled.
+
+    Follow-up suppression and the CEO app read this table; without it,
+    follow-ups cannot see who already replied.
+    """
+    url = _db_url()
+    if not url:
+        return False
+    try:
+        import psycopg2
+
+        conn = psycopg2.connect(url, connect_timeout=5)
+        try:
+            _ensure_log(conn)
+        finally:
+            conn.close()
+        return True
+    except Exception:
+        logger.debug("[REPLY] boot log migration skipped", exc_info=True)
+        return False
+
+
 # ---------------------------------------------------------------------------
 # drafting
 # ---------------------------------------------------------------------------
@@ -216,13 +262,15 @@ Rules:
 - State ONLY facts from the catalog below. Never invent findings, customers, discounts, certificates, results, or timelines.
 - If the sender asks something the catalog cannot answer, say Court will answer that part personally.
 - Answer their actual question first. Offer one concrete next step when it fits (the $497 VENOM Payment Security Review, the $3,500 Pilot, or a reply).
+- Follow the playbook block in the user message exactly: match their energy and length, one question back unless it says otherwise, never argue with a no.
 - Sign off as: Court
 - Output only the email body, no subject line.
 Catalog:
 {catalog}"""
 
 
-def draft_reply(sender_name: str, subject: str, body: str, history: str = "") -> Tuple[str, str]:
+def draft_reply(sender_name: str, subject: str, body: str, history: str = "",
+                playbook: str = "") -> Tuple[str, str]:
     """Return (draft_text, model). Raises on API failure."""
     import httpx
 
@@ -231,6 +279,8 @@ def draft_reply(sender_name: str, subject: str, body: str, history: str = "") ->
         raise RuntimeError("no_anthropic_key")
     user = (f"Sender: {sender_name}\nSubject: {subject}\n\nTheir message:\n{body[:MAX_BODY_CHARS]}"
             + (f"\n\nEarlier thread:\n{history[:2000]}" if history else ""))
+    if playbook:
+        user = "Playbook for this reply:\n" + playbook[:1500] + "\n\n" + user
     payload = {
         "model": ANTHROPIC_MODELS[0],
         "max_tokens": 600,
@@ -310,13 +360,14 @@ def reply_quality_flags(draft: str, their_body: str) -> List[str]:
     return flags
 
 
-def draft_cleanly(sender_name: str, subject: str, body: str) -> Tuple[str, str]:
+def draft_cleanly(sender_name: str, subject: str, body: str,
+                  playbook: str = "") -> Tuple[str, str]:
     """Draft; regenerate once on humanizer or quality flags. Returns (text, model)."""
 
     def gate(t: str) -> List[str]:
         return humanizer_flags(t) + reply_quality_flags(t, body)
 
-    text, model = draft_reply(sender_name, subject, body)
+    text, model = draft_reply(sender_name, subject, body, playbook=playbook)
     flags = gate(text)
     if flags:
         logger.info("[REPLY] voice/quality flags, regenerating: %s", flags[:3])
@@ -324,7 +375,8 @@ def draft_cleanly(sender_name: str, subject: str, body: str) -> Tuple[str, str]:
             sender_name, subject, body,
             history="Your previous draft was rejected by the voice and quality gate: "
                     + "; ".join(flags[:6]) + ". Answer their actual message directly, "
-                    "reference what they wrote, stay short, and use no figures that are not in the catalog.")
+                    "reference what they wrote, stay short, and use no figures that are not in the catalog.",
+            playbook=playbook)
         if gate(text):
             raise ValueError("voice/quality: " + "; ".join(gate(text)[:4]))
     return text, model
@@ -479,12 +531,34 @@ def _poll_once(send: bool = True) -> Dict[str, Any]:
                 out["machine"] += 1
                 _record(conn, message_id, sender, subject, "machine")
                 continue
+            from sincor2 import sales_playbook
+
+            intent = sales_playbook.classify(body, subject)
+            out.setdefault("intents", {})[intent] = out.setdefault("intents", {}).get(intent, 0) + 1
+            if intent == "unsubscribe":
+                out["unsubscribed"] = out.get("unsubscribed", 0) + 1
+                _record(conn, message_id, sender, subject, "unsubscribed", "opt-out honored, no reply")
+                _suppress_email(conn, sender, "unsubscribe")
+                _mark_lead_stage(conn, sender, "closed-declined")
+                try:
+                    from sincor2 import outreach_metrics
+
+                    outreach_metrics.record("unsubscribe", lead_email=sender)
+                except Exception:
+                    pass
+                logger.info("[REPLY] opt-out honored for %s", sender)
+                continue
+            if not sales_playbook.auto_reply_allowed(intent):
+                out["needs_human"] += 1
+                _record(conn, message_id, sender, subject, "needs_human", f"intent={intent}")
+                continue
             name = parseaddr(msg.get("From", ""))[0] or sender
             try:
-                text, model = draft_cleanly(name, subject, body)
+                text, model = draft_cleanly(name, subject, body,
+                                            playbook=sales_playbook.directive(intent))
             except ValueError as err:  # humanizer rejected twice
                 out["needs_human"] += 1
-                _record(conn, message_id, sender, subject, "needs_human", str(err))
+                _record(conn, message_id, sender, subject, "needs_human", f"intent={intent} {err}")
                 continue
             except Exception as err:
                 out["error"] = str(err)[:200]
@@ -501,8 +575,14 @@ def _poll_once(send: bool = True) -> Dict[str, Any]:
                 _record(conn, message_id, sender, subject, "smtp_failed", str(err))
                 continue
             out["replied"] += 1
-            _record(conn, message_id, sender, subject, "replied", f"{model}")
+            _record(conn, message_id, sender, subject, "replied", f"intent={intent} {model}")
             _mark_lead_replied(conn, sender)
+            try:
+                from sincor2 import outreach_metrics
+
+                outreach_metrics.record("reply", lead_email=sender, detail=intent)
+            except Exception:
+                pass
             std.capture_example(source="zoho_smtp", direction="outbound",
                                 message_id=sent_id, body=text, lead_email=sender,
                                 subject=subject, outcome="open",
