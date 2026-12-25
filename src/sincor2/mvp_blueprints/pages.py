@@ -1223,7 +1223,9 @@ def product_report():
 
 
 # ---------------------------------------------------------------------------
-# SINCOR DeFi product suite: /products index + 26 SKU feature pages.
+# SINCOR product suite: /products index — 32 listings (26 DeFi product
+# pages + 6 observability / audit SKU pages), all routed from the slug
+# sets below. Public counts sitewide use the 32-listing total.
 # ---------------------------------------------------------------------------
 
 _PRODUCT_SLUGS = frozenset((
