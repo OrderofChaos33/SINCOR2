@@ -332,18 +332,12 @@ VENOM_ALL_INSTRUMENTS = VENOM_RESTORED_INSTRUMENTS + VENOM_HIDDEN_INSTRUMENTS
 REMOVED_TIER_STRINGS = (
     "Indie Review",
     "Indie BITE",
-)
-
-# Checkout-consistency fix 2026-12-07 (§4a): ANTIVENOM Roving is no
-# longer a removed/hidden tier in copy — /venom publicly names it as
-# the monthly patrol (Sentinel $497 / Warden $1,497 / Apex $2,997).
-# Its PayPal plan IDs (VENOM_HIDDEN_INSTRUMENTS above) still never
-# render: the options stay unlisted in the catalog record.
-ROVING_PUBLIC_STRINGS = (
     "ANTIVENOM Roving",
-    "Sentinel at $497",
-    "Warden at $1,497",
-    "Apex at $2,997",
+    "Sentinel",
+    "Warden",
+    "$497",
+    "$1,497",
+    "$2,997",
 )
 
 # Every product priced under the $3,500 floor (monthly price for
@@ -398,16 +392,6 @@ def test_removed_tiers_absent_from_rendered_security_pages(client):
             assert instrument not in body, (path, instrument)
         for text in REMOVED_TIER_STRINGS:
             assert text not in body, (path, text)
-
-
-def test_venom_page_publicly_names_roving_tiers(client):
-    # New canon (§4a, 2026-12-07): /venom names ANTIVENOM Roving as the
-    # monthly patrol with its three priced tiers, and the old false
-    # denial ("not sold separately or by the month") is gone.
-    body = client.get("/venom").get_data(as_text=True)
-    for text in ROVING_PUBLIC_STRINGS:
-        assert text in body, text
-    assert "not sold separately or by the month" not in body
 
 
 def test_nothing_listed_under_3500(client):
@@ -481,7 +465,7 @@ def test_parahelion_price_never_renders(client):
         assert "33000" not in body, path
     # The price exists in the catalog data only — internal record.
     record = _storefront.get_product("parahelion")
-    assert record["price_usd"] == 15000
+    assert record["price_usd"] == 33000
     assert record["price_hidden"] is True
 
 
@@ -541,8 +525,7 @@ def test_venom_review_tier_contents_redefined(client):
     assert "Insurance on post-fix" not in body
     assert "Ongoing protection*" in body
     assert "for twelve months after the fix" in body
-    assert "One bounded system: up to 1,500 lines of Solidity, or 1 core protocol module, fixed in writing before work begins" in body
-    assert "scope call" not in body
+    assert "One bounded system, fixed in writing on the scope call" in body
     assert "within 30 days of Pilot delivery" in body
     # Setup included, and the quiet terms key renders on the page.
     assert "Setup included" in body
