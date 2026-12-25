@@ -42,9 +42,34 @@
     var rev = d.revenue || {};
     $("rev-t").textContent = fmtUsd(rev.today_usd);
     $("rev-ts").textContent = "all time " + fmtUsd(rev.all_time_usd) +
-      (rev.pending_paypal_orders ? " · " + rev.pending_paypal_orders + " unpaid orders" : "");
+      (rev.pending_paypal_orders ? " · " + rev.pending_paypal_orders + " checkout links open" +
+        (rev.last_open_checkout_at ? " (last " + ago(rev.last_open_checkout_at) + ")" : "") : "");
     $("rev-7").textContent = fmtUsd(rev.last_7_days_usd);
     $("rev-7s").textContent = "30d " + fmtUsd(rev.last_30_days_usd);
+
+    var o = d.outreach || {};
+    $("os-t").textContent = num(o.ok ? o.sent_today : null);
+    $("os-ts").textContent = o.ok ? "via Resend" : "no metrics yet";
+    $("os-7").textContent = num(o.ok ? (o.sent_7d + (o.followups_7d || 0)) : null);
+    $("os-c").textContent = num(o.ok ? o.contacted_7d : null);
+    $("os-r").textContent = num(o.ok ? o.replies_7d : null);
+    var vs = o.variants || {};
+    $("os-rs").textContent = Object.keys(vs).length ? Object.keys(vs).map(function (k) {
+      return k + " " + vs[k].sent + "/" + vs[k].replied;
+    }).join(" · ") + " (sent/replied)" : "no variant data";
+    if (o.last_cycle_at) {
+      $("os-l").textContent = o.last_cycle_sent + " sent · " + ago(o.last_cycle_at);
+      $("os-ls").textContent = (o.recent_cycles || []).slice(0, 5).map(function (c) {
+        return esc(ago(c.at)) + ": " + c.sent;
+      }).join(" · ");
+      $("ocycles").innerHTML = (o.recent_cycles || []).map(function (c) {
+        return '<div class="row"><div class="m">' + esc(ago(c.at)) + " · " + esc(c.detail || "") + "</div></div>";
+      }).join("");
+    } else {
+      $("os-l").textContent = "—";
+      $("os-ls").textContent = "cycle telemetry starts with the next send cycle";
+      $("ocycles").innerHTML = '<div class="row"><div class="m">No cycles recorded yet.</div></div>';
+    }
 
     var e = d.engine || {};
     $("q").textContent = num(e.queue_in_settlement);
