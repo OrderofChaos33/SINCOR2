@@ -361,19 +361,24 @@ def reply_quality_flags(draft: str, their_body: str) -> List[str]:
 
 
 def draft_cleanly(sender_name: str, subject: str, body: str,
-                  playbook: str = "") -> Tuple[str, str]:
+                  playbook: str = "", knowledge: str = "") -> Tuple[str, str]:
     """Draft; regenerate once on humanizer or quality flags. Returns (text, model)."""
 
     def gate(t: str) -> List[str]:
         return humanizer_flags(t) + reply_quality_flags(t, body)
 
-    text, model = draft_reply(sender_name, subject, body, playbook=playbook)
+    # "What do I know about this?" (Heyyyyy 08:48): logbook + lead record + lessons
+    # ride along as thread history so the reply uses what we already know.
+    ctx = "\n\n".join(x for x in (knowledge, "Unknown lead: first contact, keep it short."
+                                  if not knowledge else "") if x)
+    text, model = draft_reply(sender_name, subject, body, history=ctx, playbook=playbook)
     flags = gate(text)
     if flags:
         logger.info("[REPLY] voice/quality flags, regenerating: %s", flags[:3])
         text, model = draft_reply(
             sender_name, subject, body,
-            history="Your previous draft was rejected by the voice and quality gate: "
+            history=ctx + "\n\n" +
+                    "Your previous draft was rejected by the voice and quality gate: "
                     + "; ".join(flags[:6]) + ". Answer their actual message directly, "
                     "reference what they wrote, stay short, and use no figures that are not in the catalog.",
             playbook=playbook)
@@ -535,6 +540,12 @@ def _poll_once(send: bool = True) -> Dict[str, Any]:
 
             intent = sales_playbook.classify(body, subject)
             out.setdefault("intents", {})[intent] = out.setdefault("intents", {}).get(intent, 0) + 1
+            try:
+                from sincor2 import sales_lessons
+
+                sales_lessons.log_event(sender, "they_wrote", f"{intent}: {body[:200]}")
+            except Exception:
+                pass
             if intent == "unsubscribe":
                 out["unsubscribed"] = out.get("unsubscribed", 0) + 1
                 _record(conn, message_id, sender, subject, "unsubscribed", "opt-out honored, no reply")
@@ -554,8 +565,10 @@ def _poll_once(send: bool = True) -> Dict[str, Any]:
                 continue
             name = parseaddr(msg.get("From", ""))[0] or sender
             try:
+                knowledge = sales_playbook.before_you_reply(sender, subject, body)
                 text, model = draft_cleanly(name, subject, body,
-                                            playbook=sales_playbook.directive(intent))
+                                            playbook=sales_playbook.directive(intent),
+                                            knowledge=knowledge)
             except ValueError as err:  # humanizer rejected twice
                 out["needs_human"] += 1
                 _record(conn, message_id, sender, subject, "needs_human", f"intent={intent} {err}")
@@ -577,6 +590,12 @@ def _poll_once(send: bool = True) -> Dict[str, Any]:
             out["replied"] += 1
             _record(conn, message_id, sender, subject, "replied", f"intent={intent} {model}")
             _mark_lead_replied(conn, sender)
+            try:
+                from sincor2 import sales_lessons
+
+                sales_lessons.log_event(sender, "we_replied", f"{intent}: {text[:200]}")
+            except Exception:
+                pass
             try:
                 from sincor2 import outreach_metrics
 

@@ -45,3 +45,34 @@ def test_unsubscribe_wins_over_other_words():
 def test_default_question_directive_is_used():
     d = sp.directive("unknown-intent")
     assert "Playbook intent: unknown-intent" in d and "$497" in d
+
+
+def test_refund_and_legal_go_to_court_not_autoreply():
+    # Heyyyy 06:41: money and legal decisions need a human yes.
+    for s in ("Please issue a refund for the invoice",
+              "Can your legal team sign our MSA before we start?"):
+        assert sp.classify(s, "Re: Payment flow review") == "refund_or_legal"
+        assert sp.auto_reply_allowed("refund_or_legal") is False
+    assert sp.auto_reply_allowed("pricing") is True
+
+
+def test_before_you_reply_loads_logbook(monkeypatch, tmp_path):
+    from sincor2 import sales_lessons
+
+    import sincor2.data_paths as dp
+
+    monkeypatch.setattr(dp, "data_dir", lambda: tmp_path)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    import time as _t
+
+    with sales_lessons._db() as conn:
+        conn.execute("INSERT INTO lead_log(email,kind,detail,ts) VALUES(?,?,?,?)",
+                     ("a@b.co", "they_wrote", "pricing: how much", _t.time()))
+    ctx = sp.before_you_reply("a@b.co", "Re: x", "hi")
+    assert "What we already know about this lead" in ctx and "pricing: how much" in ctx
+    assert sp.before_you_reply("nobody@x.co", "Re: x", "hi").startswith("")  # never raises
+
+
+def test_positive_intents_set():
+    assert {"interested", "pricing", "book_call"} <= sp.POSITIVE_INTENTS
+    assert "not_interested" not in sp.POSITIVE_INTENTS
