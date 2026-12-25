@@ -47,7 +47,9 @@ EFFECT_TIERS = {
     },
     TIER_DRAFT_INTERNAL: {
         "name": "draft/internal",
-        "jobs": ("content_cycle", "launch_cycle", "recursive_optimizer"),
+        "jobs": ("content_cycle", "launch_cycle", "recursive_optimizer",
+                 # reads public sources, writes Postgres leads, never sends email
+                 "lead_capture_cycle"),
     },
     TIER_OUTBOUND: {
         "name": "outbound",
