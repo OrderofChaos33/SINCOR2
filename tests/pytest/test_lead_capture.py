@@ -72,3 +72,41 @@ def test_enrich_url_parses_contact_page(monkeypatch):
     assert en["ok"] and en["contact_page"]
     assert en["emails"] == ["hello@lumen-spa.com"]
     assert "PayPal" in en["payments"]
+
+
+def test_suppress_ok_biq_and_plain_emails():
+    # Regression 2026-12-25: any((bool)) raised "'bool' object is not iterable",
+    # which blocked every lead insert (10 HN leads captured, 0 stored).
+    sup = lc._Suppress.__new__(lc._Suppress)
+    sup.blocked, sup.approved = {"opt@out.co"}, set()
+    assert sup.ok("info@dallasmedspa.com") is True
+    assert sup.ok("opt@out.co") is False
+    assert sup.ok("jeremy@blockchainiq.co") is False
+    assert sup.ok("x@biq.co") is False
+
+
+def test_fetch_osm_keeps_website_only_and_dedupes(monkeypatch):
+    class R:
+        status_code = 200
+        text = '{"elements": []}'
+
+        def json(self):
+            return {"elements": [
+                {"tags": {"name": "Lumen Spa", "website": "https://www.lumenspa.com"}},
+                {"tags": {"name": "Lumen dup", "website": "https://lumenspa.com/x"}},
+                {"tags": {"name": "Empty"}},
+                {"tags": {"name": "Bright Dental", "contact:email": "info@brightdental.com"}},
+            ]}
+
+    class C:
+        def post(self, url, **k):
+            return R()
+
+    got = lc.fetch_osm(C(), "medspa", "Dallas, TX", (32.62, -96.99, 33.02, -96.55))
+    assert [g["org"] for g in got] == ["Lumen Spa", "Bright Dental"]
+    assert got[0]["email"] is None and got[1]["email"] == "info@brightdental.com"
+
+
+def test_osm_verticals_match_websites_too():
+    for v in lc.OSM_VERTICALS.values():
+        assert '["website"](bbox)' in v
