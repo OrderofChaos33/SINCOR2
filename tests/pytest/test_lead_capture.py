@@ -128,3 +128,30 @@ def test_hn_seed_skipped_without_icp_signal(monkeypatch):
              {"source": "hn", "source_url": "https://payflow.example.net", "org": "P", "vertical": "tech-hiring"}]
     got = lc.capture_from_urls(None, seeds)
     assert [g["email"] for g in got] == ["hello@payflow.com"]
+
+
+def test_capture_cycle_rotates_cities_across_runs(monkeypatch):
+    calls, stored = [], []
+
+    class C:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def get(self, url, **k):
+            raise RuntimeError("offline")
+
+    monkeypatch.setattr(lc.httpx, "Client", lambda **k: C())
+    monkeypatch.setattr(lc, "fetch_hn_posts", lambda client: [])
+    monkeypatch.setattr(lc, "fetch_osm", lambda c, v, city, bb, limit=60: calls.append(f"{v}@{city}") or [])
+    monkeypatch.setattr(lc, "store_leads", lambda leads: stored.append(len(leads)) or {"inserted": 0})
+
+    from sincor2 import outreach_metrics as om
+
+    seen = {"v": 2}
+    monkeypatch.setattr(om, "_query_rows", lambda sql, params=(): [(seen["v"],)])
+    monkeypatch.setattr(om, "record", lambda *a, **k: seen.update(v=k.get("meta", {}).get("next_rotate", 0)) or True)
+    lc.capture_cycle()
+    assert calls[0] == "medspa@Austin, TX" and len(calls) == 6  # combos[2..]
