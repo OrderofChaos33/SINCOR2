@@ -249,6 +249,8 @@ class OutreachEngine:
                         "SELECT email, name, org, hook FROM leads"
                         " WHERE stage='new' AND email ~* '^[a-z0-9._%%+-]+@[a-z0-9.-]+\\.[a-z]{2,}$'"
                         " AND email NOT ILIKE '%%blockchainiq%%' AND email NOT ILIKE '%%blockchain-iq%%'"
+                        " AND NOT EXISTS (SELECT 1 FROM email_suppressions s"
+                        " WHERE lower(s.email)=lower(leads.email))"
                         " ORDER BY first_seen_at DESC NULLS LAST, id LIMIT %s",
                         (int(limit) * 5,))
                     rows = cur.fetchall()
