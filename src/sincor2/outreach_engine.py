@@ -551,6 +551,17 @@ class OutreachEngine:
                                 context={"template": template, "touch": touch, "mailbox": mailbox})
             except Exception:
                 pass
+            try:
+                from sincor2 import outreach_metrics
+
+                var = sales_lessons.variant_for(email) if template == "crm_v1" else None
+                outreach_metrics.record(
+                    "followup" if touch > 1 else "send", lead_email=email, variant=var,
+                    detail=f"t{touch} {template} via {mailbox}",
+                    meta={"template": template, "touch": touch, "mailbox": mailbox,
+                          "msg_id": str(msg_id or ""), "org": lead.get("org", "")})
+            except Exception:
+                pass
             logger.info("[OUTREACH] Sent %s (%s) via %s msg_id=%s", email, lead.get("name"), mailbox, msg_id)
             return True
         except Exception as e:
@@ -666,6 +677,12 @@ class OutreachEngine:
             "close_path": BUY_URL, "treasury": TREASURY,
         }
         logger.info("[OUTREACH] Cycle complete: %s", summary)
+        try:
+            from sincor2 import outreach_metrics
+
+            outreach_metrics.record_cycle(summary)
+        except Exception:
+            pass
         return summary
 
 

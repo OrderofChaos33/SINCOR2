@@ -491,6 +491,13 @@ def _revenue_scan(path: str, out: Dict[str, Any], d1: float, d7: float,
                 "SELECT COUNT(*) FROM paypal_orders WHERE status NOT IN"
                 " ('captured','voided','failed','cancelled')")
             out["pending_paypal_orders"] += cur.fetchone()[0]
+            cur.execute("SELECT MAX(created_at) FROM paypal_orders WHERE status NOT IN"
+                        " ('captured','voided','failed','cancelled')")
+            last_open = cur.fetchone()[0]
+            last_open_ts = _epoch(last_open)
+            if last_open_ts and (out.get("last_open_checkout_at") is None or
+                                 last_open_ts > out["last_open_checkout_at"]):
+                out["last_open_checkout_at"] = last_open_ts
             cur.execute("SELECT status, COUNT(*), MAX(created_at) FROM paypal_orders"
                         " GROUP BY status")
             db["paypal_status"] = {r[0]: [r[1], r[2]] for r in cur.fetchall()}
@@ -571,7 +578,7 @@ def _revenue(orders_path: str) -> Dict[str, Any]:
         "today_usd": 0.0, "last_7_days_usd": 0.0, "last_30_days_usd": 0.0,
         "all_time_usd": 0.0, "paypal_captured_all_time_usd": 0.0,
         "ledger_payments_paid_all_time": 0, "pending_paypal_orders": 0,
-        "error": None, "sources": {}, "orders_db": {},
+        "last_open_checkout_at": None, "error": None, "sources": {}, "orders_db": {},
     }
     d1 = _day_start_local(0).timestamp()
     d7 = _day_start_local(6).timestamp()
@@ -590,6 +597,9 @@ def _revenue(orders_path: str) -> Dict[str, Any]:
     for k in ("today_usd", "last_7_days_usd", "last_30_days_usd", "all_time_usd",
               "paypal_captured_all_time_usd"):
         out[k] = round(out[k], 2)
+    if out["last_open_checkout_at"]:
+        out["last_open_checkout_at"] = datetime.fromtimestamp(
+            out["last_open_checkout_at"], LOCAL_TZ).isoformat()
     return out
 
 # ---------------------------------------------------------------------------
@@ -714,6 +724,7 @@ def collect(orders_path: Optional[str] = None) -> Dict[str, Any]:
         "revenue": None,
         "pipeline": None,
         "treasury": None,
+        "outreach": None,
         "checks": {},
         "actions": [],
     }
@@ -754,6 +765,12 @@ def collect(orders_path: Optional[str] = None) -> Dict[str, Any]:
     if out["revenue"].get("error"):
         out["errors"].append(out["revenue"]["error"])
     out["treasury"] = _treasury()
+    try:
+        from sincor2 import outreach_metrics
+
+        out["outreach"] = outreach_metrics.summary()
+    except Exception as err:
+        out["outreach"] = {"ok": False, "error": str(err)[:120]}
     env = os.environ
     reply_log_table: Optional[bool] = None
     db2 = None
