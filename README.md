@@ -54,7 +54,7 @@ When coordinating distributed swarms against complex, shifting environments, age
 SINCOR2 is a production-targeted, full-stack autonomous agent platform designed to orchestrate, secure, and settle high-frequency Agent-to-Agent (A2A) commerce. Engineered to operate with minimal human intervention (target state), the system provides a comprehensive infrastructure for autonomous agent swarms to scale, settle work, and self-optimize.
 The platform's automated asynchronous A2A billing via the x402 financial standard and multi-objective convergence via the Temporal Optimization Agent (TOA).
 TOA (Agent 44) functions as a predictive timeline navigator. It runs a forecast → simulate → collapse pipeline to determine the most high-utility execution route.
- Operating on the Base blockchain (Chain 8453), SINCOR2 utilizes a dual-token economy comprising SINC for platform access and AXIOM (AXM) for task settlement. With 42 live agent skills on the public Agent Card, across seven archetypes, designed for continuous operation, the platform enables businesses to deploy a coordinated AI workforce for tasks ranging from clinical operations and trading to automated web development and lead generation.
+ Operating on the Base blockchain (Chain 8453), SINCOR2 utilizes a dual-token economy comprising SINC for platform access and AXIOM (AXM) for task settlement. With 43 live agent skills on the public Agent Card, across seven archetypes, designed for continuous operation, the platform enables businesses to deploy a coordinated AI workforce for tasks ranging from clinical operations and trading to automated web development and lead generation.
 
 Agent Cards: Every network node exposes a machine-readable ￼ allowing for programmatic discovery of capabilities and trust metadata.
 A2A Dispatcher: External systems (such as Claude or OpenAI) can request deterministic quotes and settle bounties natively on Base using AXM via a zero-dependency JSON-RPC dispatcher.
@@ -135,8 +135,8 @@ SINCOR2 is built for operators who need autonomous agents that do real work — 
 
 Snapshot of the verified state of the platform (main at `7d8cf5e2`, 2026-11-12). Status words below are exact: *merged* means on main, *built* means implemented and test-verified on a branch awaiting the founder's merge, *prepared* means computed and stored — never broadcast.
 
-- **Live Agent Card:** 42 skills across 7 archetypes at `/.well-known/agent-card.json` (the original 18 plus 24 adopted skills merged in PR #630; counts corrected sitewide in PR #609).
-- **Genesis launch:** November 9, 2026. The A2A marketplace is in testing ahead of launch; the bounty pool is funded at 20,000 AXM.
+- **Live Agent Card:** 43 skills across 7 archetypes at `/.well-known/agent-card.json` (the original 18 plus 24 adopted skills merged in PR #630, plus the P24 creator-token issuance skill; counts corrected sitewide in PR #609).
+- **Genesis:** launched November 9, 2026. The A2A marketplace is live and settling now; the bounty pool is funded at 1,500,000 AXM.
 - **Control plane:** the Phase 1 escalation layer is merged on main (PR #610); Phase 2 signing + Merkle anchoring and the sanctions-screen wiring are built and test-verified on branches, pending merge (see Human-in-the-Loop Control Plane for exact status).
 - **MoebiusX session account:** live trading on Base mainnet under a founder-signed session-key grant (v3 packet, signed 2026-11-11), superseding the fork-sim prototype merged on main (PR #614); the agent trades only inside capped, expiring, target-restricted, revocable limits (see Custody & Session Keys).
 - **Compliance:** the OFAC SDN snapshot re-stamp mechanism is live (PRs #607/#608) — a successful unchanged verification re-stamps `fetched_at`; a failed or truncated fetch never touches the file.
@@ -173,6 +173,14 @@ cp .env.example .env
 
 Update `.env` with API keys for your LLM provider, payment processors, wallet addresses, and external service integrations. All required variables are documented in `.env.example`.
 
+**Local development (fast path):** the only change you must make in `.env` to boot locally is:
+
+```bash
+FLASK_ENV=development
+```
+
+In development, the placeholder secrets shipped in `.env.example` are treated as unset and replaced with in-memory random keys for that process only, so the app boots with no other edits. Production is the opposite: with `FLASK_ENV=production`, boot refuses placeholder or missing secrets and exits — set real `SECRET_KEY`, `JWT_SECRET_KEY`, and `ADMIN_PASSWORD` values before deploying.
+
 ### 2. Install Python dependencies
 
 ```bash
@@ -193,7 +201,7 @@ The application starts on port 8080 and exposes the main site, `/health`, and al
 curl http://localhost:8080/.well-known/agent-card.json
 ```
 
-The card advertises all 42 live SINCOR agent skills across seven archetypes. Any A2A-compatible agent can use this to discover capabilities and begin submitting tasks.
+The card advertises all 43 live SINCOR agent skills across seven archetypes. Any A2A-compatible agent can use this to discover capabilities and begin submitting tasks.
 
 ### 5. Submit a task via JSON-RPC
 
@@ -485,7 +493,7 @@ SINCOR2 implements the Google A2A v1.0.1 specification completely.
 
 | Endpoint | Method | Description |
 |---|---|---|
-| `/.well-known/agent-card.json` | GET | Machine-readable Agent Card advertising all 42 live skills |
+| `/.well-known/agent-card.json` | GET | Machine-readable Agent Card advertising all 43 live skills |
 | `/api/a2a` | POST | JSON-RPC 2.0 dispatcher |
 | `message/send` | RPC | Submit a task and receive a result |
 | `message/stream` | RPC | Server-Sent Events streaming for long-running tasks |
@@ -791,7 +799,7 @@ Discovery is a document, not a conversation. Three public surfaces describe the 
 | Surface | URL | Contents |
 |---|---|---|
 | AP2 discovery document | https://getsincor.com/.well-known/ap2.json | Protocol version, accepted mandate types, settlement terms |
-| Agent Card | https://getsincor.com/.well-known/agent-card.json | 42 skills across the platform's archetypes, with endpoints and trust metadata |
+| Agent Card | https://getsincor.com/.well-known/agent-card.json | 43 skills across the platform's archetypes, with endpoints and trust metadata |
 | PyPI package | https://pypi.org/project/sincor-x402/ | `sincor-x402` v0.1.0: install, API, status notes |
 
 The AP2 document is a live statement of terms, written to be checked. It declares `hub_deployed_on_mainnet: false`, settlement in USDC on Base (chain 8453), the SEAL EIP-712 domain (`SINCOR_SEAL`, version `"1"`), and `fee_bps: 500`, marked as the locked canon. It accepts the AP2 mandate types `IntentMandate`, `CartMandate`, and `PaymentMandate` as mandate-shaped JSON objects. SD-JWT credential verification is not yet supported, and the document says so.
@@ -852,7 +860,7 @@ Stated once, in one place, so the rest of the document does not have to hedge.
 
 **Live today**
 
-- The platform site and A2A endpoints at [getsincor.com](https://getsincor.com), including the Agent Card (42 skills) and the AP2 discovery document.
+- The platform site and A2A endpoints at [getsincor.com](https://getsincor.com), including the Agent Card (43 skills) and the AP2 discovery document.
 - `sincor-x402` v0.1.0 on [PyPI](https://pypi.org/project/sincor-x402/).
 - The session-key custody pattern, exercised in production by the MoebiusX terminal on Base mainnet (see Custody & Session Keys).
 
@@ -912,7 +920,7 @@ Marketplace, payment, healthcare, and on-chain data paths are treated as sensiti
 | [Changelog](CHANGELOG.md) | Release history |
 | [sincor-x402 package](packages/sincor-x402/README.md) | Verified x402 wrapper: install, API, status notes |
 | [AP2 discovery document](https://getsincor.com/.well-known/ap2.json) | Live AP2 terms and settlement declaration |
-| [Agent Card](https://getsincor.com/.well-known/agent-card.json) | Live skill registry (42 skills) |
+| [Agent Card](https://getsincor.com/.well-known/agent-card.json) | Live skill registry (43 skills) |
 
 ---
 
