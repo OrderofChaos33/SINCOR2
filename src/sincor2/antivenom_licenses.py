@@ -37,44 +37,9 @@ Tables:
                -- a license with seats N holds at most N distinct
                -- active fingerprint hashes.
 
-Seat enforcement here is binding plus expiry. Server-side verification
-can also enforce the CURRENT binding state: when verify_license_key is
-given the license store, a bound key verifies only while its payload
-fingerprint is still an active binding for the license, so a key
-superseded by a rebind (its binding released) fails verification, and
-a license with no record in the store fails closed. Every server-side
-path in this module (bind_seat, rebind_seat) verifies against the
-store, so a superseded key can no longer bind, rebind, or claim a seat
-through the server.
-
-RESIDUAL LIMIT (W-265): the extension itself is local-only and makes
-no network calls, so a purely offline verifier has no store to consult
-and cannot see a rebind: offline, a superseded key still verifies until
-it expires. Store-backed verification is the strongest enforcement
-this architecture supports; closing the offline gap would require
-short-lived keys with periodic online revalidation, a product change
-to the extension that this module cannot impose on the fixed key
-format.
-
-W-266 (unbound bearer key): an unbound key (fingerprintHash None) is
-now a bind-exchange voucher ONLY, never an activatable entitlement.
-The extension rejects unbound keys at activation (UNBOUND_KEY) and
-grants nothing for a stored unbound key; the activatable artifact is
-the bound key returned by bind_seat on the activation page, whose
-seat count the store enforces at bind time. Server-side,
-verify_license_key(..., require_bound=True) rejects unbound keys for
-callers checking entitlement. RESIDUAL: the voucher itself remains
-transferable until it is exchanged — whoever holds it can bind the
-license's free seats (up to the seat cap) — and a bound key, once
-issued, still verifies purely offline until expiry (the W-265
-residual above). Fully closing both needs the same product change:
-short-lived bound keys with periodic online revalidation.
-
-W-267 (cross-seat release): rebind_seat releases ONLY the binding
-carried in the presented key. Naming another seat's fingerprint via
-old_fingerprint_hash raises LicenseError and releases nothing; an
-unbound presented key cannot release any seat. Moving a seat
-requires presenting that seat's own bound key.
+Seat enforcement here is binding plus expiry (the extension is
+local-only; there is no live revocation), exactly as the product page
+FAQ states.
 """
 from __future__ import annotations
 
@@ -239,38 +204,12 @@ def _payload(
     }
 
 
-def verify_license_key(
-    key: str,
-    *,
-    now_ms: int | None = None,
-    store: "LicenseStore | None" = None,
-    require_bound: bool = False,
-) -> dict:
+def verify_license_key(key: str, *, now_ms: int | None = None) -> dict:
     """Verify a license key and return its payload.
 
     Checks the segment shape, the payload field set and types, the
     Ed25519 signature over the payload segment string, and expiry.
     Raises LicenseError with a plain reason on any failure.
-
-    When `store` is given, verification additionally enforces the
-    store's current state (W-265): the license must be on record in
-    the store, and a bound key (payload fingerprintHash set) verifies
-    only while that fingerprint is still an ACTIVE binding for the
-    license. A key superseded by rebind_seat (old binding released)
-    therefore fails store-backed verification, as does a key whose
-    license the store has never recorded. An unbound key carries no
-    fingerprint to revoke; it verifies against the store as long as
-    its license is on record, and seat count is still enforced at
-    bind time. Without a store the check is purely offline (signature
-    plus expiry) and cannot see rebinds; see the module docstring.
-
-    With `require_bound=True` (W-266), an UNBOUND key (payload
-    fingerprintHash None) is rejected: an unbound key is a voucher
-    for the bind_seat exchange only, never an activatable
-    entitlement. Any caller checking entitlement (rather than
-    performing the bind exchange itself) should pass
-    require_bound=True together with a store. The extension enforces
-    the same rule offline: it rejects unbound keys at activation.
     """
     if not isinstance(key, str) or key.count(".") != 1:
         raise LicenseError("malformed license key")
@@ -304,27 +243,6 @@ def verify_license_key(
     now = int(time.time() * 1000) if now_ms is None else now_ms
     if payload["expiresAt"] <= now:
         raise LicenseError("license key has expired")
-    if require_bound and payload["fingerprintHash"] is None:
-        raise LicenseError(
-            "license key is not bound to a device seat "
-            "(unbound keys are bind-exchange vouchers, not entitlements)"
-        )
-    if store is not None:
-        # Store-backed enforcement (W-265): the store is authoritative
-        # for which seat bindings are current. Fail closed when the
-        # license is unknown to the store, and reject a bound key
-        # whose fingerprint is no longer an active binding (released
-        # by a rebind or otherwise revoked in the store).
-        if store.get_license(payload["licenseId"]) is None:
-            raise LicenseError("license is not on record in the license store")
-        fingerprint = payload["fingerprintHash"]
-        if fingerprint is not None and fingerprint not in store.active_fingerprints(
-            payload["licenseId"]
-        ):
-            raise LicenseError(
-                "license key is no longer bound to an active seat "
-                "(superseded by a rebind or released)"
-            )
     return payload
 
 
@@ -541,29 +459,15 @@ def bind_seat(
 ) -> str:
     """Bind one seat of the license in `key` to a fingerprint hash.
 
-    Verifies the presented key first, against the store, so a key
-    superseded by a rebind cannot bind a new seat (W-265). Returns a
-    new signed key whose payload carries the fingerprint hash (the
-    bound key the buyer pastes into the extension). Re-presenting a
-    key already bound to the same fingerprint returns a bound key for
-    that fingerprint without using another seat. Raises LicenseError
-    when every seat is taken.
+    Verifies the presented key first. Returns a new signed key whose
+    payload carries the fingerprint hash (the bound key the buyer pastes
+    into the extension). Re-presenting a key already bound to the same
+    fingerprint returns a bound key for that fingerprint without using
+    another seat. Raises LicenseError when every seat is taken.
     """
-    store = _store(store)
-    payload = verify_license_key(key, now_ms=now_ms, store=store)
+    payload = verify_license_key(key, now_ms=now_ms)
     fingerprint = _normalize_fingerprint(fingerprint_hash)
-    return _bind_verified(payload, fingerprint, store)
-
-
-def _bind_verified(payload: dict, fingerprint: str, store: LicenseStore) -> str:
-    """Bind `fingerprint` for an already store-verified payload.
-
-    Shared by bind_seat and rebind_seat. rebind_seat verifies the
-    presented key BEFORE releasing its old binding, then binds through
-    here directly: re-verifying the presented (now superseded) key
-    after the release would reject the very rebind it authorized.
-    Enforces the seat count against the store's active bindings.
-    """
+    store = _store(store)
     license_id = payload["licenseId"]
     bound = store.active_fingerprints(license_id)
     if fingerprint not in bound:
@@ -594,37 +498,19 @@ def rebind_seat(
 ) -> str:
     """Move a seat to a new fingerprint: release the old binding, bind the new.
 
-    The ONLY binding a rebind may release is the one carried in the
-    presented key itself (W-267): the presented key is the proof of
-    seat ownership. old_fingerprint_hash is accepted for call
-    compatibility but must name exactly the presented key's own
-    fingerprint; naming any other seat's fingerprint raises
-    LicenseError and releases nothing, and an unbound presented key
-    (which carries no fingerprint) cannot release any seat at all —
-    moving a seat requires presenting that seat's bound key. Returns
-    the new bound key. The released fingerprint can no
+    The old binding defaults to the fingerprint carried in the presented
+    key; pass old_fingerprint_hash when the presented key is the unbound
+    original. Returns the new bound key. The released fingerprint can no
     longer claim the seat (a later bind attempt competes for the freed
-    seat count like any other), and the superseded bound key itself
-    fails store-backed verification from this point on (W-265): the
-    presented key is verified against the store BEFORE its binding is
-    released, so a key that was already superseded cannot rebind again.
+    seat count like any other).
     """
+    payload = verify_license_key(key, now_ms=now_ms)
     store = _store(store)
-    payload = verify_license_key(key, now_ms=now_ms, store=store)
     license_id = payload["licenseId"]
-    own = payload["fingerprintHash"]
-    if old_fingerprint_hash is not None:
-        named = _normalize_fingerprint(old_fingerprint_hash)
-        if own is None or named != _normalize_fingerprint(own):
-            raise LicenseError(
-                "rebind may only release the seat bound to the presented "
-                "key; present that seat's bound key to move it"
-            )
-    if own:
-        store.release_binding(license_id, _normalize_fingerprint(own))
-    return _bind_verified(
-        payload, _normalize_fingerprint(new_fingerprint_hash), store
-    )
+    old = old_fingerprint_hash or payload["fingerprintHash"]
+    if old:
+        store.release_binding(license_id, _normalize_fingerprint(old))
+    return bind_seat(key, new_fingerprint_hash, store=store, now_ms=now_ms)
 
 
 def recovery_reissue(

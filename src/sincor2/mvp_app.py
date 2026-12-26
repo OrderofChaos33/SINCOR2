@@ -76,25 +76,6 @@ if os.environ.get('RAILWAY_ENVIRONMENT') or os.environ.get('TRUST_PROXY', '').lo
 
 
 @app.context_processor
-def inject_payment_links():
-    """PayPal-first payment links for every public offer.
-
-    When PayPal is configured the primary CTA goes through the B2B
-    checkout gate; otherwise it falls back to the x402 wallet page. The
-    templates render the other rail as the secondary link.
-    """
-    from sincor2 import paypal_checkout
-
-    enabled = paypal_checkout.is_configured()
-
-    def pay_url(resource_id: str) -> str:
-        prefix = "/checkout" if enabled else "/rail/pay"
-        return f"{prefix}/{resource_id}"
-
-    return {"paypal_enabled": enabled, "pay_url": pay_url}
-
-
-@app.context_processor
 def inject_social_links():
     from sincor2.social_links import SOCIAL_LINKS
     return {'social_links': SOCIAL_LINKS}
@@ -132,29 +113,6 @@ def inject_auth_state():
         'admin_username': session.get('admin_username') or '',
         'is_customer': bool(session.get('user_email')) and not session.get('is_admin'),
         'username': session.get('username') or session.get('admin_username') or '',
-    }
-
-
-@app.context_processor
-def inject_payment_rails():
-    # The buy page shows the PayPal option only when both REST credentials
-    # are present, so a dead button never reaches a buyer.
-    try:
-        from sincor2.paypal_checkout import is_configured
-
-        enabled = is_configured()
-    except Exception:
-        enabled = False
-    try:
-        from sincor2.billing_tax import checkout_note as sales_tax_note
-
-        tax_note = sales_tax_note()
-    except Exception:
-        tax_note = ''
-    return {
-        'paypal_enabled': enabled,
-        'pay_rails': 'PayPal or USDC on Base' if enabled else 'USDC on Base',
-        'sales_tax_note': tax_note,
     }
 
 
@@ -215,42 +173,12 @@ except Exception as _ofac_exc:
 
 # x402 trust-data API: free discovery at /api/x402 plus the standard
 # facilitator-settled paid sanctions-screen / KYA trust-score calls.
-# Mount outcome is tracked in X402_TRUST_MOUNT_STATUS and surfaced on
-# /health (see _expose_rail_mount_status below), like the rail mounts:
-# this mount used to fail with only a warning log, so a build where
-# the attach raised (or a deployed build predating a route) served
-# silent 404s for the whole surface — the Dec 8 production probe
-# found POST /api/x402/authorize/verify answering 404 while the
-# discovery document listed it. After a successful attach the
-# registered rules are verified, so a partial registration is an
-# error in the boot log AND visible in the health payload, never a
-# silent 404.
-X402_TRUST_MOUNT_STATUS = {
-    'mounted': False,
-    'authorize_verify': False,
-}
 try:
     from sincor2.x402_trust_api import attach_x402_trust_api
     attach_x402_trust_api(app)
-    _x402_rules = {
-        (rule.rule, method)
-        for rule in app.url_map.iter_rules()
-        for method in (rule.methods or set())
-    }
-    X402_TRUST_MOUNT_STATUS['authorize_verify'] = (
-        ('/api/x402/authorize/verify', 'POST') in _x402_rules)
-    X402_TRUST_MOUNT_STATUS['mounted'] = (
-        ('/api/x402', 'GET') in _x402_rules
-        and X402_TRUST_MOUNT_STATUS['authorize_verify'])
-    if X402_TRUST_MOUNT_STATUS['mounted']:
-        logger.info('[X402] trust-data API routes registered')
-    else:
-        logger.error(
-            '[X402] trust-data API attach returned but expected '
-            'routes are missing from the URL map: %s',
-            X402_TRUST_MOUNT_STATUS)
+    logger.info('[X402] trust-data API routes registered')
 except Exception as _x402_trust_exc:
-    logger.error(
+    logger.warning(
         '[X402] trust-data API not registered: %s', _x402_trust_exc)
 
 # C2 (P2 audit): boot-time queue readiness gate. A configured-but-unreachable
@@ -356,20 +284,10 @@ def _slug_username(raw: str) -> str:
 
 
 def _is_admin_identity(identifier: str) -> bool:
-    # Exact full-identity match ONLY. The local-part expansion in
-    # _identity_candidates made 'admin@attacker.example' an admin on
-    # /api/orders/<email> and /api/cancel-subscription (outside review
-    # 2026-12-10, P1). Local-part expansion stays only in
-    # _admin_credentials_match, where the password is also checked.
     expected = (os.environ.get('ADMIN_USERNAME') or '').strip().lower()
     if not expected:
         return False
-    if not isinstance(identifier, str):
-        return False
-    # Unbound str methods: a str subclass can override strip()/lower()
-    # to lie about its value (re-check 2026-12-12 Seat 2); the gate must
-    # compare the identifier's actual content, never dispatched methods.
-    return str.lower(str.strip(identifier)) == expected
+    return expected in _identity_candidates(identifier)
 
 
 def _username_taken(db, username: str, except_email: str = '') -> bool:
@@ -639,7 +557,6 @@ try:
     # Do not remove.
     from sincor2.platform_payments import (
         activate_subscription,  # noqa: F401
-        activate_subscription_idempotent,  # noqa: F401
         create_checkout as platform_create_checkout,  # noqa: F401
         fiat_payments_enabled,
         get_subscription,  # noqa: F401
@@ -681,8 +598,6 @@ RAIL_MOUNT_STATUS = {
     'rail_delivery': False,
     'rail_pay': False,
     'rail_intake': False,
-    'paypal_buy': False,
-    'checkout': False,
 }
 try:
     from sincor2.rail_routes import init_rail_routes
@@ -725,27 +640,6 @@ try:
 except Exception:
     logger.exception('[RAIL-PAY] rail_pay_bp failed to mount — '
                      '/rail/pay/<id> pages are NOT served')
-
-# PayPal Orders v2 rail: GET /paypal/buy/<resource_id> creates the order and
-# redirects to paypal.com; GET /payment/paypal/return captures it. This is the
-# PayPal counterpart to /rail/pay and shares the same server-side prices.
-try:
-    from sincor2.blueprints.paypal_buy import paypal_buy_bp
-    app.register_blueprint(paypal_buy_bp)
-    RAIL_MOUNT_STATUS['paypal_buy'] = True
-except Exception:
-    logger.exception('[PAYPAL] paypal_buy_bp failed to mount — '
-                     'the PayPal checkout is NOT served')
-
-# B2B checkout gate: billing profile, Iowa Form 31-014 exemption, tax
-# totals. PayPal links redirect here until a profile exists.
-try:
-    from sincor2.blueprints.checkout import checkout_bp
-    app.register_blueprint(checkout_bp)
-    RAIL_MOUNT_STATUS['checkout'] = True
-except Exception:
-    logger.exception('[CHECKOUT] checkout_bp failed to mount — '
-                     'the billing gate is NOT served')
 
 # WREN PR 4: per-route rate limits on the money rail. The wraps are
 # applied HERE — after every rail blueprint is registered — because the
@@ -886,7 +780,6 @@ def _expose_rail_mount_status(response):
                 'mounted': all(RAIL_MOUNT_STATUS.values()),
                 **RAIL_MOUNT_STATUS,
             }
-            payload['x402_trust'] = dict(X402_TRUST_MOUNT_STATUS)
             response.set_data(json.dumps(payload))
     return response
 
@@ -1020,8 +913,7 @@ def apply_security_headers(response):
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['X-Frame-Options'] = 'SAMEORIGIN'
     response.headers['X-XSS-Protection'] = '1; mode=block'
-    # Views that must not leak URLs (tokenised links) set their own value.
-    response.headers.setdefault('Referrer-Policy', 'strict-origin-when-cross-origin')
+    response.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'
     response.headers['Permissions-Policy'] = 'camera=(), microphone=(), geolocation=()'
     response.headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains'
     elapsed = time.time() - getattr(g, 'start_time', time.time())
@@ -1108,18 +1000,6 @@ def init_db():
         updated_at TEXT,
         metadata TEXT
     )''')
-    # Post-sale chain (Loop L1, 2026-12-11): one order per PayPal
-    # transaction. Partial index (legacy rows share empty ids); a
-    # legacy duplicate must never break startup, hence the guard.
-    try:
-        db.execute('''CREATE UNIQUE INDEX IF NOT EXISTS
-            idx_orders_paypal_txn ON orders(paypal_order_id)
-            WHERE paypal_order_id IS NOT NULL AND paypal_order_id != '' ''')
-    except Exception as idx_err:
-        # Loop round-2 N6: never silent — a legacy-duplicate DB runs
-        # without the index, and that must be visible in the logs.
-        logger.warning('[ORDERS] paypal_order_id unique index not '
-                       'created (legacy duplicates?): %s', idx_err)
     db.execute('''CREATE TABLE IF NOT EXISTS stripe_webhook_events (
         event_id TEXT PRIMARY KEY,
         event_type TEXT,
@@ -1271,28 +1151,6 @@ PRODUCT_CATALOG = {
     'Professional': {'type': 'subscription', 'agents': 25, 'features': ['All Starter features']},
     'Enterprise': {'type': 'subscription', 'agents': 42, 'features': ['All 42 AI Agents']},
     'Operator': {'type': 'internal', 'agents': 42, 'features': ['Full swarm']},
-    # Current offers (post-sale chain, 2026-12-11). The canonical offer
-    # records live in sincor2.postsale.OFFERS; these entries route
-    # trigger_fulfillment to the postsale branches. Types are distinct
-    # from the legacy 'subscription' type on purpose: a current offer
-    # must never receive the legacy agent-tier thank-you email.
-    'VENOM Pilot': {'type': 'postsale_service', 'postsale_key': 'venom-pilot'},
-    'Flagship BITE': {'type': 'postsale_service', 'postsale_key': 'venom-flagship'},
-    'Indie BITE': {'type': 'postsale_service', 'postsale_key': 'indie-bite'},
-    'ANTIVENOM Sentinel': {'type': 'postsale_subscription', 'postsale_key': 'antivenom-sentinel'},
-    'ANTIVENOM Warden': {'type': 'postsale_subscription', 'postsale_key': 'antivenom-warden'},
-    'ANTIVENOM Apex': {'type': 'postsale_subscription', 'postsale_key': 'antivenom-apex'},
-    'Shield': {'type': 'postsale_service', 'postsale_key': 'shield'},
-    'AI Governance Template Suite': {'type': 'postsale_digital', 'postsale_key': 'governance-suite'},
-    'Compliance Roadmap': {'type': 'postsale_digital', 'postsale_key': 'compliance-roadmap'},
-    'Growth Forecast Template': {'type': 'postsale_digital', 'postsale_key': 'growth-forecast'},
-    'AUD-01 Forensic Audit': {'type': 'postsale_service', 'postsale_key': 'aud-01'},
-    'OBS-02 Audit Trail': {'type': 'postsale_subscription', 'postsale_key': 'obs-02'},
-    'AUD-02 Monthly Review': {'type': 'postsale_subscription', 'postsale_key': 'aud-02'},
-    'AUD-02 Setup': {'type': 'postsale_service', 'postsale_key': 'aud-02-setup'},
-    'Industry Vertical Swarms Engagement': {'type': 'postsale_service', 'postsale_key': 'p51-engagement'},
-    'Industry Vertical Swarms Platform': {'type': 'postsale_subscription', 'postsale_key': 'p51-platform'},
-    'Best-Execution DEX Aggregator Engagement': {'type': 'postsale_service', 'postsale_key': 'p36-engagement'},
 }
 
 
@@ -1347,8 +1205,6 @@ def _check_admin_token(req):
         return False
     try:
         decoded = decode_token(token)
-        if decoded.get('type') != 'access':
-            return False
         # BOTH the admin identity AND the admin role claim are required
         # (hunt-32 W-44): sub alone used to suffice, which admitted any
         # token minted for the admin identity without a role — e.g. a
@@ -1451,13 +1307,6 @@ app.register_blueprint(_antivenom_bp)
 from sincor2.blueprints.scan import scan_bp as _scan_bp
 
 app.register_blueprint(_scan_bp)
-
-# Revenue pipeline: /r/<code> referral links, /rewards program page,
-# POST /scan/report optional lead capture, admin lead/ledger view.
-# Leads are stored durably before mail is attempted (see blueprints/revenue).
-from sincor2.blueprints.revenue import revenue_bp as _revenue_bp
-
-app.register_blueprint(_revenue_bp)
 
 # Public observability surfaces: /status + /skills (read-only aggregates;
 # the third surface, GET /v1/a2a/pool/verify, rides the a2a blueprint).
@@ -1586,24 +1435,6 @@ from sincor2.blueprints.unsubscribe import unsubscribe_bp as _unsubscribe_bp
 
 app.register_blueprint(_unsubscribe_bp)
 
-# Public verification page (Court-approved 2026-12-24) and the Resend
-# webhook that feeds bounces/complaints into send_guard.
-from sincor2.blueprints.proofs import proofs_bp as _proofs_bp
-from sincor2.blueprints.email_events import email_events_bp as _email_events_bp
-
-app.register_blueprint(_proofs_bp)
-app.register_blueprint(_email_events_bp)
-
-# Partner-program signup portal: GET /partners is the public application
-# page and POST /api/partners/apply deposits applications into Postgres
-# (partner_applications, via sincor2.partner_applications). Public by
-# design — the form IS the signup surface; validation lives in the
-# blueprint and the endpoint answers 503 rather than faking receipt
-# when no database store is available.
-from sincor2.blueprints.partners import partners_bp as _partners_bp
-
-app.register_blueprint(_partners_bp)
-
 from sincor2.mvp_blueprints import register_mvp_blueprints
 register_mvp_blueprints(app)
 
@@ -1612,18 +1443,6 @@ register_mvp_blueprints(app)
 def not_found(error):
     if request.path.startswith('/api/'):
         return jsonify({'error': 'Not found', 'status': 404}), 404
-    lowered = request.path.lower()
-    if lowered != request.path:
-        try:
-            adapter = app.url_map.bind('')
-            endpoint, _args = adapter.match(lowered)
-            if endpoint:
-                target = lowered
-                if request.query_string:
-                    target += '?' + request.query_string.decode('utf-8', 'ignore')
-                return redirect(target, code=301)
-        except Exception:
-            pass
     return render_template('error.html', code=404, title='Page Not Found',
                            message="The page you're looking for doesn't exist or has been moved."), 404
 

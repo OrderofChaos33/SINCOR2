@@ -37,7 +37,7 @@ the P51 Industry Vertical Swarms record: the $50,000 engagement stays
 listed and buyable while its $3,000/mo platform-fee subscribe option
 is flagged unlisted — under the floor, never rendered, still recorded.
 PARAHELION is the flagship engagement
-above the reviews: inquiry-only. Its first-year price ($15,000) lives
+above the reviews: inquiry-only. Its first-year price ($33,000) lives
 in the record as price_usd for internal use only: price_hidden keeps
 the number off every rendered page, and the only public call to
 action is "Ask now" — a meeting request, never a checkout.
@@ -68,7 +68,7 @@ BADGES: dict[str, dict[str, str]] = {
     },
     "base": {
         "label": "Base",
-        "sub": "Settlement on the AXM ledger",
+        "sub": "Settles on Base",
     },
     "invoice": {
         "label": "Contract-first",
@@ -146,7 +146,7 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         "who": "Companies whose protocol, treasury, or agent infrastructure cannot afford a public failure — and who want one accountable security partner instead of a stack of vendors.",
         # Internal record only. price_hidden keeps this number off every
         # rendered page; the public call to action is "Ask now".
-        "price_usd": 15000,
+        "price_usd": 33000,
         "price_hidden": True,
         "price_display": "Ask now",
         "price_qualifier": "First year · 12 months of protection included",
@@ -229,8 +229,8 @@ SKU_PRODUCTS: tuple[dict, ...] = (
             "unauthorized live systems."
         ),
         "includes": (
-            "Pilot — $3,500 · the deep scan + certification: VENOM's complete method run deep across the agreed scope, money paths first; the scope is fixed in writing before work begins (check out here to lock your slot; kickoff is arranged in writing after payment)",
-            "One bounded system: up to 1,500 lines of Solidity, or 1 core protocol module, fixed in writing before work begins",
+            "Pilot — $3,500 · the deep scan + certification: VENOM's complete method run deep across the agreed scope, money paths first; the scope is fixed in writing before work begins (engagements start with a scope call — check out here or write to court@getsincor.com)",
+            "One bounded system, fixed in writing on the scope call",
             "The complete technical manual — the deliverable of both reviews: for every finding, what it is, why it matters, how it would be exploited, full technical detail, long form, everything spelled out; every finding demonstrated with a working proof-of-concept and bound into the Proof Appendix, closing with an honest 'what we did not find' section",
             "SINCOR certification — the manual is certified and signed by the reviewing team that did the work",
             "The fix is included — remediation written by the team that built the attack, re-tested until each proof-of-concept is dead",
@@ -240,13 +240,13 @@ SKU_PRODUCTS: tuple[dict, ...] = (
             "Ongoing protection* — Flagship: nested defensive swarms keep watch over the remediated surface for twelve months after the fix, so the cure is guarded, not just delivered",
             "Setup included on every engagement — a $5,000 value",
             "Pilot — 100% credited toward the Flagship BITE within 30 days of Pilot delivery: the Pilot is the on-ramp, never a sunk cost",
-            "Continuous coverage beyond the engagement runs as ANTIVENOM Roving, the monthly patrol (Sentinel / Warden / Apex, named with its monthly tiers on /venom), and the full fortress year lives inside PARAHELION, the flagship above these reviews, where AntiVenom, the nested swarms, and the roving fixer agents run for a full year (see the next step below)",
+            "Continuous coverage beyond the engagement lives inside PARAHELION, the flagship above these reviews, where AntiVenom, the nested swarms, and the roving fixer agents run for a full year (see the next step below)",
             "Free add-on with any BITE engagement: the VENOM MCP Server Scanner (static analysis + SHA-256 schema pinning + SARIF report) for one MCP server",
         ),
         "note": (
-            "Program record, stated plainly: VENOM runs on SINCOR's own protocol first, "
-            "and every ranked finding in an engagement is backed by a working "
-            "proof-of-concept; unproven items are recorded as labeled suspicions. The guarantee, coverage, and "
+            "Program record, stated exactly as verified: 76 red-team hunts, 226 findings "
+            "tracked — every ranked finding backed by a working proof-of-concept, and "
+            "unproven items recorded as labeled suspicions. The guarantee, coverage, and "
             "protection commitments marked * on this page are governed by the Security "
             "Engagements section of the Terms of Service. *See terms."
         ),
@@ -460,7 +460,7 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         "slug": "defi-risk-mutual",
         "sku": "P25",
         "name": "DeFi Risk Mutual",
-        "tagline": "Your own on-chain coverage pool, built for your community as a scoped engagement from the risk-mutual module on main.",
+        "tagline": "Your own on-chain coverage pool — a working risk-mutual module, scoped and deployed for your community.",
         "category": "DeFi suite engagements",
         "format": "Engagement · one-time",
         "who": "Communities and protocols that want their own coverage pool built from a working module.",
@@ -547,7 +547,7 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         "slug": "rwa-vaults",
         "sku": "P28",
         "name": "RWA Tokenization Vaults",
-        "tagline": "Real-world-asset tokenization vaults for your assets, built as a scoped engagement on the RWA module on main.",
+        "tagline": "Real-world-asset tokenization vaults, deployed for your assets from a working module — not a whiteboard.",
         "category": "DeFi suite engagements",
         "format": "Engagement · one-time",
         "who": "Issuers who want RWA tokenization vaults built on a working module instead of a whiteboard.",
@@ -665,7 +665,7 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         "slug": "twamm-engine",
         "sku": "P32",
         "name": "TWAMM Large-Order Engine",
-        "tagline": "Large orders executed over time, a time-weighted average market maker built for your flow as a scoped engagement.",
+        "tagline": "Large orders executed over time — a time-weighted average market maker deployed for your flow.",
         "category": "DeFi suite engagements",
         "format": "Engagement · one-time",
         "who": "Desks and protocols that need large orders worked over time instead of dumped into a pool.",
@@ -694,7 +694,7 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         "slug": "avs-tranching",
         "sku": "P33",
         "name": "AVS Tranching & Restaking",
-        "tagline": "Restaking exposure structured into tranches, the AVS tranching module integrated for your product as a scoped engagement.",
+        "tagline": "Restaking exposure structured into tranches — the AVS tranching module deployed for your product.",
         "category": "DeFi suite engagements",
         "format": "Engagement · one-time",
         "who": "Restaking products that need tranching engineered on top of AVS rewards.",
@@ -723,7 +723,7 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         "slug": "prediction-market-automation",
         "sku": "P34",
         "name": "Prediction Market Automation",
-        "tagline": "Prediction-market workflow automation for your operation, built as a scoped engagement on the module on main.",
+        "tagline": "Prediction-market workflow automation, built for your operation from the working module.",
         "category": "DeFi suite engagements",
         "format": "Engagement · one-time",
         "who": "Prediction-market operators and trading teams automating market workflows.",
@@ -779,7 +779,7 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         "slug": "structured-product-vaults",
         "sku": "P38",
         "name": "Structured Product Vaults",
-        "tagline": "Structured-product vaults for your issuance, built as a scoped engagement on the module on main.",
+        "tagline": "Structured-product vaults built for your issuance — the module scoped and deployed for your product.",
         "category": "DeFi suite engagements",
         "format": "Engagement · one-time",
         "who": "Issuers who want structured vault products built on a working module.",
@@ -836,7 +836,7 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         "slug": "nftfi-liquidity-pools",
         "sku": "P43",
         "name": "NFT-Fi Liquidity Pools",
-        "tagline": "NFT-backed liquidity pools for your lending product, Python plus on-chain components, integrated as a scoped engagement.",
+        "tagline": "NFT-backed liquidity pools — Python plus on-chain components, deployed for your lending product.",
         "category": "DeFi suite engagements",
         "format": "Engagement · one-time",
         "who": "NFT lending products that need pool infrastructure built, not pitched.",
