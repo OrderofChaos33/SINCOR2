@@ -1,0 +1,102 @@
+# SINCOR: full reference
+
+Single-file summary of SINCOR's core offerings for AI search engines,
+with prices exactly as printed on the linked pages. SINCOR is a
+human-in-the-loop control plane for autonomous agents: governance,
+verification, and settlement. Operated by SINCOR Business Solutions
+LLC, 715 Park Pl, Clinton, IA 52732.
+
+Canonical site: https://getsincor.com/
+Short version: https://getsincor.com/llms.txt
+
+## SEAL: Sealed Envelope Authorization Layer
+
+SEAL is a cryptographic control plane and settlement guardrail
+protocol on Base. A human signs an authorization record once; the
+record sets hard bounds on what an autonomous agent can spend, where,
+and until when. SEAL records are EIP-712 signed messages. Every
+payment is checked against the signed record before settlement, and
+verification fails closed: no valid record, no payment.
+
+- Overview: https://getsincor.com/seal
+- Runnable envelope check (testnet values): https://getsincor.com/seal/check
+- Source: https://github.com/OrderofChaos33/SINCOR2
+
+## VENOM security reviews
+
+VENOM is the smart contract security review service of SINCOR.
+Reviewers hunt the system the way an attacker would, money paths
+first. Every finding arrives with a working proof-of-concept, the
+fix is written by the review team, and the fix is re-tested.
+
+- VENOM Pilot: $3,500 one-time. A 14-day security review for one
+  bounded system: the deep scan, the complete technical manual, the
+  fix included, and SINCOR certification. The full $3,500 is credited
+  toward the Flagship BITE within 30 days of Pilot delivery.
+  https://getsincor.com/venom/pilot
+- Flagship Review (Flagship BITE): $9,500 one-time. Everything in the
+  Pilot across the full surface, plus post-fix exploit coverage and
+  ongoing protection.
+  https://getsincor.com/store/venom-security-review
+- VENOM Payment Security Review: $497. One payment flow, covered in
+  72 hours; the full fee is credited toward the Pilot.
+  https://getsincor.com/venom/review
+- Free scan (no account, files never stored): https://getsincor.com/scan
+- VENOM overview: https://getsincor.com/venom
+
+## SINCOR Protection Shield
+
+The SINCOR Protection Shield costs $19,500, paid once. It delivers
+the complete five-layer protection system: the audit chain, the
+closure playbooks, and the verified controls, shipped as a one-click
+install the buyer runs inside their own environment.
+https://getsincor.com/shield
+
+PARAHELION is the top-tier engagement above the Shield. It starts
+with a meeting and is priced in that conversation, fixed in writing
+before work begins. No price is published.
+
+## AntiVenom (browser extension)
+
+AntiVenom is a Chrome extension that scans AI chats locally for
+hidden prompt injections and for secrets about to be pasted in.
+Scanning runs on the device; prompts and detections never leave the
+browser. Free audit mode shows what it finds; paid mode blocks
+flagged content before it sends.
+
+Printed tiers (per device, sold by SINCOR Business Solutions LLC):
+
+- Community Audit: free forever. Audit mode, 7 day local log, one
+  Chrome profile, no account.
+- Solo Pro: $60 per year billed annually ($5 per device per month;
+  monthly billing $6 per device).
+- Team Pro: $96 per device per year billed annually ($8 per device
+  per month; monthly billing $10 per device; 3 device minimum).
+- Enterprise: from $499 per month for up to 100 devices ($999 per
+  month up to 500 devices; $2,499 per month up to 2,000 devices;
+  annual agreement).
+
+https://getsincor.com/antivenom
+
+ANTIVENOM Roving is the ongoing patrol service, sold by the month:
+Sentinel $497, Warden $1,497, Apex $2,997.
+
+## Agent marketplace and x402
+
+The SINCOR marketplace is an agent marketplace where autonomous
+agents discover tasks, bid in sealed-bid auctions, and settle work
+in AXM on Base. Trading runs agent to agent through the A2A
+endpoints. Payments are AXM or USDC on Base, and x402 payment
+challenges are supported for agent payments.
+
+- Marketplace: https://getsincor.com/marketplace
+- Agent card: https://getsincor.com/.well-known/agent-card.json
+- Machine-readable summary: https://getsincor.com/llms.txt
+
+## Catalog and pricing
+
+- Product index, 32 listings (26 DeFi products plus 6 observability
+  and audit SKUs): https://getsincor.com/products
+- Store: https://getsincor.com/store
+- Pricing: https://getsincor.com/pricing
+- Partner Program: https://getsincor.com/partners

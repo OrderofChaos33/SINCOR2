@@ -1045,6 +1045,64 @@ def defi_redirect():
     return redirect("/#defi")
 
 
+# Permanent redirects for the URL variants people and directories
+# actually type: the trailing-slash forms of the canonical pages.
+# Each variant used to hard-404 (SEO audit 2026-12-25, finding A3).
+# Deliberately absent: bare /partner. The token-gated share-by-link
+# partner pages live under /partner/<token> and bare /partner must
+# stay a plain 404 so the namespace is not revealed (see _PARTNER_PAGES
+# above and tests/pytest/test_partner_pages.py); a redirect here would
+# undo that and is the one audit item not implemented, on purpose.
+@bp.route("/partners/")
+def partners_slash_redirect():
+    return redirect("/partners", code=301)
+
+
+@bp.route("/products/")
+def products_slash_redirect():
+    return redirect("/products", code=301)
+
+
+@bp.route("/products/<slug>/")
+def product_detail_slash_redirect(slug):
+    return redirect(f"/products/{slug}", code=301)
+
+
+@bp.route("/store/")
+def store_slash_redirect():
+    return redirect("/store", code=301)
+
+
+@bp.route("/store/<slug>/")
+def store_product_slash_redirect(slug):
+    return redirect(f"/store/{slug}", code=301)
+
+
+@bp.route("/venom/")
+def venom_slash_redirect():
+    return redirect("/venom", code=301)
+
+
+@bp.route("/antivenom/")
+def antivenom_slash_redirect():
+    return redirect("/antivenom", code=301)
+
+
+@bp.route("/pricing/")
+def pricing_slash_redirect():
+    return redirect("/pricing", code=301)
+
+
+@bp.route("/seal/")
+def seal_slash_redirect():
+    return redirect("/seal", code=301)
+
+
+@bp.route("/marketplace/")
+def marketplace_slash_redirect():
+    return redirect("/marketplace", code=301)
+
+
 @bp.route("/seal")
 def seal_page():
     return render_template("seal.html")
@@ -1165,6 +1223,7 @@ _SITEMAP_XML_PATHS = (
     "/store/venom-security-review", "/rewards", "/venom",
     "/venom/pilot", "/venom/flagship", "/venom/review", "/triage", "/refunds", "/marketplace",
     "/buy", "/earn", "/guides", "/launch/partners", "/pitch", "/scan",
+    "/antivenom", "/partners",
     # Storefront product pages linked from /store (each returns 200).
     "/store/parahelion", "/store/avs-tranching", "/store/bridge-optimizer",
     "/store/clmm-manager", "/store/credit-underwriting",
@@ -1186,6 +1245,12 @@ def sitemap_xml():
     from flask import Response
 
     root = request.url_root.rstrip("/")
+    # Deliberately NOT listed: the 32 /products/<slug> detail pages.
+    # They are thin stubs and /store carries the overlapping catalog;
+    # sitemap-listing them risks a quality drag (senior scope decision
+    # 2026-12-25, revising SEO audit finding A1). Every path in
+    # _SITEMAP_XML_PATHS is asserted against the route table by
+    # tests/pytest/test_sitemap_truth.py.
     urls = "".join(
         f"<url><loc>{root}{path}</loc></url>" for path in _SITEMAP_XML_PATHS
     )

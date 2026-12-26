@@ -19,6 +19,7 @@ route is a 404.
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from flask import Blueprint, abort, current_app, jsonify, render_template, request, send_file
@@ -59,6 +60,17 @@ def _view(product: dict) -> dict:
     if "price_display" not in view:
         view["price_display"] = f"${view['price_usd']}"
         view["price_qualifier"] = "USD · one-time"
+    # Numeric price for the Product JSON-LD, derived from the price
+    # string the page itself prints ("$9,500", "$112,000/yr"). Only a
+    # plain dollar figure qualifies; anything else (including every
+    # price-hidden product) gets no Offer price at all.
+    view["schema_price"] = None
+    if not view["hide_price"]:
+        _price_match = re.fullmatch(
+            r"\$([\d,]+)(?:/yr)?", view.get("price_display") or ""
+        )
+        if _price_match:
+            view["schema_price"] = int(_price_match.group(1).replace(",", ""))
     view["badges_resolved"] = [
         {"key": key, **storefront.BADGES[key]}
         for key in view.get("badges", ())
