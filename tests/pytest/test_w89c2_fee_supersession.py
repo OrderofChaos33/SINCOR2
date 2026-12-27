@@ -63,7 +63,7 @@ def _mk_agent(agent_id, wallet=None, origin="external"):
 def _flagged_proof():
     """Create a flagged settlement; returns (poster_key, task_id, proof)."""
     poster_key = _mk_agent("ext-poster", origin="external")
-    _mk_agent("ext-worker", origin="external")
+    worker_key = _mk_agent("ext-worker", origin="external")
     task = create_task("gig", bounty_axm=10.0, poster_id="ext-poster")
     task_id = task["task_id"]
     fabric = get_fabric()
@@ -82,10 +82,19 @@ def _flagged_proof():
     # Audit fix 3d: settle bound (the verification gate requires it),
     # then stamp the historical unbound verdict — the fee-supersession
     # flow serves stored records, including pre-gate ones.
+    # Settlement accountability (2026-12-27): the winner's task-bound
+    # content signature is mandatory too.
+    from sincor2.dispute_evidence import (
+        content_binding_message, hash_deliverable)
+    _deliverable = {"work_product": "completed deliverable"}
+    _sig = worker_key.sign_message(encode_defunct(text=(
+        content_binding_message(task_id, hash_deliverable(_deliverable))
+    ))).signature
     proof = submit_proof(
         task_id, "ext-worker", receipt,
-        deliverable={"work_product": "completed deliverable"},
-        deliverable_uri="https://example.com/deliverable")
+        deliverable=_deliverable,
+        deliverable_uri="https://example.com/deliverable",
+        content_binding_sig="0x" + bytes(_sig).hex())
     from sincor2.wash_guard import assess_settlement
     verdict = assess_settlement(
         fabric.tasks[task_id], "ext-worker", content_bound=False,

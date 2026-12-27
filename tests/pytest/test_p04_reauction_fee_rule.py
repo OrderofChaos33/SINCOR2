@@ -53,6 +53,22 @@ _BOUND_PROOF = {
 }
 
 
+def _bound_proof(task_id, key):
+    """_BOUND_PROOF plus the winner's task-bound content signature
+    (mandatory at settlement since the 2026-12-27 accountability
+    order)."""
+    from eth_account.messages import encode_defunct
+
+    from sincor2.dispute_evidence import (
+        content_binding_message, hash_deliverable)
+    deliverable = _BOUND_PROOF["deliverable"]
+    message = content_binding_message(
+        task_id, hash_deliverable(deliverable))
+    sig = key.sign_message(encode_defunct(text=message)).signature
+    return {**_BOUND_PROOF,
+            "content_binding_sig": "0x" + bytes(sig).hex()}
+
+
 @pytest.fixture(autouse=True)
 def _isolated_state(monkeypatch, tmp_path):
     """Hermetic KYA + fabric + fee-ledger state per test."""
@@ -205,7 +221,8 @@ def test_settlement_of_relisted_task_books_fee(_isolated_state, monkeypatch):
                    relist_count=1)
 
     result = submit_proof("task-relisted-1", "reauction-agent-1",
-                          "0x" + "ab" * 16, **_BOUND_PROOF)
+                          "0x" + "ab" * 16,
+                          **_bound_proof("task-relisted-1", key))
     assert result is not None
     assert get_fabric().tasks["task-relisted-1"]["state"] == "settled"
 
@@ -224,7 +241,8 @@ def test_settlement_of_relisted_task_flag_off_books_nothing(_isolated_state):
                    relist_count=1)
 
     result = submit_proof("task-relisted-2", "reauction-agent-2",
-                          "0x" + "cd" * 16, **_BOUND_PROOF)
+                          "0x" + "cd" * 16,
+                          **_bound_proof("task-relisted-2", key))
     assert result is not None
     assert get_fabric().tasks["task-relisted-2"]["state"] == "settled"
     # Scoped to the re-auction namespace: the settle-fee bridge (PR #756)
@@ -243,7 +261,8 @@ def test_settlement_of_first_auction_task_books_nothing(_isolated_state,
                    relist_count=0)
 
     result = submit_proof("task-first-1", "reauction-agent-3",
-                          "0x" + "ef" * 16, **_BOUND_PROOF)
+                          "0x" + "ef" * 16,
+                          **_bound_proof("task-first-1", key))
     assert result is not None
     assert get_fabric().tasks["task-first-1"]["state"] == "settled"
     # Scoped to the re-auction namespace: the settle-fee bridge (PR #756)

@@ -193,6 +193,62 @@ def verify_deliverable_content(
     return True
 
 
+def content_binding_message(task_id: str, deliverable_hash: str) -> str:
+    """Canonical EIP-191 message for a task-bound content binding.
+
+    Settlement accountability (Court order, 2026-12-27): the winner
+    signs the deliverable content hash AND the task id, so a signature
+    minted for one task's deliverable can never be replayed to settle
+    a different task.  The legacy binding signed the deliverable hash
+    alone; the settlement gate now requires this task-bound form.
+    """
+    return "|".join([
+        "SINCOR-DELIVERABLE", str(task_id),
+        str(deliverable_hash).strip().lower()])
+
+
+def verify_content_binding_sig_bound(
+    evidence: DisputeEvidence,
+    agent_wallet: str,
+    task_id: str,
+) -> bool:
+    """Verify a MANDATORY task-bound content-binding signature.
+
+    Fail closed on every gap (settlement accountability, Court order
+    2026-12-27): a missing signature, a missing/non-address registered
+    wallet, or a signature that does not recover to the winner's
+    registered wallet all raise ``ValueError`` — there is no
+    "unverifiable, not invalid" pass at the settlement gate.  The
+    signed message is :func:`content_binding_message` (deliverable
+    hash + task id).
+    """
+    sig = (evidence.content_binding_sig or "").strip()
+    if not sig:
+        raise ValueError(
+            "content_binding_sig is required at settlement: the winner "
+            "must sign the deliverable hash and task id")
+    wallet = str(agent_wallet or "").strip()
+    if not (wallet.startswith("0x") and len(wallet) == 42):
+        raise ValueError(
+            "content_binding_sig cannot be verified: the winner has "
+            "no registered wallet address to verify against")
+    from eth_account import Account
+    from eth_account.messages import encode_defunct
+    from sincor2.sig_canonical import require_low_s
+
+    message = encode_defunct(
+        text=content_binding_message(task_id, evidence.deliverable_hash))
+    try:
+        require_low_s(sig)  # reject (r, n-s) malleation twins
+        signer = Account.recover_message(message, signature=sig)
+    except Exception as err:  # noqa: BLE001 - any recovery failure rejects
+        raise ValueError(f"content_binding_sig does not recover: {err}")
+    if signer.lower() != wallet.lower():
+        raise ValueError(
+            "content_binding_sig signer does not match the agent wallet")
+    return True
+
+
 def verify_content_binding_sig(
     evidence: DisputeEvidence,
     agent_wallet: str,

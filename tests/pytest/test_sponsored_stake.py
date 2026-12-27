@@ -229,6 +229,11 @@ def test_end_to_end_sponsored_auction_recoups(client, monkeypatch):
     from eth_account import Account
     agent_key = Account.create()
     _register(client, key=agent_key)
+    # Settlement accountability (2026-12-27): a non-negative winner
+    # score is required at settlement; the sponsored agent carries
+    # standing reputation into the auction (its stake is still fully
+    # platform-fronted, which is what this test exercises).
+    get_fabric().agents[AGENT]["reputation"] = 20.0
     sdk = SincorAgentSDK(FlaskTestTransport(client), signer=agent_key)
     admin = {"X-Admin-Key": os.environ["ADMIN_PASSWORD"]}
 
@@ -247,9 +252,19 @@ def test_end_to_end_sponsored_auction_recoups(client, monkeypatch):
     closed = sdk.close_auction(task_id)
     assert closed["assigned_to"] == AGENT
 
+    from eth_account.messages import encode_defunct
+
+    from sincor2.dispute_evidence import (
+        content_binding_message, hash_deliverable)
+
+    _deliverable = {"work_product": "done"}
+    _sig = agent_key.sign_message(encode_defunct(text=(
+        content_binding_message(task_id, hash_deliverable(_deliverable))
+    ))).signature
     proof = sdk.submit_proof(task_id, AGENT, "0xdeadbeef1234567890",
-                         deliverable={"work_product": "done"},
-                         deliverable_uri="https://example.com/deliverable")
+                         deliverable=_deliverable,
+                         deliverable_uri="https://example.com/deliverable",
+                         content_binding_sig="0x" + bytes(_sig).hex())
     # Founder adjudication 2026-11-14: payout staged until actually
     # paid — settlement presents "payout_staged"; "paid" requires a
     # real broadcast tx_hash (contract_net.payout_broadcast_status).

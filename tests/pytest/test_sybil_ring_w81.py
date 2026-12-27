@@ -57,6 +57,23 @@ _BOUND_PROOF = {
     "deliverable_uri": "https://example.com/deliverable",
 }
 
+# Settlement accountability (2026-12-27): the winner's task-bound
+# content signature is mandatory at settlement.  Keys minted by the
+# helpers are retained here so proofs can be signed by the winner.
+_KEYS = {}
+
+
+def _bound_proof(task_id, winner_id):
+    from sincor2.dispute_evidence import (
+        content_binding_message, hash_deliverable)
+    deliverable = _BOUND_PROOF["deliverable"]
+    message = content_binding_message(
+        task_id, hash_deliverable(deliverable))
+    sig = _KEYS[winner_id].sign_message(
+        encode_defunct(text=message)).signature
+    return {**_BOUND_PROOF,
+            "content_binding_sig": "0x" + bytes(sig).hex()}
+
 
 @pytest.fixture(autouse=True)
 def _isolated_state(monkeypatch):
@@ -127,11 +144,13 @@ def _burst_ring(n_workers: int = 3):
     """Mint a poster + n_workers, each on a distinct wallet, in one burst."""
     poster_key = Account.create()
     _register("ring-poster", poster_key)
+    _KEYS["ring-poster"] = poster_key
     workers = []
     for i in range(n_workers):
         key = Account.create()
         aid = f"ring-w{i}"
         _register(aid, key)
+        _KEYS[aid] = key
         workers.append(aid)
     return "ring-poster", workers
 
@@ -211,7 +230,8 @@ def test_ring_established_poster_flag_only_not_blocked():
     winner = workers[0]
 
     _assigned_task_as("task-ring-est", winner, poster)
-    proof = submit_proof("task-ring-est", winner, "0x" + "cd" * 16, **_BOUND_PROOF)
+    proof = submit_proof("task-ring-est", winner, "0x" + "cd" * 16,
+                         **_bound_proof("task-ring-est", winner))
     assert proof["status"] == "payout_staged"
     sybil = proof["payout"].get("sybil") or {}
     assert sybil.get("flagged") is True
@@ -230,7 +250,8 @@ def test_ring_reputation_escape_hatch():
     get_fabric().agents[winner]["reputation"] = 5.0
 
     _assigned_task_as("task-ring-3", winner, poster)
-    proof = submit_proof("task-ring-3", winner, "0x" + "ef" * 16, **_BOUND_PROOF)
+    proof = submit_proof("task-ring-3", winner, "0x" + "ef" * 16,
+                         **_bound_proof("task-ring-3", winner))
     assert proof["status"] == "payout_staged"
     verdict = quarantine_check(winner, task_id="task-ring-3")
     assert verdict["quarantined"] is False
@@ -355,6 +376,7 @@ def test_ring_legit_multiwallet_under_cohort_size_clean():
     _register("honest-a", ka)
     _register("honest-b", kb)
     _register("honest-poster", Account.create())
+    _KEYS["honest-a"] = ka
     fabric = get_fabric()
     fabric.agents["honest-poster"]["reputation"] = 3.0
     # The poster registered long before the pair: not part of the burst.
@@ -363,7 +385,8 @@ def test_ring_legit_multiwallet_under_cohort_size_clean():
 
     assert _burst_cohort("honest-a") == ["honest-a", "honest-b"]
     _assigned_task_as("task-ring-4", "honest-a", "honest-poster")
-    proof = submit_proof("task-ring-4", "honest-a", "0x" + "12" * 16, **_BOUND_PROOF)
+    proof = submit_proof("task-ring-4", "honest-a", "0x" + "12" * 16,
+                         **_bound_proof("task-ring-4", "honest-a"))
     assert proof["status"] == "payout_staged"
     assert "sybil" not in proof["payout"]
 
@@ -381,8 +404,10 @@ def test_ring_staggered_registrations_break_the_burst():
         fabric.agents[aid]["registered_at"] = now - i * (SYBIL_BURST_WINDOW_MS + 60_000)
 
     assert _burst_cohort("stagger-0") == ["stagger-0"]
+    _KEYS["stagger-0"] = keys[0]
     _assigned_task_as("task-ring-5", "stagger-0", "stagger-1")
-    proof = submit_proof("task-ring-5", "stagger-0", "0x" + "34" * 16, **_BOUND_PROOF)
+    proof = submit_proof("task-ring-5", "stagger-0", "0x" + "34" * 16,
+                         **_bound_proof("task-ring-5", "stagger-0"))
     assert proof["status"] == "payout_staged"
     assert "sybil" not in proof["payout"]
 
@@ -518,7 +543,8 @@ def test_ring_residual_poster_farming_costs_real_work():
     assert verdict["ring"]["poster_low_reputation"] is False
     assert verdict["quarantined"] is False
     assert verdict["ring"]["ring_shaped"] is True
-    proof = submit_proof("task-ring-farm", winner, "0x" + "ab" * 16, **_BOUND_PROOF)
+    proof = submit_proof("task-ring-farm", winner, "0x" + "ab" * 16,
+                         **_bound_proof("task-ring-farm", winner))
     assert proof["status"] == "payout_staged"
     assert (proof["payout"].get("sybil") or {}).get("ring") is not None
 

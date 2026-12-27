@@ -164,17 +164,49 @@ def test_winner_selected_by_highest_score_not_lowest_price(tmp_path):
 def test_payout_amount_equals_winning_bid_axm(tmp_path):
     """Proof settlement pays winning_bid_axm verbatim into payout_axm."""
     client = _mk_client(tmp_path)
-    task_id, body = _full_round(client, [
-        ("cnp4-p1", 1.0, 300), ("cnp4-p2", 2.5, 300),
-    ])
+    # Settlement accountability (2026-12-27): settlement requires a
+    # non-negative winner score and the winner's task-bound content
+    # signature.  The round is driven inline so the winner carries
+    # standing reputation into its reveal-time score; the price
+    # assertions below are unchanged.
+    from bid_testkit import key_for
+    from eth_account.messages import encode_defunct
+
+    from sincor2.dispute_evidence import (
+        content_binding_message, hash_deliverable)
+
+    for agent_id in ("cnp4-p1", "cnp4-p2"):
+        _register(client, agent_id)
+    get_fabric().agents["cnp4-p1"]["reputation"] = 20.0
+    task_id = _sealed_task(client)
+    nonces = {}
+    for i, (agent_id, bid_axm) in enumerate(
+            (("cnp4-p1", 1.0), ("cnp4-p2", 2.5))):
+        nonce = f"{i + 1:02x}" * 32
+        nonces[agent_id] = nonce
+        assert _commit(client, task_id, agent_id, bid_axm,
+                       nonce).status_code == 201
+    get_fabric().tasks[task_id]["commit_deadline"] = _now_ms() - 1000
+    for agent_id, bid_axm in (("cnp4-p1", 1.0), ("cnp4-p2", 2.5)):
+        r = _reveal(client, task_id, agent_id, bid_axm,
+                    nonces[agent_id], est=300)
+        assert r.status_code == 201, r.get_json()
+    get_fabric().tasks[task_id]["reveal_deadline"] = _now_ms() - 1
+    body = client.post(f"/v1/a2a/tasks/{task_id}/close").get_json()
+    assert body["state"] == "assigned", body
     assert body["winning_bid_axm"] == 1.0
+    _deliverable = {"work_product": "done"}
+    _sig = key_for("cnp4-p1").sign_message(encode_defunct(text=(
+        content_binding_message(task_id, hash_deliverable(_deliverable))
+    ))).signature
     r = client.post(
         "/v1/a2a/proofs",
         json={"task_id": task_id, "agent_id": "cnp4-p1",
               "receipt_hash": "0x" + "ab" * 32,
               # Audit fix 3d: content-bound deliverable for the gate.
-              "deliverable": {"work_product": "done"},
-              "deliverable_uri": "https://example.com/deliverable"},
+              "deliverable": _deliverable,
+              "deliverable_uri": "https://example.com/deliverable",
+              "content_binding_sig": "0x" + bytes(_sig).hex()},
     )
     assert r.status_code == 202, r.get_json()
     task = get_fabric().tasks[task_id]

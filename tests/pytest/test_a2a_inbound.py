@@ -292,6 +292,25 @@ def test_close_auction_assigns_lowest_composite(client):
         "capability_tags": ["deal-scoring"],
         "rpc_callback": "https://b.example/rpc",
     })
+    # Settlement accountability (2026-12-27): settlement now requires
+    # a non-negative winner score and the winner's task-bound content
+    # signature against its registered wallet.  Give "fast" a wallet
+    # and enough reputation for its composite bid score (computed at
+    # bid time) to be positive — ordering is unchanged, slow's score
+    # stays far lower.
+    from eth_account import Account
+    from eth_account.messages import encode_defunct
+
+    from sincor2.a2a_inbound import get_fabric
+    from sincor2.dispute_evidence import (
+        content_binding_message, hash_deliverable)
+
+    fast_key = Account.create()
+    fabric = get_fabric()
+    with fabric.lock:
+        fabric.agents["fast"]["wallet"] = fast_key.address
+        fabric.agents["fast"]["reputation"] = 20.0
+
     task = client.post(
         "/v1/a2a/tasks",
         # Signed: the anti-gaming guards reject bids on anonymous
@@ -306,14 +325,16 @@ def test_close_auction_assigns_lowest_composite(client):
     })
     assigned = close_auction(task["task_id"])
     if assigned and assigned.get("state") != "assigned":
-        from sincor2.a2a_inbound import get_fabric
-
         fabric = get_fabric()
         with fabric.lock:
             fabric.tasks[task["task_id"]]["auction_closes_at"] = 0
         assigned = close_auction(task["task_id"])
     assert assigned["assigned_to"] == "fast"
 
+    _deliverable = {"work_product": "deal scored"}
+    _sig = fast_key.sign_message(encode_defunct(text=(
+        content_binding_message(
+            task["task_id"], hash_deliverable(_deliverable))))).signature
     proof = client.post(
         "/v1/a2a/proofs",
         json={
@@ -321,8 +342,9 @@ def test_close_auction_assigns_lowest_composite(client):
             "agent_id": "fast",
             "receipt_hash": "0x" + "ab" * 32,
             # Audit fix 3d: content-bound deliverable for the gate.
-            "deliverable": {"work_product": "deal scored"},
+            "deliverable": _deliverable,
             "deliverable_uri": "https://example.com/deliverable",
+            "content_binding_sig": "0x" + bytes(_sig).hex(),
         },
     )
     assert proof.status_code == 202

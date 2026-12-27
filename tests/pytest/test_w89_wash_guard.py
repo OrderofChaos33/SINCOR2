@@ -50,6 +50,9 @@ def iso(tmp_path, monkeypatch):
     reset_fabric()
 
 
+_KEYS = {}
+
+
 def _mk_agent(agent_id, wallet=None, origin="external"):
     fabric = get_fabric()
     key = Account.create()
@@ -61,8 +64,28 @@ def _mk_agent(agent_id, wallet=None, origin="external"):
         "wallet": wallet or key.address,
         "origin": origin,
     }
+    _KEYS[agent_id] = key
     stake_ledger().deposit(agent_id, 100 * ONE_AXM)
     return key
+
+
+def _bound_proof(task_id, winner_id, deliverable=None, deliverable_uri=None):
+    """Bound proof kwargs with the winner's task-bound content
+    signature (mandatory at settlement since the 2026-12-27
+    accountability order)."""
+    from sincor2.dispute_evidence import (
+        content_binding_message, hash_deliverable)
+    if deliverable is None:
+        deliverable = _BOUND_PROOF["deliverable"]
+    message = content_binding_message(
+        task_id, hash_deliverable(deliverable))
+    sig = _KEYS[winner_id].sign_message(
+        encode_defunct(text=message)).signature
+    return {
+        "deliverable": deliverable,
+        "deliverable_uri": deliverable_uri or _BOUND_PROOF["deliverable_uri"],
+        "content_binding_sig": "0x" + bytes(sig).hex(),
+    }
 
 
 def _mk_assigned_task(poster_id, winner_id, bounty=10.0, assigned_ago_ms=5_000):
@@ -147,12 +170,18 @@ def test_wash_caught_and_settlement_not_bricked(iso):
 
 
 def test_internal_winner_exempt(iso):
-    _mk_agent("sincor-liveness-01", origin="internal")
+    # Settlement accountability (2026-12-27): liveness agents can no
+    # longer win work tasks at all (mandate), so the internal winner
+    # here is a non-liveness internal agent — the wash exemption keys
+    # on the winner's origin == "internal", which is what this test
+    # exercises.
+    _mk_agent("sincor-ops-01", origin="internal")
     _mk_agent("ext-poster", origin="external")
-    task_id = _mk_assigned_task("ext-poster", "sincor-liveness-01",
+    task_id = _mk_assigned_task("ext-poster", "sincor-ops-01",
                                assigned_ago_ms=5_000)
-    _add_bid(task_id, "sincor-liveness-01")  # sole bidder + instant, but internal
-    proof = submit_proof(task_id, "sincor-liveness-01", "0x" + "cd" * 32, **_BOUND_PROOF)
+    _add_bid(task_id, "sincor-ops-01")  # sole bidder + instant, but internal
+    proof = submit_proof(task_id, "sincor-ops-01", "0x" + "cd" * 32,
+                         **_bound_proof(task_id, "sincor-ops-01"))
     verdict = proof.get("wash_anomaly") or {}
     assert verdict.get("anomalous") is False
     assert verdict.get("exempt") is True
@@ -167,7 +196,8 @@ def test_legit_external_competitive_clean(iso):
                                assigned_ago_ms=60_000)  # 60s: real work time, not stale
     for w in ("worker-a", "worker-b", "worker-c"):
         _add_bid(task_id, w)
-    proof = submit_proof(task_id, "worker-a", "0x" + "ef" * 32, **_BOUND_PROOF)
+    proof = submit_proof(task_id, "worker-a", "0x" + "ef" * 32,
+                         **_bound_proof(task_id, "worker-a"))
     verdict = proof.get("wash_anomaly") or {}
     assert verdict.get("anomalous") is False
 
@@ -179,8 +209,9 @@ def test_legit_external_bound_deliverable_clean(iso):
     _add_bid(task_id, "ext-worker")  # sole + instant, but BOUND
     proof = submit_proof(
         task_id, "ext-worker", "0x" + "12" * 32,
-        deliverable="real work output",
-        deliverable_uri="ipfs://bafyworkoutput",
+        **_bound_proof(task_id, "ext-worker",
+                       deliverable="real work output",
+                       deliverable_uri="ipfs://bafyworkoutput"),
     )
     verdict = proof.get("wash_anomaly") or {}
     assert verdict.get("anomalous") is False
@@ -188,15 +219,23 @@ def test_legit_external_bound_deliverable_clean(iso):
 
 
 def test_self_deal_wallet_flags_alone(iso):
-    shared = "0x" + "99" * 20
+    # Settlement accountability (2026-12-27): the winner must sign the
+    # task-bound content binding with the key behind its registered
+    # wallet — here poster and winner share ONE wallet (the self-deal
+    # under test), so both records point at one account whose key
+    # signs the proof.
+    shared_acct = Account.create()
+    shared = shared_acct.address
     _mk_agent("poster-self", wallet=shared, origin="external")
     _mk_agent("worker-self", wallet=shared, origin="external")
+    _KEYS["worker-self"] = shared_acct
     task_id = _mk_assigned_task("poster-self", "worker-self",
                                assigned_ago_ms=60_000)  # 60s: not instant, not stale
     _add_bid(task_id, "worker-self")
     _add_bid(task_id, "other-bidder")
     _mk_agent("other-bidder", origin="external")
-    proof = submit_proof(task_id, "worker-self", "0x" + "34" * 32, **_BOUND_PROOF)
+    proof = submit_proof(task_id, "worker-self", "0x" + "34" * 32,
+                         **_bound_proof(task_id, "worker-self"))
     verdict = proof.get("wash_anomaly") or {}
     assert verdict.get("anomalous") is True
     assert "self_deal_wallet" in {s["name"] for s in verdict["signals"]}
@@ -314,22 +353,35 @@ class _FakeEvent:
 
 
 def test_false_positive_analysis_engine_traffic(iso):
-    """Realistic engine-pattern traffic: internal winners, fast settles,
-    bare receipts -> zero flags.  This is the FP analysis as an executable
-    assertion."""
+    """Engine-pattern traffic after the 2026-12-27 accountability
+    order: the pattern this FP analysis was written for (activity
+    engine posting work tasks, liveness agents winning them) can no
+    longer settle at all — the settlement gate refuses it by mandate
+    (engine-posted task; liveness winner on a work task) and the two
+    identities are court-sanctioned.  The FP question is moot: zero
+    settlements, zero flags, zero payouts from this shape, forever.
+    (The audit found 4,573 such settlements behind the old premise
+    that the engine's settlement record was its deliverable.)"""
     _mk_agent("sincor-liveness-01", origin="internal")
     _mk_agent("sincor-liveness-02", origin="internal")
     _mk_agent("axm-activity-engine", origin="internal")
     flags = 0
+    settled = 0
     for i in range(12):
         winner = "sincor-liveness-01" if i % 2 == 0 else "sincor-liveness-02"
         task_id = _mk_assigned_task("axm-activity-engine", winner,
                                    assigned_ago_ms=30_000)
         _add_bid(task_id, "sincor-liveness-01")
         _add_bid(task_id, "sincor-liveness-02")
-        proof = submit_proof(task_id, winner, "0x" + f"{i:02x}" * 32, **_BOUND_PROOF)
-        if (proof.get("wash_anomaly") or {}).get("anomalous"):
+        with pytest.raises(PermissionError):
+            submit_proof(task_id, winner, "0x" + f"{i:02x}" * 32,
+                         **_bound_proof(task_id, winner))
+        fabric = get_fabric()
+        if fabric.tasks[task_id]["state"] == "settled":
+            settled += 1
+        if (fabric.tasks[task_id].get("wash_anomaly") or {}).get("anomalous"):
             flags += 1
+    assert settled == 0
     assert flags == 0
 
 
@@ -361,7 +413,8 @@ def _flagged_proof(iso_unused=None):
     # Audit fix 3d: settle bound (the gate requires it), then stamp the
     # historical unbound verdict — clearance serves stored records,
     # including pre-gate ones shaped exactly like this.
-    proof = submit_proof(task_id, "ext-worker", receipt, **_BOUND_PROOF)
+    proof = submit_proof(task_id, "ext-worker", receipt,
+                         **_bound_proof(task_id, "ext-worker"))
     _stamp_historical_unbound_verdict(task_id, proof, "ext-worker",
                                       receipt)
     assert (proof.get("wash_anomaly") or {}).get("anomalous") is True
@@ -422,7 +475,7 @@ def test_clearance_wrong_task_replay_resisted(iso):
                                  assigned_ago_ms=5_000)
     _add_bid(task_id_b, "ext-worker")
     proof_b = submit_proof(task_id_b, "ext-worker", "0x" + "cd" * 32,
-                           **_BOUND_PROOF)
+                           **_bound_proof(task_id_b, "ext-worker"))
     _stamp_historical_unbound_verdict(task_id_b, proof_b, "ext-worker",
                                       "0x" + "cd" * 32)
     assert (proof_b.get("wash_anomaly") or {}).get("anomalous") is True

@@ -126,7 +126,7 @@ _SAVE_STATE_KEYS = frozenset({
 _JOURNAL_RETAIN = 500
 _JOURNAL_GENESIS_DIGEST = hashlib.sha256(
     b"sincor2-bounty-pool-journal-v1").hexdigest()
-_JOURNAL_ACTIONS = ("fund", "allocate", "release", "spend")
+_JOURNAL_ACTIONS = ("fund", "allocate", "release", "spend", "reverse")
 
 
 def _journal_chain_extend(digest_hex: str, entry: Dict[str, Any]) -> str:
@@ -158,6 +158,13 @@ def _replay_totals(entries: List[Dict[str, Any]]):
         elif action == "spend":
             allocated -= amt
             spent += amt
+        elif action == "reverse":
+            # Clawback of a spend (settlement accountability, Court
+            # order 2026-12-27): the allocation left the "allocated"
+            # state at spend time, so only the spent total unwinds —
+            # the amount returns to available (funded - spent -
+            # allocated) exactly.
+            spent -= amt
         else:
             return None
     return funded, allocated, spent
@@ -1171,6 +1178,49 @@ class BountyPool:
             self._record("spend", amount_wei,
                          {"allocation_id": allocation_id,
                           "task_id": alloc.get("task_id")})
+            self._save()
+            return self._public_alloc(alloc)
+
+    def reverse_spend(self, allocation_id: str, *, reason: str = "",
+                      detail: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Reverse a spent allocation (clawback).
+
+        Terminal transition spent -> reversed: the amount returns to
+        the pool's available balance and the cumulative ``spent_wei``
+        counter is decremented, so ``available = funded - spent -
+        allocated`` reconciles exactly and ``verify_ledger()`` replays
+        the ``reverse`` journal entry against the record state.  The
+        original spend is never edited or deleted — the allocation
+        history gains a ``reversed`` entry and the journal gains a
+        ``reverse`` entry; the reversal is a new ledger fact, not a
+        rewrite (settlement accountability, Court order 2026-12-27).
+
+        Raises ``KeyError`` for an unknown allocation and
+        ``PoolError`` unless the allocation is currently spent.
+        """
+        allocation_id = str(allocation_id or "").strip()
+        with self._locked_txn():
+            self._raise_if_degraded()
+            alloc = self._allocations.get(allocation_id)
+            if alloc is None:
+                raise KeyError("unknown allocation")
+            if alloc.get("state") != "spent":
+                raise PoolError(
+                    f"allocation is {alloc.get('state')}, not spent; "
+                    "only a spent allocation can be reversed")
+            amount_wei = int(alloc.get("amount_wei") or 0)
+            alloc["state"] = "reversed"
+            alloc["history"].append({
+                "state": "reversed", "at": _now_ms(),
+                "reason": str(reason or ""),
+                "detail": dict(detail or {}),
+            })
+            self._spent_wei -= amount_wei
+            entry_detail = {"allocation_id": allocation_id,
+                            "task_id": alloc.get("task_id"),
+                            "reason": str(reason or "")}
+            entry_detail.update(dict(detail or {}))
+            self._record("reverse", amount_wei, entry_detail)
             self._save()
             return self._public_alloc(alloc)
 

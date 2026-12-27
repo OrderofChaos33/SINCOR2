@@ -88,10 +88,26 @@ def _add_bid(task_id, agent_id):
 
 # Audit fix 3d migration: settlements bind their deliverable so the
 # deterministic verification gate passes (bare receipts now hold).
+# Settlement accountability (2026-12-27): the winner's task-bound
+# content signature is also mandatory — _bound_proof signs the
+# deliverable hash + task id with the key behind the winner's
+# registered wallet (in the self-deal PoC that is the poster's key:
+# poster and worker share one wallet, which is the point).
 _BOUND_PROOF = {
     "deliverable": {"work_product": "completed deliverable"},
     "deliverable_uri": "https://example.com/deliverable",
 }
+
+
+def _bound_proof(task_id, key):
+    from sincor2.dispute_evidence import (
+        content_binding_message, hash_deliverable)
+    deliverable = _BOUND_PROOF["deliverable"]
+    message = content_binding_message(
+        task_id, hash_deliverable(deliverable))
+    sig = key.sign_message(encode_defunct(text=message)).signature
+    return {**_BOUND_PROOF,
+            "content_binding_sig": "0x" + bytes(sig).hex()}
 
 
 def _stamp_historical_unbound_verdict(task_id, proof, winner, receipt):
@@ -190,7 +206,8 @@ def test_selfdeal_clearance_refused_post_settle(iso):
     flag stays anomalous=True."""
     poster_key, task_id = _shared_wallet_poc()
     receipt = "0x" + "cd" * 32
-    proof = submit_proof(task_id, "c1-worker", receipt, **_BOUND_PROOF)
+    proof = submit_proof(task_id, "c1-worker", receipt,
+                         **_bound_proof(task_id, poster_key))
     proof_id = proof["proof_id"]
     fabric = get_fabric()
     stamp = fabric.tasks[task_id]["wash_anomaly"]
@@ -212,7 +229,8 @@ def test_selfdeal_refused_even_with_projected_fee(iso, tmp_path, monkeypatch):
                         tmp_path / "ledger.jsonl")
     poster_key, task_id = _shared_wallet_poc()
     receipt = "0x" + "ef" * 32
-    proof = submit_proof(task_id, "c1-worker", receipt, **_BOUND_PROOF)
+    proof = submit_proof(task_id, "c1-worker", receipt,
+                         **_bound_proof(task_id, poster_key))
     proof_id = proof["proof_id"]
     fabric = get_fabric()
     with fabric.lock:
@@ -237,14 +255,15 @@ def test_non_selfdeal_clearance_keeps_wash_history(iso, tmp_path, monkeypatch):
     monkeypatch.setattr(treasury_inflow, "_LEDGER_PATH",
                         tmp_path / "ledger.jsonl")
     poster_key = _mk_agent("c1-ns-poster", origin="external")
-    _mk_agent("c1-ns-worker", origin="external")
+    worker_key = _mk_agent("c1-ns-worker", origin="external")
     task_id = _mk_assigned_task("c1-ns-poster", "c1-ns-worker",
                                assigned_ago_ms=5_000)
     _add_bid(task_id, "c1-ns-worker")  # sole bidder, instant
     receipt = "0x" + "12" * 32
     # Audit fix 3d: settle bound, then stamp the historical unbound
     # verdict — the clearable flag class clearance exists to serve.
-    proof = submit_proof(task_id, "c1-ns-worker", receipt, **_BOUND_PROOF)
+    proof = submit_proof(task_id, "c1-ns-worker", receipt,
+                         **_bound_proof(task_id, worker_key))
     _stamp_historical_unbound_verdict(task_id, proof, "c1-ns-worker",
                                       receipt)
     proof_id = proof["proof_id"]

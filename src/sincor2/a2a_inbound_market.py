@@ -75,6 +75,7 @@ from sincor2.dispute_evidence import (
     evidence_to_dict,
     validate_dispute_evidence,
     verify_content_binding_sig,
+    verify_content_binding_sig_bound,
     verify_deliverable_content,
 )
 # Grandfathered plaintext scoring for non-sealed tasks (pre-shim clients).
@@ -724,6 +725,17 @@ def create_task(skill: str, tags: Optional[List[str]] = None, bounty_axm: float 
     skill = str(skill or "").strip().lower()
     if not skill:
         raise ValueError("skill is required")
+    # Settlement accountability (Court order, 2026-12-27): a sanctioned
+    # poster is suspended from the marketplace settlement path and may
+    # not post tasks at all — a task that cannot settle must not be
+    # listed as if it could.
+    if poster_id:
+        from sincor2 import agent_sanctions as _sanctions
+        if _sanctions.is_sanctioned(str(poster_id)):
+            raise PermissionError(
+                "task posting refused: poster %s is sanctioned "
+                "(suspended from the marketplace settlement path; "
+                "reinstatement is Court's action only)" % poster_id)
     bounty = float(bounty_axm)
     if bounty <= 0 or bounty > 10000:
         raise ValueError("bounty_axm out of range")
@@ -1338,6 +1350,16 @@ def close_auction(task_id: str) -> Optional[Dict[str, Any]]:
             # candidates are skipped (they become ordinary losers).
             winner = None
             for cand in ranked:
+                # Settlement accountability (Court order, 2026-12-27):
+                # a sanctioned agent cannot win a task — skip it in
+                # the winner walk (it remains an ordinary loser for
+                # stake purposes).
+                from sincor2 import agent_sanctions as _sanctions
+                if _sanctions.is_sanctioned(str(cand.get("agent_id"))):
+                    logger.info(
+                        "sanctioned candidate %s skipped in winner "
+                        "walk for task %s", cand.get("agent_id"), task_id)
+                    continue
                 try:
                     cand_bid_axm = float(cand.get("bid_axm") or 0)
                 except (TypeError, ValueError):
@@ -1944,6 +1966,17 @@ def submit_proof(task_id: str, agent_id: str, receipt_hash: str,
     record) is refused: the settlement's own paperwork is not the
     task's work product.  "Settled" therefore now guarantees a real,
     retrievable deliverable whose hash matches the record.
+
+    Settlement accountability protocols (Court order, 2026-12-27,
+    second half of the same order): sanctioned agents (winner or
+    poster) are refused; agent-class mandate rules are enforced
+    (activity-engine tasks never settle, liveness agents win only
+    liveness tasks); a winner with a negative score cannot settle;
+    the content-binding signature is mandatory and task-bound (the
+    winner signs the deliverable hash + task id, verified against its
+    registered wallet); and a standing 1-in-N sample of settlements
+    is flagged into the deep-audit queue
+    (:mod:`sincor2.settlement_audit`).
     """
     receipt_hash = str(receipt_hash or "").strip()
     if not receipt_hash.startswith("0x") or len(receipt_hash) < 10:
@@ -1979,6 +2012,24 @@ def submit_proof(task_id: str, agent_id: str, receipt_hash: str,
                 deliverable, expected_hash=bound.deliverable_hash)
         else:
             require_persisted_deliverable(bound.deliverable_hash)
+    # Settlement accountability gate (Court order, 2026-12-27, after
+    # the audit proved the Dec 23-27 settlements were the activity
+    # engine's own bookkeeping): the winner-side checks that need no
+    # task record run BEFORE any state is touched — a sanctioned
+    # winner is refused outright, and an activity-engine identity can
+    # never settle a work task.  The task-bound checks (poster
+    # sanction/class, winner class vs task, negative score, mandatory
+    # task-bound content signature) run under the fabric lock below.
+    from sincor2 import agent_sanctions as _sanctions
+    if _sanctions.is_sanctioned(agent_id):
+        raise PermissionError(
+            "settlement refused: agent %s is sanctioned (suspended "
+            "from the marketplace settlement path; reinstatement is "
+            "Court's action only)" % agent_id)
+    if _sanctions.agent_class(agent_id) == "activity-engine":
+        raise PermissionError(
+            "settlement refused: activity-engine agents cannot "
+            "settle work tasks (mandate, Court order 2026-12-27)")
     fabric = get_fabric()
     # Anti-sybil payout gate (2026-10-08, W-81 rework): a shared-wallet
     # cluster of >= 3 identities, any tombstoned cluster member, or a
@@ -2017,10 +2068,58 @@ def submit_proof(task_id: str, agent_id: str, receipt_hash: str,
         agent = fabric.agents.get(agent_id) or {}
         amount = float(task.get("winning_bid_axm") or task.get("bounty_axm") or 0)
         wallet = str(agent.get("wallet") or agent_id)
-        if bound is not None and bound.content_binding_sig:
-            # Fail closed on forged attribution: a bound signature must
-            # recover to the agent's registered wallet.
-            verify_content_binding_sig(bound, wallet)
+        # Settlement accountability gate, task-bound half (Court
+        # order, 2026-12-27).  Every check fails closed, before any
+        # state mutates:
+        # * a sanctioned poster cannot have a task settled, and a
+        #   sanctioned winner cannot be paid (re-checked under the
+        #   lock; the pre-lock check above is the fast path);
+        # * mandate by agent class: activity-engine posters' tasks
+        #   never settle, and liveness agents may win only liveness
+        #   tasks — never work tasks;
+        # * a winner whose score is negative (the winning bid's
+        #   recorded score, or a negative reputation) cannot settle;
+        # * the content-binding signature is MANDATORY and task-bound:
+        #   the winner must have signed the deliverable hash + this
+        #   task's id with the key behind its registered wallet.
+        poster_id = str(task.get("poster_id") or "")
+        if _sanctions.is_sanctioned(agent_id):
+            raise PermissionError(
+                "settlement refused: agent %s is sanctioned" % agent_id)
+        if poster_id and _sanctions.is_sanctioned(poster_id):
+            raise PermissionError(
+                "settlement refused: poster %s is sanctioned" % poster_id)
+        if _sanctions.agent_class(poster_id) == "activity-engine":
+            raise PermissionError(
+                "settlement refused: tasks posted by the activity "
+                "engine cannot settle (mandate, Court order 2026-12-27)")
+        if (_sanctions.agent_class(agent_id) == "liveness"
+                and not _sanctions.is_liveness_task(task)):
+            raise PermissionError(
+                "settlement refused: liveness agents are restricted "
+                "to liveness proofs and cannot win work tasks "
+                "(mandate, Court order 2026-12-27)")
+        _winner_score = task.get("winner_score")
+        if (isinstance(_winner_score, (int, float))
+                and not isinstance(_winner_score, bool)
+                and float(_winner_score) < 0):
+            raise PermissionError(
+                "settlement refused: winner score is negative "
+                "(%s); negative-score winners cannot settle"
+                % _winner_score)
+        try:
+            _reputation = float(agent.get("reputation") or 0)
+        except (TypeError, ValueError):
+            _reputation = 0.0
+        if _reputation < 0:
+            raise PermissionError(
+                "settlement refused: winner reputation is negative "
+                "(%s); negative-score winners cannot settle"
+                % _reputation)
+        if bound is not None:
+            # Mandatory, task-bound, fail closed (missing sig, missing
+            # registered wallet, or signer mismatch all refuse).
+            verify_content_binding_sig_bound(bound, wallet, task_id)
         proof_id = "prf_" + uuid.uuid4().hex[:10]
         task["state"] = "proof_submitted"
         task["proof_id"] = proof_id
@@ -2186,6 +2285,28 @@ def submit_proof(task_id: str, agent_id: str, receipt_hash: str,
                 [s["name"] for s in _wash_verdict["signals"]])
     except Exception as err:  # guard must never brick settlement
         logger.warning("[WASH-GUARD] guard failed for %s: %s", task_id, err)
+    # Standing deep-audit sample (Court order, 2026-12-27): a
+    # deterministic 1-in-N sample of new settlements is flagged for
+    # full content review in the audit queue, so deliverables keep
+    # being opened after the fact — the Dec 23-27 fraud ran 4,573
+    # settlements before anyone looked at one.  Never bricks
+    # settlement; failures are logged loudly.
+    if receipt.get("ok"):
+        try:
+            from sincor2.settlement_audit import maybe_flag_settlement
+            _flagged = maybe_flag_settlement(
+                task_id=task_id, agent_id=agent_id,
+                poster_id=(task or {}).get("poster_id"),
+                deliverable_hash=(bound.deliverable_hash if bound else ""),
+                payout_axm=amount)
+            if _flagged:
+                logger.warning(
+                    "[SETTLEMENT-AUDIT] task %s flagged for deep "
+                    "content review (1-in-%s sample)",
+                    task_id, _flagged.get("sample_n"))
+        except Exception as err:
+            logger.warning(
+                "settlement audit flag failed for %s: %s", task_id, err)
     # Settle -> fee bridge (2026-11-28): a completed settlement books the
     # 500 bps platform fee as a pending ConversionLedger obligation. The
     # offchain settle plane produces no onchain Transfer for the fee
@@ -4387,6 +4508,74 @@ def attach_market_routes(bp: Blueprint) -> None:
             return _http_error(str(err), 404)
         except (PoolError, TypeError, ValueError) as err:
             return _http_error(str(err), 400)
+
+    @bp.get("/v1/a2a/admin/sanctions")
+    def v1_admin_sanctions():
+        """Admin: agent sanctions + the accountability event ledger.
+
+        Shows every sanction record (active and reinstated) and every
+        consequence event ever recorded (sanctions, clawbacks,
+        reinstatements) — the append-only accountability view for the
+        2026-12-27 court order.
+        """
+        denied = _require_pool_admin()
+        if denied is not None:
+            return denied
+        from sincor2 import agent_sanctions as _sanctions
+        try:
+            _sanctions.stamp_fabric_agents(get_fabric())
+        except Exception as err:
+            logger.warning("sanction stamp on admin view failed: %s", err)
+        return jsonify(_sanctions.snapshot()), 200
+
+    @bp.post("/v1/a2a/admin/sanctions/reinstate")
+    def v1_admin_sanctions_reinstate():
+        """Admin: lift ONE agent's sanction — Court's action only.
+
+        Body: {agent_id}.  This route is the single admin action that
+        can lift a sanction; it is admin-key gated like every other
+        A2A admin write, and the reinstatement is recorded as an
+        event (the sanction history is never erased).
+        """
+        denied = _require_pool_admin()
+        if denied is not None:
+            return denied
+        from sincor2 import agent_sanctions as _sanctions
+        body = request.get_json(silent=True) or {}
+        agent_id = str(body.get("agent_id") or "").strip()
+        if not agent_id:
+            return _http_error("agent_id is required", 400)
+        try:
+            record = _sanctions.reinstate_agent(agent_id, by="court-admin")
+            _sanctions.stamp_fabric_agents(get_fabric())
+            return jsonify(record), 200
+        except KeyError as err:
+            return _http_error(str(err), 404)
+
+    @bp.post("/v1/a2a/admin/settlement-remediation")
+    def v1_admin_settlement_remediation():
+        """Admin: apply the 2026-12-27 court order (sanctions +
+        clawback).  Idempotent — re-running reverses nothing twice
+        and returns the current totals."""
+        denied = _require_pool_admin()
+        if denied is not None:
+            return denied
+        from sincor2.settlement_remediation import apply_court_order
+        try:
+            return jsonify(apply_court_order()), 200
+        except Exception as err:
+            return _http_error(str(err), 500)
+
+    @bp.get("/v1/a2a/admin/settlement-audit-queue")
+    def v1_admin_settlement_audit_queue():
+        """Admin: the standing deep-audit queue — the deterministic
+        1-in-N sample of settlements flagged for full content review
+        (Court order, 2026-12-27)."""
+        denied = _require_pool_admin()
+        if denied is not None:
+            return denied
+        from sincor2.settlement_audit import queue_snapshot
+        return jsonify(queue_snapshot()), 200
 
     @bp.get("/v1/a2a/stream")
     @bp.get("/api/v1/stream")
