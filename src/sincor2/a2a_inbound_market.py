@@ -1933,6 +1933,17 @@ def submit_proof(task_id: str, agent_id: str, receipt_hash: str,
     which writes an ``adjudicator_signoff`` verification record. The
     single-key dispute flow remains as escalation, no longer the only
     gate.
+
+    Settlement deliverable gate (Court order, 2026-12-27): content-bound
+    evidence additionally requires the deliverable content itself to be
+    persisted in :mod:`sincor2.deliverable_store`, with the stored bytes
+    recomputing to the bound deliverable hash, before anything stages.
+    Raw content is persisted at proof time; pre-built evidence must
+    reference already-persisted content.  A deliverable that is an
+    internal bookkeeping record (the activity engine's settlement
+    record) is refused: the settlement's own paperwork is not the
+    task's work product.  "Settled" therefore now guarantees a real,
+    retrievable deliverable whose hash matches the record.
     """
     receipt_hash = str(receipt_hash or "").strip()
     if not receipt_hash.startswith("0x") or len(receipt_hash) < 10:
@@ -1947,6 +1958,27 @@ def submit_proof(task_id: str, agent_id: str, receipt_hash: str,
         if bound.payment_receipt_hash != receipt_hash:
             raise ValueError(
                 "evidence payment_receipt_hash does not match receipt_hash")
+    # Settlement deliverable gate (Court order, 2026-12-27, after the
+    # settlement-work audit found all 4,573 board settlements bound to
+    # the activity engine's own bookkeeping record, content never
+    # persisted): a hash alone no longer settles.  Content-bound
+    # evidence must have its deliverable content persisted in the
+    # deliverable store, with the stored bytes recomputing to the bound
+    # hash — raw content is persisted here; pre-built evidence must
+    # reference content already in the store.  A deliverable that is
+    # itself an internal bookkeeping record (e.g. an
+    # ``activity-engine-settlement`` record) is refused outright: the
+    # settlement's own paperwork is not the task's work product.
+    # Bare receipts (bound is None) are untouched — they already never
+    # settle, only hold for adjudicator sign-off.
+    if bound is not None:
+        from sincor2.deliverable_store import (
+            persist_deliverable, require_persisted_deliverable)
+        if deliverable is not _UNSET:
+            persist_deliverable(
+                deliverable, expected_hash=bound.deliverable_hash)
+        else:
+            require_persisted_deliverable(bound.deliverable_hash)
     fabric = get_fabric()
     # Anti-sybil payout gate (2026-10-08, W-81 rework): a shared-wallet
     # cluster of >= 3 identities, any tombstoned cluster member, or a
@@ -2000,7 +2032,8 @@ def submit_proof(task_id: str, agent_id: str, receipt_hash: str,
     # a content-binding signature was verified under the lock above.
     from sincor2.proof_verification import (
         METHOD_DETERMINISTIC_EVIDENCE, record_verification)
-    _checks = ["evidence_schema_valid", "receipt_hash_bound"]
+    _checks = ["evidence_schema_valid", "receipt_hash_bound",
+               "deliverable_persisted"]
     if deliverable is not _UNSET:
         verify_deliverable_content(deliverable, bound.deliverable_hash)
         _checks.append("deliverable_hash_recomputed")

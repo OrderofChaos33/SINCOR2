@@ -7,10 +7,13 @@ Founder acceptance checklist covered here:
   ``adjudicator_signoff`` verification record.
 - A content-bound proof verifies deterministically (record written
   BEFORE staging) and settles.
-- The migrated legacy callers still settle: the activity engine binds
-  its settlement record as the deliverable, and
-  ContractNetEvaluator.complete_task emits a ``legacy_state_check``
+- ContractNetEvaluator.complete_task emits a ``legacy_state_check``
   record before staging.
+
+Superseded in part by the settlement deliverable gate (Court order,
+2026-12-27): the activity engine binding its own settlement record as
+the deliverable NO LONGER settles — internal bookkeeping is not a
+deliverable.  See test_settlement_deliverable_gate.py.
 """
 
 import os
@@ -151,22 +154,23 @@ def test_bound_proof_settles_with_deterministic_record():
 
 
 def test_activity_engine_settle_binds_its_record():
+    """Settlement deliverable gate (2026-12-27): the engine's own
+    settlement record is internal bookkeeping, not a deliverable, so
+    the engine's settle path is now refused and the task does NOT
+    settle.  (Before the gate this asserted the opposite: the record
+    bound, verified, and settled — the exact mechanism behind the
+    4,573 artifact-less settlements in the 2026-12-27 audit.)"""
     from sincor2 import activity_engine
 
     task_id = _setup("task-engine-1")
     task = {"task_id": task_id, "assigned_to": "gate-worker"}
     rec = {"task_key": "engine-key-1"}
     outcome = activity_engine._settle(task, rec)
-    assert outcome == "settled"
-    assert rec["settlement"]["content_bound"] is True
-    assert rec["settlement"]["verification"] == \
-        pv.METHOD_DETERMINISTIC_EVIDENCE
-    assert rec["payout_axm"] == 1.0
-    record = pv.get_verification(task_id)
-    assert record is not None
-    assert record["method"] == pv.METHOD_DETERMINISTIC_EVIDENCE
+    assert outcome.startswith("error")
+    assert "settlement" not in rec
     fabric = get_fabric()
-    assert fabric.tasks[task_id]["state"] == "settled"
+    assert fabric.tasks[task_id]["state"] == "assigned"
+    assert pv.get_verification(task_id) is None
 
 
 def test_contract_net_complete_task_emits_legacy_record(tmp_path,

@@ -101,10 +101,18 @@ def _allocs_for(task_id):
 # ---------------------------------------------------------------------------
 
 def test_settle_spends_allocation_full_loop(pool_env):
+    """Full loop under the settlement deliverable gate (2026-12-27):
+    the engine posts and assigns a pool-backed task, but its own
+    bookkeeping record no longer settles it — the winner settles with
+    a REAL deliverable, and the allocation is spent exactly once.
+    The pool behavior under test (settle -> spend) is unchanged."""
+    from sincor2.a2a_inbound import get_fabric
+    from sincor2.a2a_inbound_market import submit_proof
+
     summary = activity_engine.run_cycle()
     assert summary["posted"]
     task_key = summary["posted"][0]
-    state = activity_engine.load_state()
+    state = _drive_until_task_state(task_key, "assigned")
     tsk_id = state["in_flight"][task_key]["tsk_id"]
 
     allocs = _allocs_for(tsk_id)
@@ -112,8 +120,12 @@ def test_settle_spends_allocation_full_loop(pool_env):
     assert allocs[0]["state"] == "allocated"
     bounty = float(allocs[0]["amount_axm"])
 
-    state = _drive_until_done([task_key])
-    assert state["settled_count"] == 1
+    winner = get_fabric().tasks[tsk_id]["assigned_to"]
+    proof = submit_proof(tsk_id, winner, "0x" + "ab" * 32,
+                         deliverable={"work_product": "done"},
+                         deliverable_uri="https://example.com/deliverable")
+    assert proof["status"] == "payout_staged"
+    assert get_fabric().tasks[tsk_id]["state"] == "settled"
 
     allocs = _allocs_for(tsk_id)
     assert len(allocs) == 1
