@@ -1642,6 +1642,16 @@ from sincor2.blueprints.partners import partners_bp as _partners_bp
 
 app.register_blueprint(_partners_bp)
 
+# Partner-program mechanism (Dec 27, 2026): verification approval,
+# referral splits, payouts, the append-only accountability ledger, the
+# partner statement view, and admin reconciliation. See
+# sincor2.partner_program and sincor2.partner_ledger.
+from sincor2.blueprints.partner_program import (
+    partner_program_bp as _partner_program_bp,
+)
+
+app.register_blueprint(_partner_program_bp)
+
 from sincor2.mvp_blueprints import register_mvp_blueprints
 register_mvp_blueprints(app)
 

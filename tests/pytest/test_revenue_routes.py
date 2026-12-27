@@ -49,43 +49,47 @@ def test_referral_redirect_sets_httponly_cookie(client):
 
 
 def test_rewards_page_terms_and_leaderboard(client):
+    # RETIRED Dec 27, 2026: the store-credit rewards scheme was
+    # replaced by the Partner Program; the page is a retirement notice.
     _ref()
-    body = client.get("/rewards").get_data(as_text=True)
-    assert "store credit" in body
-    assert "not cash" in body and "not an investment" in body
-    assert "no income is guaranteed" in body.lower()
-    assert "Leaderboard" in body
-    assert "ow***@acme-robotics.io" in body
-    assert "get my code" in body.lower()
+    resp = client.get("/rewards")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert "retired" in body
+    assert "/partners" in body
+    assert "Leaderboard" not in body
+    assert "store credit" not in body.lower()
 
 
 def test_rewards_join_requires_consent(client):
+    # RETIRED: join answers 410 Gone regardless of the payload and
+    # creates nothing.
     resp = client.post("/rewards/join", data={"email": "buyer@acme.io"})
-    assert resp.status_code == 400
+    assert resp.status_code == 410
     assert rp.leaderboard(5) == []
 
 
 def test_rewards_join_creates_code_and_shows_it(client):
+    # RETIRED: no code is created and no lead is recorded.
     resp = client.post(
         "/rewards/join", data={"email": "buyer@acme.io", "consent": "1"}, follow_redirects=True
     )
-    assert resp.status_code == 200
-    body = resp.get_data(as_text=True)
-    assert "Your code" in body
-    ref = rp.referral_by_email("buyer@acme.io")
-    assert ref and ref["code"] in body
-    assert rp.lead_count() == 1
+    assert resp.status_code == 410
+    assert rp.referral_by_email("buyer@acme.io") is None
+    assert rp.lead_count() == 0
 
 
 def test_rewards_join_honeypot_is_silent(client):
+    # RETIRED: the join endpoint is gone for bots and humans alike.
     resp = client.post("/rewards/join", data={"email": "b@acme.io", "consent": "1", "website": "spam"})
-    assert resp.status_code == 302
+    assert resp.status_code == 410
     assert rp.referral_by_email("b@acme.io") is None
 
 
 def test_rewards_join_bad_email(client):
+    # RETIRED: 410 Gone, no validation surface remains.
     resp = client.post("/rewards/join", data={"email": "nope", "consent": "1"})
-    assert resp.status_code == 400
+    assert resp.status_code == 410
 
 
 def test_scan_report_requires_consent(client):
@@ -166,4 +170,5 @@ def test_referral_admin_view(client):
 def test_pipeline_disabled_closes_capture_routes(client, monkeypatch):
     monkeypatch.setenv("SINCOR_REVENUE_PIPELINE", "0")
     assert client.post("/scan/report", data={"email": "b@acme.io", "consent": "1"}).status_code == 503
-    assert client.post("/rewards/join", data={"email": "b@acme.io", "consent": "1"}).status_code == 503
+    # /rewards/join is retired outright (410), pipeline switch or not.
+    assert client.post("/rewards/join", data={"email": "b@acme.io", "consent": "1"}).status_code == 410

@@ -46,11 +46,15 @@ def test_credit_requires_confirm(capsys):
 
 
 def test_credit_then_approve_then_pay(capsys):
+    # RETIRED Dec 27, 2026: the CLI credit command now credits nothing
+    # (the rewards scheme was replaced by the Partner Program); the
+    # founder approve/pay event appends still work on the historical
+    # ledger.
     code = _ref()
     assert revenue_admin.main(["credit", code, "3500", "--ref", "INV-1", "--confirm"]) == 0
     out = json.loads(capsys.readouterr().out)
-    assert out["direct_cents"] == 35_000
-    assert rp.stats()["reward_pending_cents"] == 35_000
+    assert out["direct_cents"] == 0
+    assert rp.stats()["reward_pending_cents"] == 0
     assert revenue_admin.main(["approve", code, "350", "--confirm"]) == 0
     assert revenue_admin.main(["pay", code, "350", "--note", "applied", "--confirm"]) == 0
     s = rp.stats()

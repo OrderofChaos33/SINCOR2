@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Partner statement | SINCOR</title>
+<meta name="robots" content="noindex">
+<style>
+  :root{ --bg:#0a0c10; --panel:#12161f; --line:#232a38; --gold:#d4a94e; --gold-bright:#f0c664; --text:#e5e7eb; --muted:#9ca3af; }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,system-ui,Segoe UI,Roboto,sans-serif}
+  .wrap{max-width:760px;margin:0 auto;padding:40px 20px}
+  h1{font-size:26px;margin:0 0 8px}
+  h2{font-size:18px;margin:28px 0 10px;color:var(--gold-bright)}
+  p,li{color:var(--muted);font-size:15px;line-height:1.55}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px;margin:16px 0}
+  label{display:block;font-size:13px;color:var(--muted);margin:12px 0 6px}
+  input{width:100%;background:#0d1017;border:1px solid var(--line);border-radius:10px;color:var(--text);padding:11px 12px;font-size:15px}
+  button{margin-top:16px;background:linear-gradient(135deg,var(--gold),var(--gold-bright));color:#14100a;border:0;border-radius:10px;padding:12px 18px;font-weight:700;cursor:pointer}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{border-bottom:1px solid var(--line);padding:8px 6px;text-align:left}
+  th{color:var(--gold-bright);font-weight:600}
+  .err{color:#f87171}
+  .num{text-align:right}
+  a{color:var(--gold-bright)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Partner statement</h1>
+  <p>Enter your referral code and the email on your partner application to see what you have earned, what has been paid, and what is pending and why.</p>
+
+  {% if error %}<p class="err">{{ error }}</p>{% endif %}
+
+  <form class="card" method="post" action="/partners/statement">
+    <label for="code">Referral code</label>
+    <input id="code" name="code" type="text" placeholder="SIN-XXXXXX" required>
+    <label for="email">Application email</label>
+    <input id="email" name="email" type="email" placeholder="you@example.com" required>
+    <button type="submit">View statement</button>
+  </form>
+
+  {% if statement %}
+  <div class="card">
+    <h2>{{ statement.partner.full_name }} — {{ statement.partner.company }}</h2>
+    <p>Referral code: <strong>{{ statement.partner.code }}</strong><br>
+    Status: {{ statement.partner.status }}<br>
+    Payout cadence: {{ statement.partner.payout_cadence }}<br>
+    Tax form: {{ statement.partner.tax_form_status }}</p>
+    <table>
+      <tr><th>Total partner share earned</th><td class="num">${{ '%.2f' % (statement.totals.partner_share_cents / 100) }}</td></tr>
+      <tr><th>Paid out</th><td class="num">${{ '%.2f' % (statement.totals.paid_cents / 100) }}</td></tr>
+      <tr><th>Paid this calendar year</th><td class="num">${{ '%.2f' % (statement.totals.paid_year_to_date_cents / 100) }}</td></tr>
+      <tr><th>Current balance</th><td class="num">${{ '%.2f' % (statement.totals.balance_cents / 100) }}</td></tr>
+    </table>
+  </div>
+
+  <h2>Sales attributed to your code</h2>
+  {% if statement.sales %}
+  <table>
+    <tr><th>Sale</th><th>Rail</th><th class="num">Gross</th><th class="num">Your share</th><th class="num">SINCOR share</th></tr>
+    {% for s in statement.sales %}
+    <tr>
+      <td>{{ s.sale_ref }}{% if s.reversed %} (reversed){% endif %}</td>
+      <td>{{ s.rail or '' }}</td>
+      <td class="num">${{ '%.2f' % ((s.gross_cents or 0) / 100) }}</td>
+      <td class="num">${{ '%.2f' % ((s.partner_share_cents or 0) / 100) }}</td>
+      <td class="num">${{ '%.2f' % ((s.sincor_share_cents or 0) / 100) }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}<p>No attributed sales yet.</p>{% endif %}
+
+  <h2>Payouts</h2>
+  {% if statement.payouts %}
+  <table>
+    <tr><th>Sale</th><th>Rail</th><th class="num">Amount</th><th>Status</th></tr>
+    {% for p in statement.payouts %}
+    <tr>
+      <td>{{ p.sale_ref }}</td><td>{{ p.rail }}</td>
+      <td class="num">${{ '%.2f' % (p.amount_cents / 100) }}</td>
+      <td>{{ p.status }}{% if p.queue_reason %} — {{ p.queue_reason }}{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}<p>No payouts yet.</p>{% endif %}
+
+  {% if statement.pending %}
+  <h2>Pending, and why</h2>
+  <ul>
+    {% for p in statement.pending %}
+    <li>{{ p.sale_ref }}: ${{ '%.2f' % (p.amount_cents / 100) }} — {{ p.status }}{% if p.reason %} ({{ p.reason }}){% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% endif %}
+
+  <p><a href="/partners">← Partner program</a></p>
+</div>
+</body>
+</html>

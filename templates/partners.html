@@ -78,8 +78,8 @@
     </div>
     <div class="sp-facts">
       <div class="sp-fact"><div class="fv">10%</div><div class="fk">Partner share on tagged closes</div></div>
-      <div class="sp-fact"><div class="fv">$350</div><div class="fk">Your share per Pilot close ($3,500)</div></div>
-      <div class="sp-fact"><div class="fv">$950</div><div class="fk">Your share per Flagship close ($9,500)</div></div>
+      <div class="sp-fact"><div class="fv">$3,500</div><div class="fk">Pilot engagement price</div></div>
+      <div class="sp-fact"><div class="fv">$9,500</div><div class="fk">Flagship engagement price</div></div>
       <div class="sp-fact"><div class="fv">3 business days</div><div class="fk">Application review window</div></div>
     </div>
   </div>
@@ -97,8 +97,8 @@
       </div>
       <div class="sp-card">
         <span class="sp-tag">Attribution</span>
-        <h3>Tagged from first contact</h3>
-        <p>Approved partners get a tagged path for their referrals, so the clients you send are attributed to you from the first conversation — not whoever touched them last.</p>
+        <h3>Your code, entered at checkout</h3>
+        <p>Approved partners receive a personal referral code. When a buyer enters your code at checkout, that sale is attributed to you in the partner ledger — the first code entered for a sale governs.</p>
       </div>
       <div class="sp-card">
         <span class="sp-tag">Fast review</span>
@@ -135,12 +135,33 @@
       <div class="sp-card">
         <span class="sp-tag">Step 2</span>
         <h3>Refer</h3>
-        <p>Approved partners get a tagged path for their referrals, so the clients you send are attributed to you from the first conversation.</p>
+        <p>Approval runs verification checks first — application completeness, duplicate and sanctions screening, and payout-destination checks. Approved partners receive a personal referral code to share with their audience.</p>
       </div>
       <div class="sp-card">
         <span class="sp-tag">Step 3</span>
         <h3>Earn your share</h3>
-        <p>When a referred client signs and pays, you earn the 10% partner share on that close — on the Pilot at $3,500 and the Flagship at $9,500 alike.</p>
+        <p>When a buyer checks out with your code and the payment settles, your 10% partner share is computed in the partner ledger and dispatched through the payment rail — at settlement on the USDC rail, and through PayPal Payouts on the PayPal rail. A tax form (W-9) must be on file before the first payout is released. Every sale, split, and payout is on your <a href="/partners/statement">partner statement</a>.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sp-section bordered" id="terms">
+  <div class="sp-wrap">
+    <span class="sp-eyebrow">Program terms</span>
+    <h2 class="sp-h2">How the program works, in plain terms</h2>
+    <div class="sp-grid c3 reveal">
+      <div class="sp-card">
+        <h3>Share and attribution</h3>
+        <p>An approved partner earns 10% of the gross amount of a sale attributed to their referral code. One level only: no commission is paid on sales attributed to any other partner. A sale is attributed when the buyer enters the partner's code at checkout; the first code entered governs and codes cannot be swapped after checkout.</p>
+      </div>
+      <div class="sp-card">
+        <h3>Approval and payouts</h3>
+        <p>Earning starts only after approval, which runs verification checks including completeness, duplicate screening, sanctions screening, and payout-destination checks. On the USDC rail the share is dispatched at settlement; on the PayPal rail it is dispatched through PayPal Payouts once the captured payment clears SINCOR's payout gates. A payout may queue when a rail gate is closed; the reason shows on the partner statement. A tax form (W-9 or equivalent) must be on file before the first payout.</p>
+      </div>
+      <div class="sp-card">
+        <h3>No cost, no guarantee, reversals</h3>
+        <p>Joining costs nothing and no purchase is ever required. Nothing here is a promise of earnings; shares exist only on real, settled sales. If a sale is refunded or reversed, its share is reversed in the partner ledger and any negative balance is netted against future commissions. Partners never receive or forward buyer funds; SINCOR is the merchant of record on every sale. Terms version 2026-12-27-v1.</p>
       </div>
     </div>
   </div>
@@ -186,6 +207,23 @@
       <div class="sp-field">
         <label for="pa-notes">Notes <span class="opt">(optional)</span></label>
         <textarea id="pa-notes" name="notes" rows="3" maxlength="2000"></textarea>
+      </div>
+      <div class="sp-field">
+        <label for="pa-payout-email">PayPal payout email <span class="opt">(optional — required before a PayPal payout)</span></label>
+        <input id="pa-payout-email" name="payout_email" type="email" maxlength="320" autocomplete="email">
+      </div>
+      <div class="sp-field">
+        <label for="pa-wallet">Base wallet address <span class="opt">(optional — required before a USDC payout)</span></label>
+        <input id="pa-wallet" name="wallet_address" type="text" maxlength="120" placeholder="0x…" autocomplete="off">
+      </div>
+      <div class="sp-field">
+        <label><input name="terms_accepted" type="checkbox" value="1"> I accept the program terms below. <span class="req">*</span></label>
+      </div>
+      <div class="sp-field">
+        <label><input name="payouts_opt_in" type="checkbox" value="1"> I opt in to receiving payouts through the payment rails. <span class="req">*</span></label>
+      </div>
+      <div class="sp-field">
+        <label><input name="sanctions_attested" type="checkbox" value="1"> I attest that I am not a sanctioned person or entity and am not applying on behalf of one. <span class="req">*</span></label>
       </div>
       <div class="sp-hp" aria-hidden="true">
         <label>Leave this field empty<input name="sincor_hp" type="text" tabindex="-1" autocomplete="off"></label>

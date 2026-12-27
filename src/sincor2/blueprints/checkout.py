@@ -94,6 +94,12 @@ def checkout_submit(resource_id: str):
             )
             profile = billing_tax.get_profile(profile["id"])
         session["billing_profile_id"] = profile["id"]
+        # Partner referral attribution (Dec 27, 2026): a code entered
+        # at checkout is bound to the order when the PayPal order is
+        # created; the first code entered governs.
+        partner_code = (form.get("partner_code") or "").strip().upper()
+        if partner_code and not session.get("partner_code"):
+            session["partner_code"] = partner_code
     except billing_tax.BillingError as exc:
         return (
             render_template(

@@ -195,19 +195,25 @@ def _int_env(name: str, default: int) -> int:
 
 
 def reward_policy() -> Dict[str, int]:
-    """Current reward policy. Read live from env so a page reload is enough."""
+    """Reward policy — RETIRED Dec 27, 2026.
+
+    The store-credit rewards scheme was retired and replaced by the
+    Partner Program (sincor2.partner_program). The second-level tier is
+    removed outright (0% / $0, no env override): one level only exists
+    anywhere in SINCOR now. The dict shape is kept so historical reads
+    (admin revenue view) keep working.
+    """
     direct_pct = max(0, min(50, _int_env("SINCOR_REWARD_DIRECT_PCT", 10)))
     direct_cap = max(0, _int_env("SINCOR_REWARD_DIRECT_CAP_USD", 2500))
-    second_pct = max(0, min(20, _int_env("SINCOR_REWARD_SECOND_PCT", 3)))
-    second_cap = max(0, _int_env("SINCOR_REWARD_SECOND_CAP_USD", 750))
     floor = max(0, _int_env("SINCOR_REWARD_MIN_ENGAGEMENT_USD", 3500))
     return {
         "direct_pct": direct_pct,
         "direct_cap_cents": direct_cap * 100,
-        "second_pct": second_pct,
-        "second_cap_cents": second_cap * 100,
+        "second_pct": 0,
+        "second_cap_cents": 0,
         "min_engagement_cents": floor * 100,
         "max_depth": 1,
+        "retired": 1,
     }
 
 
@@ -671,100 +677,16 @@ def _same_operator(email_a: str, email_b: str) -> bool:
 
 
 def credit_engagement(code: str, amount_cents: int, *, payment_ref: str = "") -> Dict[str, int]:
-    """Credit the first paid engagement for ``code`` (and one level up).
+    """RETIRED Dec 27, 2026 — always returns zero credits.
 
-    Returns {"direct_cents": int, "second_cents": int}. Only the FIRST
-    payment per code earns anything (``paid_engagements`` 0 -> 1). The
-    second-level credit goes to the referrer's own referrer, found by the
-    referrer's lead rows carrying another code. It is bounded two ways
-    (W-262): the up-code's second-level slot is consumed by its first
-    second-level credit (``second_credits`` 0 -> 1) and the amount is
-    clamped to that code's remaining lifetime second-level cap; and it is
-    withheld when the two levels would pay the same operator (linked
-    owner emails, or the up-code's own engagement under the same payment
-    reference). Credits are written as ``reward_pending``; approval and
-    payout are separate founder actions.
+    The store-credit rewards scheme was replaced by the Partner Program
+    (sincor2.partner_program: 10% cash share, one level, rail payouts,
+    append-only partner ledger). This function remains only so the
+    founder CLI (revenue_admin) fails safe instead of crashing: it
+    credits nothing and records nothing. Historical reward events stay
+    in the ledger, read-only.
     """
-    out = {"direct_cents": 0, "second_cents": 0}
-    if not enabled():
-        return out
-    code = (code or "").strip().upper()
-    amount_cents = int(amount_cents)
-    if not valid_code(code) or amount_cents <= 0 or amount_cents > 10_000_000_000:
-        return out
-    pol = reward_policy()
-    with _lock, _connect() as conn:
-        ref = conn.execute(
-            "SELECT * FROM referrals WHERE code = ? AND status = 'active'", (code,)
-        ).fetchone()
-        if not ref or ref["paid_engagements"] >= 1:
-            return out
-        direct = credit_for_payment(
-            amount_cents, pol["direct_pct"], pol["direct_cap_cents"], pol["min_engagement_cents"]
-        )
-        conn.execute(
-            "UPDATE referrals SET paid_engagements = paid_engagements + 1, "
-            "credited_cents = credited_cents + ? WHERE code = ?",
-            (direct, code),
-        )
-        pay_ref = _clamp(payment_ref, 60)
-        _append_event(conn, code, "payment", {
-            "amount_cents": amount_cents, "ref": pay_ref,
-        })
-        if direct:
-            _append_event(conn, code, "reward_pending", {"cents": direct, "level": 1,
-                                                          "note": "store credit; founder approval required"})
-        out["direct_cents"] = direct
-
-        # One level up: the referrer's own referrer.
-        up = conn.execute(
-            "SELECT ref_code FROM leads WHERE email = ? AND ref_code != '' AND ref_code != ? "
-            "ORDER BY id ASC LIMIT 1",
-            (ref["owner_email"], code),
-        ).fetchone()
-        if up and valid_code(up["ref_code"]):
-            up_code = up["ref_code"]
-            up_ref = conn.execute(
-                "SELECT * FROM referrals WHERE code = ? AND status = 'active'", (up_code,)
-            ).fetchone()
-            if up_ref and up_ref["second_credits"] < 1:
-                # W-262: the second-level slot is consumed by the credit
-                # below (second_credits 0 -> 1) and the amount is clamped
-                # to the up-code's remaining lifetime cap, so one up-code
-                # can no longer harvest a second-level credit from every
-                # downline code's first engagement.
-                remaining = max(0, pol["second_cap_cents"] - int(up_ref["second_credited_cents"]))
-                second = min(
-                    credit_for_payment(
-                        amount_cents, pol["second_pct"], pol["second_cap_cents"],
-                        pol["min_engagement_cents"],
-                    ),
-                    remaining,
-                )
-                # W-262 linkage: never pay level 2 to the same operator
-                # who earned the direct credit on this engagement — same
-                # owner under another email spelling, or the up-code's own
-                # engagement carrying the same payment reference.
-                linked = _same_operator(ref["owner_email"], up_ref["owner_email"])
-                if not linked and pay_ref:
-                    linked = conn.execute(
-                        "SELECT 1 FROM referral_events WHERE code = ? AND event = 'payment' "
-                        "AND json_extract(meta, '$.ref') = ? LIMIT 1",
-                        (up_code, pay_ref),
-                    ).fetchone() is not None
-                if second and not linked:
-                    conn.execute(
-                        "UPDATE referrals SET credited_cents = credited_cents + ?, "
-                        "second_credited_cents = second_credited_cents + ?, "
-                        "second_credits = second_credits + 1 WHERE code = ?",
-                        (second, second, up_code),
-                    )
-                    _append_event(conn, up_code, "reward_pending", {
-                        "cents": second, "level": 2, "from_code": code,
-                        "note": "second-degree store credit; founder approval required",
-                    })
-                    out["second_cents"] = second
-    return out
+    return {"direct_cents": 0, "second_cents": 0, "retired": 1}
 
 
 def mark_reward(code: str, event: str, cents: int = 0, note: str = "") -> bool:
