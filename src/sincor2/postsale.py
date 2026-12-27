@@ -39,6 +39,9 @@ SITE_BASE = 'https://getsincor.com'
 #
 # kind: 'service' (human-delivered engagement), 'subscription' (ANTIVENOM
 # monthly plans), 'digital' (token-gated download from the storefront).
+# No current offer is 'digital': the three digital offers were
+# eliminated with their storefront products by founder order on
+# 2026-12-27; the digital branch stays as generic machinery.
 # tier: the string written to payments-inbox.jsonl (crm_purchase accepts
 # the VENOM tiers natively; the rest ride the postsale tier extension).
 # identifiers: every PayPal-side string that can name this offer in an
@@ -195,63 +198,6 @@ OFFERS = [
         'next_step': (
             'Reply to this email with the system in scope and a good '
             'time for the scope call. That is all I need to start.'),
-    },
-    {
-        'key': 'governance-suite',
-        'product_name': 'AI Governance Template Suite',
-        'tier': 'Governance Suite',
-        'product_line': 'STORE',
-        'kind': 'digital',
-        'price_usd': 79.0,
-        'store_slug': 'ai-governance-template-suite',
-        'ncp_codes': set(),
-        'plan_ids': set(),
-        'item_names': {'ai governance template suite',
-                       'governance suite'},
-        'detail': (
-            'The suite holds 11 working documents: the guardrail '
-            'policy, the tool register, the risk assessments, and the '
-            'forms your team files when something goes wrong. Replace '
-            'the placeholders, set your review dates, and have your '
-            'accountable executive sign the policy.'),
-        'next_step': 'Download your copy now, while the link is fresh.',
-    },
-    {
-        'key': 'compliance-roadmap',
-        'product_name': 'Compliance Roadmap',
-        'tier': 'Compliance Roadmap',
-        'product_line': 'STORE',
-        'kind': 'digital',
-        'price_usd': 49.0,
-        'store_slug': 'compliance-roadmap',
-        'ncp_codes': set(),
-        'plan_ids': set(),
-        'item_names': {'compliance roadmap',
-                       'small company compliance roadmap'},
-        'detail': (
-            'The roadmap sequences the trust artifacts enterprise '
-            'buyers ask for, cheapest and fastest first, in four '
-            'layers. It closes with a 90 day starter plan: what to '
-            'file, submit, and schedule in each stretch.'),
-        'next_step': 'Download your copy now, while the link is fresh.',
-    },
-    {
-        'key': 'growth-forecast',
-        'product_name': 'Growth Forecast Template',
-        'tier': 'Growth Forecast',
-        'product_line': 'STORE',
-        'kind': 'digital',
-        'price_usd': 27.0,
-        'store_slug': 'growth-forecast-template',
-        'ncp_codes': set(),
-        'plan_ids': set(),
-        'item_names': {'growth forecast template', 'growth forecast',
-                       '90 day growth forecast template'},
-        'detail': (
-            'The workbook holds five models and one board ready '
-            'summary. Enter your last 12 months of numbers and the '
-            '90 day forecast builds in about an hour.'),
-        'next_step': 'Download your copy now, while the link is fresh.',
     },
     {
         'key': 'aud-01',
