@@ -13,9 +13,10 @@ over-$100K engagements that never route through PayPal. An option with
 no configured link renders an honest disabled "Opening soon" state.
 Deliverables live outside the repo in SINCOR_STORE_DELIVERY_DIR and
 are served only against an untampered, unexpired, single-product
-token (see sincor2.storefront). Only the three template products have
-deliverables; SKU products are services/engagements and their download
-route is a 404.
+token (see sincor2.storefront). No current catalog product carries a
+deliverable — SKU products are services/engagements — so the download
+route 404s for every slug; it remains as generic machinery should a
+future product record gain a "deliverable" entry.
 """
 from __future__ import annotations
 
@@ -35,7 +36,6 @@ store_bp = Blueprint("store", __name__)
 
 # Index section order; categories not listed sort after, alphabetically.
 CATEGORY_ORDER = (
-    "Playbooks & templates",
     "Security reviews",
     "Marketplace & protocol",
     "DeFi suite engagements",

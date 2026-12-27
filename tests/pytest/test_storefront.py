@@ -1,14 +1,14 @@
 """SINCOR storefront: /store index, product pages, config-gated buy
 buttons, and the token-gated delivery route.
 
-The store's three packaged digital products ($79/$49/$27) sit under
-the $3,500 public-listing floor (founder directive 2026-12-03): they
-are unlisted, not deleted — no index card, product pages 404 — while
-their records, per-product env-gated checkout options
-(SINCOR_STORE_PAYPAL_*), and the token-gated delivery route stay fully
-wired for private sales. Deliverables are served only through
-/store/download/<slug> with an unguessable, single-product, expiring
-token, from the private directory named by
+The store's three packaged digital products ($79/$49/$27) were
+ELIMINATED by founder order on 2026-12-27: no catalog records, no
+checkout options, no pages, no downloads — the tests below assert
+their absence. No remaining catalog product carries a deliverable
+file, so the token-gated delivery route is exercised against a
+synthetic test-only product registered by fixture. Deliverables are
+served only through /store/download/<slug> with an unguessable,
+single-product, expiring token, from the private directory named by
 SINCOR_STORE_DELIVERY_DIR. Deliverable files are never in the repo;
 tests use a temp delivery dir.
 
@@ -26,16 +26,17 @@ import os
 
 import pytest
 
-PAYPAL_ENVS = (
+# The template products eliminated by founder order on 2026-12-27.
+ELIMINATED_PRODUCTS = (
+    ("ai-governance-template-suite", "AI Governance Template Suite"),
+    ("compliance-roadmap", "Compliance Roadmap"),
+    ("growth-forecast-template", "Growth Forecast Template"),
+)
+
+ELIMINATED_ENVS = (
     "SINCOR_STORE_PAYPAL_AI_GOVERNANCE_SUITE",
     "SINCOR_STORE_PAYPAL_COMPLIANCE_ROADMAP",
     "SINCOR_STORE_PAYPAL_GROWTH_FORECAST",
-)
-
-PRODUCTS = (
-    ("ai-governance-template-suite", "AI Governance Template Suite", "$79"),
-    ("compliance-roadmap", "Compliance Roadmap", "$49"),
-    ("growth-forecast-template", "Growth Forecast Template", "$27"),
 )
 
 
@@ -47,7 +48,7 @@ def client(monkeypatch):
     os.environ.setdefault("JWT_SECRET_KEY", "test-jwt-secret-key-32-char-minimum-ok")
     os.environ.setdefault("ADMIN_USERNAME", "admin")
     os.environ.setdefault("ADMIN_PASSWORD", "admin-password-32-char-minimum-ok")
-    for env in PAYPAL_ENVS:
+    for env in ELIMINATED_ENVS:
         monkeypatch.delenv(env, raising=False)
     monkeypatch.delenv("SINCOR_STORE_DELIVERY_DIR", raising=False)
     from sincor2.mvp_app import app
@@ -59,17 +60,24 @@ def client(monkeypatch):
 # ---------------- store index + product pages ----------------
 
 
-def test_template_products_unlisted_but_records_intact(client):
-    # Under the $3,500 floor: no public page, no index card — but the
-    # record survives so private offers and downloads keep working.
+def test_template_products_eliminated(client, monkeypatch):
+    # Founder order 2026-12-27: the three template products are gone
+    # altogether — no record, no page, no index mention, no download,
+    # and their old per-product PayPal env vars resolve nothing.
     index = client.get("/store").get_data(as_text=True)
-    for slug, name, _price in PRODUCTS:
+    for slug, name in ELIMINATED_PRODUCTS:
+        assert _storefront.get_product(slug) is None, slug
+        assert slug not in {p["slug"] for p in _storefront.ALL_PRODUCTS}, slug
         assert client.get(f"/store/{slug}").status_code == 404, slug
         assert f"/store/{slug}" not in index, slug
         assert name not in index, slug
-        record = _storefront.get_product(slug)
-        assert record is not None, slug
-        assert record.get("listed") is False, slug
+        token = _mint(slug)
+        resp = client.get(f"/store/download/{slug}?token={token}")
+        assert resp.status_code == 404, slug
+    for env in ELIMINATED_ENVS:
+        monkeypatch.setenv(env, "https://www.paypal.com/ncp/payment/TESTLINK123")
+    for slug, _name in ELIMINATED_PRODUCTS:
+        assert _storefront.get_product(slug) is None, slug
 
 
 def test_unknown_product_is_404(client):
@@ -79,35 +87,39 @@ def test_unknown_product_is_404(client):
 # ---------------- buy button gating ----------------
 
 
-def test_template_checkout_gate_still_resolves_via_env(client, monkeypatch):
-    # Unlisted is not deleted: the per-product env gate on the template
-    # products' checkout options keeps working for private sales.
-    record = _storefront.get_product("compliance-roadmap")
-    (opt,) = _storefront.checkout_options(record)
-    assert opt["kind"] == "paypal"
-    assert opt["enabled"] is False  # no recorded link, env unset
-    assert opt["url"] == ""
-    link = "https://www.paypal.com/ncp/payment/TESTLINK123"
-    monkeypatch.setenv("SINCOR_STORE_PAYPAL_COMPLIANCE_ROADMAP", link)
-    (opt,) = _storefront.checkout_options(record)
-    assert opt["enabled"] is True
-    assert opt["url"] == link
-
-
 # ---------------- token-gated download ----------------
 
 
+TEST_DOWNLOAD_SLUG = "test-download-product"
+TEST_DELIVERABLE = "Test-Deliverable.pdf"
+TEST_PAYLOAD = b"PDF-TEST-DELIVERABLE"
+
+
 @pytest.fixture
-def delivery_dir(tmp_path, monkeypatch):
-    files = {
-        "ai-governance-template-suite": ("AI-Governance-Template-Suite.zip", b"ZIP-BYTES"),
-        "compliance-roadmap": ("Small-Company-Compliance-Roadmap.pdf", b"PDF-ROADMAP"),
-        "growth-forecast-template": ("90-Day-Growth-Forecast-Template.pdf", b"PDF-FORECAST"),
+def download_product(monkeypatch):
+    """Register a synthetic deliverable product in the catalog.
+
+    No real catalog product carries a deliverable file (the only ones
+    that did were eliminated 2026-12-27); the token-gated download
+    machinery is generic and is exercised against this test record.
+    """
+    record = {
+        "slug": TEST_DOWNLOAD_SLUG,
+        "listed": False,
+        "name": "Test Download Product",
+        "deliverable": TEST_DELIVERABLE,
     }
-    for _slug, (fname, payload) in files.items():
-        (tmp_path / fname).write_bytes(payload)
+    by_slug = dict(_storefront._PRODUCTS_BY_SLUG)
+    by_slug[TEST_DOWNLOAD_SLUG] = record
+    monkeypatch.setattr(_storefront, "_PRODUCTS_BY_SLUG", by_slug)
+    return record
+
+
+@pytest.fixture
+def delivery_dir(tmp_path, monkeypatch, download_product):
+    (tmp_path / TEST_DELIVERABLE).write_bytes(TEST_PAYLOAD)
     monkeypatch.setenv("SINCOR_STORE_DELIVERY_DIR", str(tmp_path))
-    return files
+    return tmp_path
 
 
 def _mint(slug, ttl_seconds=3600):
@@ -120,52 +132,52 @@ def _mint(slug, ttl_seconds=3600):
 
 
 def test_download_without_token_is_refused(client, delivery_dir):
-    resp = client.get("/store/download/compliance-roadmap")
+    resp = client.get(f"/store/download/{TEST_DOWNLOAD_SLUG}")
     assert resp.status_code == 403
 
 
 def test_download_with_garbage_token_is_refused(client, delivery_dir):
-    resp = client.get("/store/download/compliance-roadmap?token=not-a-token")
+    resp = client.get(f"/store/download/{TEST_DOWNLOAD_SLUG}?token=not-a-token")
     assert resp.status_code == 403
 
 
 def test_download_with_tampered_token_is_refused(client, delivery_dir):
-    token = _mint("compliance-roadmap")
+    token = _mint(TEST_DOWNLOAD_SLUG)
     tampered = token[:-2] + ("aa" if not token.endswith("aa") else "bb")
-    resp = client.get(f"/store/download/compliance-roadmap?token={tampered}")
+    resp = client.get(f"/store/download/{TEST_DOWNLOAD_SLUG}?token={tampered}")
     assert resp.status_code == 403
 
 
 def test_download_with_expired_token_is_refused(client, delivery_dir):
-    token = _mint("compliance-roadmap", ttl_seconds=-10)
-    resp = client.get(f"/store/download/compliance-roadmap?token={token}")
+    token = _mint(TEST_DOWNLOAD_SLUG, ttl_seconds=-10)
+    resp = client.get(f"/store/download/{TEST_DOWNLOAD_SLUG}?token={token}")
     assert resp.status_code == 403
 
 
 def test_download_token_is_single_product(client, delivery_dir):
-    token = _mint("ai-governance-template-suite")
-    resp = client.get(f"/store/download/compliance-roadmap?token={token}")
+    token = _mint("some-other-product")
+    resp = client.get(f"/store/download/{TEST_DOWNLOAD_SLUG}?token={token}")
     assert resp.status_code == 403
 
 
 def test_download_with_valid_token_serves_the_right_file(client, delivery_dir):
-    token = _mint("compliance-roadmap")
-    resp = client.get(f"/store/download/compliance-roadmap?token={token}")
+    token = _mint(TEST_DOWNLOAD_SLUG)
+    resp = client.get(f"/store/download/{TEST_DOWNLOAD_SLUG}?token={token}")
     assert resp.status_code == 200
-    assert resp.data == b"PDF-ROADMAP"
+    assert resp.data == TEST_PAYLOAD
     assert "attachment" in resp.headers.get("Content-Disposition", "")
 
 
 def test_download_unknown_product_is_404(client, delivery_dir):
-    token = _mint("compliance-roadmap")
+    token = _mint(TEST_DOWNLOAD_SLUG)
     resp = client.get(f"/store/download/no-such-product?token={token}")
     assert resp.status_code == 404
 
 
-def test_download_without_delivery_dir_is_404(client, monkeypatch):
+def test_download_without_delivery_dir_is_404(client, delivery_dir, monkeypatch):
     monkeypatch.delenv("SINCOR_STORE_DELIVERY_DIR", raising=False)
-    token = _mint("compliance-roadmap")
-    resp = client.get(f"/store/download/compliance-roadmap?token={token}")
+    token = _mint(TEST_DOWNLOAD_SLUG)
+    resp = client.get(f"/store/download/{TEST_DOWNLOAD_SLUG}?token={token}")
     assert resp.status_code == 404
 
 
@@ -173,21 +185,21 @@ def test_download_without_delivery_dir_is_404(client, monkeypatch):
 
 
 def test_admin_mint_requires_admin_key(client):
-    resp = client.post("/store/admin/token", json={"product": "compliance-roadmap"})
+    resp = client.post("/store/admin/token", json={"product": TEST_DOWNLOAD_SLUG})
     assert resp.status_code in (401, 403)
 
 
 def test_admin_mint_issues_working_token(client, delivery_dir):
     resp = client.post(
         "/store/admin/token",
-        json={"product": "growth-forecast-template"},
+        json={"product": TEST_DOWNLOAD_SLUG},
         headers={"X-Admin-Key": os.environ["ADMIN_PASSWORD"]},
     )
     assert resp.status_code == 200
     token = resp.get_json()["token"]
-    dl = client.get(f"/store/download/growth-forecast-template?token={token}")
+    dl = client.get(f"/store/download/{TEST_DOWNLOAD_SLUG}?token={token}")
     assert dl.status_code == 200
-    assert dl.data == b"PDF-FORECAST"
+    assert dl.data == TEST_PAYLOAD
 
 
 def test_admin_mint_rejects_unknown_product(client):
@@ -226,11 +238,12 @@ INVOICE_SLUGS = (
 def test_catalog_has_no_excluded_skus():
     skus = {p.get("sku") for p in _storefront.ALL_PRODUCTS}
     assert not (skus & EXCLUDED_SKUS)
-    # 3 template products + 34 SKU products (PARAHELION added 2026-12-03;
-    # the three AntiVenom Extension records added 2026-12-17).
-    # Nothing is ever deleted for the listing floor — records move
-    # between ALL_PRODUCTS and LISTED_PRODUCTS only.
-    assert len(_storefront.ALL_PRODUCTS) == 37
+    # 34 SKU products (PARAHELION added 2026-12-03; the three
+    # AntiVenom Extension records added 2026-12-17). The 3 template
+    # products that used to pad this count were eliminated outright
+    # by founder order on 2026-12-27 — the one exception to the
+    # "records are never deleted for the listing floor" rule.
+    assert len(_storefront.ALL_PRODUCTS) == 34
     assert len(_storefront.SKU_PRODUCTS) == 34
 
 
@@ -343,9 +356,6 @@ REMOVED_TIER_STRINGS = (
 # Every product priced under the $3,500 floor (monthly price for
 # subscriptions): unlisted, page 404, absent from the index.
 UNLISTED_UNDER_FLOOR = (
-    "ai-governance-template-suite",  # $79 one-time
-    "compliance-roadmap",  # $49 one-time
-    "growth-forecast-template",  # $27 one-time
     "audit-express",  # $500 one-time
     "kya-verification",  # $1.35 per verification
     "sinax-licensing",  # $1,149 per seat per year
@@ -395,8 +405,8 @@ def test_removed_tiers_absent_from_rendered_security_pages(client):
 
 
 def test_nothing_listed_under_3500(client):
-    # 37 records in the data; exactly the 11 sub-floor products unlisted.
-    assert len(_storefront.ALL_PRODUCTS) == 37
+    # 34 records in the data; exactly the 8 sub-floor products unlisted.
+    assert len(_storefront.ALL_PRODUCTS) == 34
     assert len(_storefront.LISTED_PRODUCTS) == 26
     unlisted = {
         p["slug"] for p in _storefront.ALL_PRODUCTS if not p.get("listed", True)
@@ -497,7 +507,7 @@ def test_badges_are_truthful_only(client):
 
 
 def test_sku_download_route_is_404(client, delivery_dir):
-    token = _mint("compliance-roadmap")
+    token = _mint(TEST_DOWNLOAD_SLUG)
     resp = client.get(f"/store/download/bridge-optimizer?token={token}")
     assert resp.status_code == 404
 

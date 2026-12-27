@@ -55,6 +55,28 @@ class _FakeResp:
         return False
 
 
+# The catalog's real digital-download products were eliminated by
+# founder order on 2026-12-27. The postsale digital branch is generic
+# machinery; the chain tests exercise it against this synthetic offer,
+# which the chain fixture registers for the duration of each test.
+TEST_DIGITAL_OFFER = {
+    "key": "test-digital-guide",
+    "product_name": "Test Digital Guide",
+    "tier": "Test Digital Guide",
+    "product_line": "STORE",
+    "kind": "digital",
+    "price_usd": 49.0,
+    "store_slug": "test-digital-guide",
+    "ncp_codes": set(),
+    "plan_ids": set(),
+    "item_names": {"test digital guide"},
+    "detail": (
+        "The guide holds the worked example the digital delivery "
+        "chain is tested against, end to end."),
+    "next_step": "Download your copy now, while the link is fresh.",
+}
+
+
 @pytest.fixture()
 def verified_ipn(monkeypatch):
     monkeypatch.setattr(
@@ -89,6 +111,24 @@ def chain(tmp_path, monkeypatch):
     monkeypatch.setenv("SINCOR_PAYMENTS_INBOX_PATH", str(inbox))
     sender = FakeSender()
     monkeypatch.setattr(billing, "email_sender", sender)
+    monkeypatch.setattr(
+        postsale, "OFFERS", postsale.OFFERS + [TEST_DIGITAL_OFFER])
+    monkeypatch.setattr(
+        postsale, "OFFERS_BY_KEY",
+        {**postsale.OFFERS_BY_KEY,
+         TEST_DIGITAL_OFFER["key"]: TEST_DIGITAL_OFFER})
+    by_slug = dict(storefront._PRODUCTS_BY_SLUG)
+    by_slug[TEST_DIGITAL_OFFER["store_slug"]] = {
+        "slug": TEST_DIGITAL_OFFER["store_slug"], "listed": False,
+        "name": TEST_DIGITAL_OFFER["product_name"],
+        "deliverable": "Test-Digital-Guide.pdf"}
+    monkeypatch.setattr(storefront, "_PRODUCTS_BY_SLUG", by_slug)
+    # billing binds mvp_app's namespace, so this one dict is the
+    # PRODUCT_CATALOG both modules route fulfillment through.
+    monkeypatch.setitem(
+        mvp.PRODUCT_CATALOG, TEST_DIGITAL_OFFER["product_name"],
+        {"type": "postsale_digital",
+         "postsale_key": TEST_DIGITAL_OFFER["key"]})
     return {"db": str(dst), "inbox": str(inbox), "sender": sender,
             "client": mvp.app.test_client()}
 
@@ -248,7 +288,7 @@ class TestPilotChain:
         _post_ipn(
             chain["client"], payment_status="Completed",
             txn_id="TXN-DIGI-R", payer_email="buyer@example.com",
-            first_name="Jamie", item_name="Compliance Roadmap",
+            first_name="Jamie", item_name="Test Digital Guide",
             mc_gross="49.00", mc_currency="USD")
         assert _orders(chain["db"], "TXN-DIGI-R")[0][
             "delivery_status"] == "delivered"
@@ -263,26 +303,26 @@ class TestPilotChain:
 
 
 class TestDigitalChain:
-    def test_roadmap_ipn_emails_working_download_token(
+    def test_digital_ipn_emails_working_download_token(
             self, chain, verified_ipn):
         resp = _post_ipn(
             chain["client"], payment_status="Completed",
             txn_id="TXN-DIGI-1", payer_email="buyer@example.com",
-            first_name="Jamie", item_name="Compliance Roadmap",
+            first_name="Jamie", item_name="Test Digital Guide",
             mc_gross="49.00", mc_currency="USD")
         assert resp.status_code == 200
 
         emails = chain["sender"].purchase_emails
         assert len(emails) == 1
         body = emails[0]["text_content"]
-        assert "/store/download/compliance-roadmap?token=" in body
+        assert "/store/download/test-digital-guide?token=" in body
         token = body.split("token=")[1].split()[0].strip()
         secret = mvp.app.config.get("SECRET_KEY", "")
         assert storefront.verify_download_token(
-            token, "compliance-roadmap", secret=secret)
+            token, "test-digital-guide", secret=secret)
 
         order = _orders(chain["db"], "TXN-DIGI-1")[0]
-        assert order["product_name"] == "Compliance Roadmap"
+        assert order["product_name"] == "Test Digital Guide"
         assert order["delivery_status"] == "delivered"
         assert "token=" in order["delivery_url"]
 
@@ -332,7 +372,7 @@ class TestPriceAndCurrencyChecks:
         _post_ipn(
             chain["client"], payment_status="Completed",
             txn_id="TXN-CHEAP-D", payer_email="buyer@example.com",
-            item_name="Compliance Roadmap", mc_gross="0.01",
+            item_name="Test Digital Guide", mc_gross="0.01",
             mc_currency="USD")
         assert chain["sender"].purchase_emails == []
         order = _orders(chain["db"], "TXN-CHEAP-D")[0]
@@ -344,7 +384,7 @@ def _insert_order(db_path, **over):
     row = {
         "order_id": "IPN-CRASH-1", "paypal_order_id": "TXN-CRASH-1",
         "customer_email": "buyer@example.com",
-        "product_name": "Compliance Roadmap", "amount": 49.0,
+        "product_name": "Test Digital Guide", "amount": 49.0,
         "currency": "USD", "payment_status": "completed",
         "delivery_status": "processing",
         "delivery_url": "/my-orders?email=buyer@example.com",
@@ -353,8 +393,8 @@ def _insert_order(db_path, **over):
         "updated_at": "2026-12-11T00:00:00",
         "metadata": json.dumps({
             "txn_id": "TXN-CRASH-1", "source": "paypal_ipn",
-            "postsale_product": "compliance-roadmap",
-            "identified_by": "item_name:compliance roadmap"}),
+            "postsale_product": "test-digital-guide",
+            "identified_by": "item_name:test digital guide"}),
     }
     row.update(over)
     conn = _sq.connect(db_path)
@@ -386,22 +426,21 @@ class TestResumeOnRedelivery:
             "order_type, created_at, updated_at, metadata) VALUES "
             "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             ("IPN-CRASH-1", "TXN-CRASH-1", "buyer@example.com",
-             "Compliance Roadmap", 49.0, "USD", "completed",
+             "Test Digital Guide", 49.0, "USD", "completed",
              "processing", "/my-orders?email=buyer@example.com",
              "postsale_digital", "2026-12-11T00:00:00",
              "2026-12-11T00:00:00",
              json.dumps({"txn_id": "TXN-CRASH-1",
                          "source": "paypal_ipn",
-                         "postsale_product": "compliance-roadmap",
-                         "identified_by": "item_name:compliance "
-                                          "roadmap"})))
+                         "postsale_product": "test-digital-guide",
+                         "identified_by": "item_name:test digital guide"})))
         conn.commit()
         conn.close()
 
         _post_ipn(
             chain["client"], payment_status="Completed",
             txn_id="TXN-CRASH-1", payer_email="buyer@example.com",
-            first_name="Jamie", item_name="Compliance Roadmap",
+            first_name="Jamie", item_name="Test Digital Guide",
             mc_gross="49.00", mc_currency="USD")
         order = _orders(chain["db"], "TXN-CRASH-1")[0]
         assert order["delivery_status"] == "delivered"
@@ -412,7 +451,7 @@ class TestResumeOnRedelivery:
         _post_ipn(
             chain["client"], payment_status="Completed",
             txn_id="TXN-CRASH-1", payer_email="buyer@example.com",
-            first_name="Jamie", item_name="Compliance Roadmap",
+            first_name="Jamie", item_name="Test Digital Guide",
             mc_gross="49.00", mc_currency="USD")
         assert len(chain["sender"].purchase_emails) == 1
         assert len(_inbox(chain["inbox"])) == 1
@@ -424,7 +463,7 @@ class TestResumeOnRedelivery:
         _post_ipn(
             chain["client"], payment_status="Completed",
             txn_id="TXN-CRASH-1", payer_email="buyer@example.com",
-            item_name="Compliance Roadmap", mc_gross="0.01",
+            item_name="Test Digital Guide", mc_gross="0.01",
             mc_currency="USD")
         assert chain["sender"].purchase_emails == []
         order = _orders(chain["db"], "TXN-CRASH-1")[0]
@@ -436,7 +475,7 @@ class TestResumeOnRedelivery:
         _post_ipn(
             chain["client"], payment_status="Completed",
             txn_id="TXN-CRASH-1", payer_email="buyer@example.com",
-            item_name="Compliance Roadmap", mc_gross="49.00",
+            item_name="Test Digital Guide", mc_gross="49.00",
             mc_currency="USD")
         assert chain["sender"].purchase_emails == []
         assert _inbox(chain["inbox"]) == []
@@ -449,7 +488,7 @@ class TestStubModeIsNotDelivery:
         _post_ipn(
             chain["client"], payment_status="Completed",
             txn_id="TXN-STUB-1", payer_email="buyer@example.com",
-            item_name="Compliance Roadmap", mc_gross="49.00",
+            item_name="Test Digital Guide", mc_gross="49.00",
             mc_currency="USD")
         order = _orders(chain["db"], "TXN-STUB-1")[0]
         assert order["delivery_status"] == "processing"
