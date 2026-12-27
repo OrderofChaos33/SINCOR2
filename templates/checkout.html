@@ -191,6 +191,13 @@
             </div>
         </div>
 
+        <div class="card">
+            <h2>Partner referral code (optional)</h2>
+            <label for="partner_code">If a SINCOR partner referred you, enter their code</label>
+            <input type="text" id="partner_code" name="partner_code" maxlength="16" autocomplete="off" placeholder="SIN-XXXXXX" value="{{ form.get('partner_code', '') }}">
+            <p class="note">The code entered here is recorded with your order and cannot be changed after checkout.</p>
+        </div>
+
         <button type="submit">{{ 'Continue to PayPal' if paypal_enabled else 'Save billing details' }}</button>
         {% if tax_note %}<p class="note">{{ tax_note }}</p>{% endif %}
     </form>

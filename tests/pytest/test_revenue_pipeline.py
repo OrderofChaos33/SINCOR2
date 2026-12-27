@@ -143,33 +143,36 @@ def test_credit_formula_floor_and_caps(monkeypatch):
 
 
 def test_credit_engagement_first_payment_only():
+    # RETIRED Dec 27, 2026: credit_engagement credits nothing and
+    # records nothing; the Partner Program replaced the scheme.
     ref = _ref()
     out = rp.credit_engagement(ref["code"], 3_500_00)
-    assert out == {"direct_cents": 35_000, "second_cents": 0}
+    assert out["direct_cents"] == 0 and out["second_cents"] == 0
+    assert out["retired"] == 1
     assert rp.credit_engagement(ref["code"], 9_500_00)["direct_cents"] == 0
     got = rp.get_referral(ref["code"])
-    assert got["paid_engagements"] == 1 and got["credited_cents"] == 35_000
+    assert got["paid_engagements"] == 0 and got["credited_cents"] == 0
     assert rp.verify_chain(ref["code"]) is True
 
 
 def test_second_degree_credit_recurses_one_level_only():
+    # RETIRED: no second-degree (or any) credit is ever produced.
     up = _ref("first@acme.io")
     down = _ref("second@acme.io")
-    # second signed up through first's code
     rp.record_lead("sales_inquiry", "second@acme.io", ref_code=up["code"])
     out = rp.credit_engagement(down["code"], 10_000_00)
-    assert out["direct_cents"] == 100_000  # 10%
-    assert out["second_cents"] == 30_000  # 3%
-    assert rp.get_referral(up["code"])["credited_cents"] == 30_000
-    # A grandchild (third code) earns nothing for "up": depth is one.
+    assert out["direct_cents"] == 0 and out["second_cents"] == 0
+    assert rp.get_referral(up["code"])["credited_cents"] == 0
     third = _ref("third@acme.io")
     rp.record_lead("sales_inquiry", "third@acme.io", ref_code=down["code"])
     out = rp.credit_engagement(third["code"], 10_000_00)
-    assert rp.get_referral(up["code"])["credited_cents"] == 30_000
-    assert out["direct_cents"] == 100_000
+    assert rp.get_referral(up["code"])["credited_cents"] == 0
+    assert out["direct_cents"] == 0 and out["second_cents"] == 0
 
 
 def test_reward_events_and_stats():
+    # mark_reward still appends founder events to the historical
+    # ledger; the retired credit engine contributes nothing.
     ref = _ref()
     rp.credit_engagement(ref["code"], 3_500_00)
     assert rp.mark_reward(ref["code"], "reward_approved", 35_000, "founder") is True
@@ -177,7 +180,7 @@ def test_reward_events_and_stats():
     assert rp.mark_reward(ref["code"], "nonsense") is False
     assert rp.mark_reward("ZZZZZZ", "reward_paid") is False
     s = rp.stats()
-    assert s["referrals"] == 1 and s["reward_pending_cents"] == 35_000
+    assert s["referrals"] == 1 and s["reward_pending_cents"] == 0
     assert s["reward_approved_cents"] == 35_000
 
 
@@ -361,7 +364,8 @@ def test_chain_detects_whole_code_truncation():
 
 
 def test_second_level_slot_consumed_and_capped():
-    """W-262 Part A: one up-code cannot harvest level 2 from every downline."""
+    """RETIRED: the second-level tier no longer exists — no downline
+    credit of any level is produced, and the policy reports 0% / $0."""
     up = _ref("up@acme.io")
     total_second = 0
     for i in range(10):
@@ -371,20 +375,19 @@ def test_second_level_slot_consumed_and_capped():
         out = rp.credit_engagement(down["code"], 3_500_00, payment_ref=f"pay-{i}")
         total_second += out["second_cents"]
     pol = rp.reward_policy()
-    assert total_second <= pol["second_cap_cents"]
+    assert pol["second_pct"] == 0 and pol["second_cap_cents"] == 0
+    assert total_second == 0
     got = rp.get_referral(up["code"])
-    assert got["second_credits"] == 1
-    assert got["second_credited_cents"] == total_second
-    assert got["credited_cents"] == total_second
-    # The up-code's own direct first-engagement credit is a separate slot
-    # and still works exactly once.
+    assert got["second_credits"] == 0
+    assert got["second_credited_cents"] == 0
+    assert got["credited_cents"] == 0
     out = rp.credit_engagement(up["code"], 3_500_00, payment_ref="up-own")
-    assert out["direct_cents"] == 35_000
+    assert out["direct_cents"] == 0
     assert rp.verify_chain() is True
 
 
 def test_second_level_lifetime_cap_binds_across_engagements(monkeypatch):
-    """W-262: under a small cap, repeat downlines cannot stack past it."""
+    """RETIRED: no second-level credit exists to cap; env cannot revive it."""
     monkeypatch.setenv("SINCOR_REWARD_SECOND_CAP_USD", "100")
     up = _ref("cap@acme.io")
     total = 0
@@ -395,51 +398,50 @@ def test_second_level_lifetime_cap_binds_across_engagements(monkeypatch):
         total += rp.credit_engagement(
             down["code"], 3_500_00, payment_ref=f"cap-{i}"
         )["second_cents"]
-    assert total == 10_000  # one $100 credit; the slot is then consumed
-    assert rp.get_referral(up["code"])["second_credited_cents"] == 10_000
+    assert total == 0
+    assert rp.get_referral(up["code"])["second_credited_cents"] == 0
+    assert rp.reward_policy()["second_cap_cents"] == 0
 
 
 def test_self_referral_linked_email_spelling_blocked():
-    """W-262 Part C: a +tag spelling of the up-owner's mailbox is linked."""
+    """RETIRED: no credit exists at either level, for any operator."""
     up = _ref("operator@acme.io")
     rp.record_lead("referral_join", "operator+shop@acme.io", ref_code=up["code"])
     down = _ref("operator+shop@acme.io")
     out = rp.credit_engagement(down["code"], 3_500_00, payment_ref="self-1")
-    assert out["direct_cents"] == 35_000
+    assert out["direct_cents"] == 0
     assert out["second_cents"] == 0
     assert rp.get_referral(up["code"])["credited_cents"] == 0
 
 
 def test_self_referral_gmail_dot_variant_blocked():
-    """W-262 Part C: gmail/googlemail dotted locals are one mailbox."""
+    """RETIRED: no credit exists at either level, for any operator."""
     up = _ref("operator@gmail.com")
     rp.record_lead("referral_join", "o.p.e.r.a.t.o.r@googlemail.com", ref_code=up["code"])
     down = _ref("o.p.e.r.a.t.o.r@googlemail.com")
     out = rp.credit_engagement(down["code"], 3_500_00, payment_ref="self-2")
-    assert out["direct_cents"] == 35_000
+    assert out["direct_cents"] == 0
     assert out["second_cents"] == 0
 
 
 def test_self_referral_same_payment_ref_blocked():
-    """W-262 Part C: the up-code's own engagement under the same payment
-    reference pays no second level (defense-in-depth pin for the linkage
-    branch; the pre-fix paid_engagements gate also blocks this exact
-    sequence, so this test pins behavior rather than discriminating)."""
+    """RETIRED: no credit exists at either level, for any operator."""
     up = _ref("payer-one@acme.io")
     rp.record_lead("referral_join", "payer-two@other.io", ref_code=up["code"])
     down = _ref("payer-two@other.io")
     rp.credit_engagement(up["code"], 3_500_00, payment_ref="shared-ref")
     out = rp.credit_engagement(down["code"], 3_500_00, payment_ref="shared-ref")
-    assert out["direct_cents"] == 35_000
+    assert out["direct_cents"] == 0
     assert out["second_cents"] == 0
 
 
 def test_second_level_still_pays_distinct_operators():
-    """W-262 guard: unrelated operators with distinct payment refs still
-    earn the second-level credit exactly once."""
+    """RETIRED (Court, Dec 27, 2026): the second level is gone entirely —
+    distinct operators earn nothing at level 2 because level 2 no longer
+    exists. Partner earnings live in the Partner Program only."""
     up = _ref("alice@acme.io")
     rp.record_lead("referral_join", "bob@other.io", ref_code=up["code"])
     down = _ref("bob@other.io")
     out = rp.credit_engagement(down["code"], 3_500_00, payment_ref="real-1")
-    assert out["second_cents"] == 10_500
-    assert rp.get_referral(up["code"])["second_credits"] == 1
+    assert out["second_cents"] == 0
+    assert rp.get_referral(up["code"])["second_credits"] == 0

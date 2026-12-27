@@ -41,7 +41,18 @@ _MAX_LEN = {
     "website": 500,
     "audience": 2000,
     "notes": 2000,
+    "payout_email": 320,
+    "wallet_address": 120,
 }
+
+_TRUTHY = {"1", "true", "yes", "on"}
+
+
+def _truthy(data: dict, field: str) -> bool:
+    value = data.get(field)
+    if isinstance(value, bool):
+        return value
+    return str(value or "").strip().lower() in _TRUTHY
 
 
 def _payload() -> dict:
@@ -139,6 +150,35 @@ def partners_apply():
         )
 
     store.add_application(cleaned)
+    # Register the application in the partner program (Dec 27, 2026):
+    # this creates the partner record, issues the referral code, and
+    # records the application + attestations in the append-only ledger.
+    # Registration failure must never un-acknowledge an application
+    # that already landed in the store — it is logged loudly instead,
+    # and the admin import endpoint can backfill the registry.
+    try:
+        from sincor2 import partner_program
+
+        payout_email = _clean(data, "payout_email").lower()
+        if payout_email and not _EMAIL_RE.match(payout_email):
+            payout_email = ""
+        partner_program.register_application(
+            application_id=None,
+            email=cleaned["email"],
+            full_name=cleaned["full_name"],
+            company=cleaned["company"],
+            payout_email=payout_email,
+            wallet_address=_clean(data, "wallet_address"),
+            terms_accepted=_truthy(data, "terms_accepted"),
+            payouts_opt_in=_truthy(data, "payouts_opt_in"),
+            sanctions_attested=_truthy(data, "sanctions_attested"),
+            payout_cadence=(
+                "monthly" if str(data.get("payout_cadence") or "")
+                .strip().lower() == "monthly" else "instant"),
+        )
+    except Exception:
+        logger.exception(
+            "[PARTNERS] Program registration failed for %s", cleaned["email"])
     logger.info(
         "[PARTNERS] Application received from %s (%s)",
         cleaned["email"],

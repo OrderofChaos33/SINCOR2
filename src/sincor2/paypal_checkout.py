@@ -288,6 +288,59 @@ class PayPalClient:
             return {"ok": False, "status": f"http_{response.status_code}"}
         return response.json()
 
+    def create_payout(self, *, receiver_email: str, amount_cents: int,
+                      sender_item_id: str, note: str = "") -> dict[str, Any]:
+        """PayPal Payouts: send one partner share to a partner's PayPal.
+
+        This is PayPal's recommended mechanism for paying third parties
+        out of the merchant's own balance (the partner never touches
+        buyer funds). ``sender_item_id`` is the idempotency key: our
+        payout ids are unique per sale, so a payout cannot be sent
+        twice for the same sale. Requires the Payouts permission on the
+        merchant account; callers gate on it (see partner_program).
+        """
+        body = {
+            "sender_batch_header": {
+                "sender_batch_id": sender_item_id,
+                "email_subject": "Your SINCOR partner share",
+            },
+            "items": [{
+                "recipient_type": "EMAIL",
+                "receiver": receiver_email,
+                "amount": {
+                    "value": f"{int(amount_cents) / 100:.2f}",
+                    "currency": "USD",
+                },
+                "sender_item_id": sender_item_id,
+                "note": note or "SINCOR partner share",
+            }],
+        }
+        response = self._http.post(
+            f"{self.base_url}/v1/payments/payouts",
+            json=body,
+            headers=self._headers(),
+        )
+        if response.status_code not in (200, 201):
+            self.last_error = (
+                f"payout {response.status_code}: {response.text[:300]}")
+            raise RuntimeError(self.last_error)
+        payload = response.json()
+        batch_header = payload.get("batch_header") or {}
+        return {
+            "batch_id": batch_header.get("payout_batch_id", ""),
+            "batch_status": batch_header.get("batch_status", ""),
+            "raw": payload,
+        }
+
+    def get_payout_batch(self, batch_id: str) -> dict[str, Any]:
+        response = self._http.get(
+            f"{self.base_url}/v1/payments/payouts/{batch_id}",
+            headers=self._headers(),
+        )
+        if response.status_code != 200:
+            return {"ok": False, "status": f"http_{response.status_code}"}
+        return response.json()
+
 
 class PayPalOrderStore:
     """Durable order records so a capture is verified and applied exactly once."""
@@ -305,6 +358,13 @@ class PayPalOrderStore:
             for column in ("billing_profile_id", "tax_jurisdiction", "exemption_id"):
                 if column not in columns:
                     conn.execute(f"ALTER TABLE paypal_orders ADD COLUMN {column} TEXT")
+            if "partner_code" not in columns:
+                # Partner referral attribution (Dec 27, 2026): the code
+                # the buyer entered at checkout, bound to this order so
+                # the partner split can run at capture.
+                conn.execute(
+                    "ALTER TABLE paypal_orders"
+                    " ADD COLUMN partner_code TEXT NOT NULL DEFAULT ''")
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path, timeout=15)
@@ -320,14 +380,15 @@ class PayPalOrderStore:
         billing_profile_id: Optional[str] = None,
         tax_jurisdiction: Optional[str] = None,
         exemption_id: Optional[str] = None,
+        partner_code: str = "",
     ) -> None:
         now = time.time()
         with self._connect() as conn:
             conn.execute(
                 "INSERT OR IGNORE INTO paypal_orders "
                 "(order_id, resource_id, amount_cents, tax_cents, billing_profile_id, "
-                "tax_jurisdiction, exemption_id, status, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, 'created', ?, ?)",
+                "tax_jurisdiction, exemption_id, partner_code, status, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'created', ?, ?)",
                 (
                     order_id,
                     resource_id,
@@ -336,10 +397,16 @@ class PayPalOrderStore:
                     billing_profile_id,
                     tax_jurisdiction,
                     exemption_id,
+                    (partner_code or "").strip().upper(),
                     now,
                     now,
                 ),
             )
+
+    def partner_code_for(self, order_id: str) -> str:
+        """The referral code bound to an order ('' when none)."""
+        row = self.get(order_id)
+        return ((row or {}).get("partner_code") or "")
 
     def get(self, order_id: str) -> Optional[dict[str, Any]]:
         with self._connect() as conn:

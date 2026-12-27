@@ -2056,6 +2056,40 @@ def _finalize_once(*, event_id: str, event: Dict[str, Any],
     logger.info("[RAIL] finalized payment for event %s", event_id)
 
 
+def _run_partner_split(event_id: str, pack_sku: str) -> None:
+    """Partner referral split (Dec 27, 2026): compute and dispatch (or
+    queue) the partner share for this settled sale.
+
+    Called by both settle paths AFTER the treasury money gate has
+    allowed the sale — never inside _finalize_once — so a gate denial
+    cannot pay out a partner share on a sale the kill-switch refused
+    (oversight finding, Dec 27). Idempotent on the challenge id through
+    partner_program.on_sale_settled. Never raises: every outcome is
+    recorded in the partner ledger.
+    """
+    try:
+        details = _rail_event_details(event_id)
+        partner_code = details.get("partner_code") or ""
+        if not partner_code:
+            return
+        event = _get_rail_event(event_id) or {}
+        pack = PACK_SKUS.get(pack_sku) or {}
+        from sincor2 import partner_program
+
+        partner_program.on_sale_settled(
+            rail="x402",
+            sale_ref=str(event.get("challenge_id") or event_id),
+            gross_cents=int(pack.get("price_cents") or 0),
+            partner_code=partner_code,
+            buyer_email=details.get("buyer_email") or "",
+            payer_wallet=str(event.get("payer_wallet") or ""),
+            rail_ref=str(event.get("tx_hash") or ""),
+        )
+    except Exception:
+        logger.exception(
+            "[RAIL] partner split failed for event %s", event_id)
+
+
 # --- W-115: payer proof for duplicate / retry settle ------------------------
 # Hunt 32 CONFIRMED: the duplicate path below returned _existing_result —
 # token-gated download_url + intake_url included — to ANY caller who knew
@@ -2233,6 +2267,7 @@ def settle_rail_order(challenge_id: str, tx_hash: str, *,
                       payer_wallet: str = "",
                       buyer_email: str = "",
                       buyer_name: str = "",
+                      partner_code: str = "",
                       replay_signature: str = "",
                       replay_ts_ms: Any = None,
                       business_name: str = "",
@@ -2419,6 +2454,13 @@ def settle_rail_order(challenge_id: str, tx_hash: str, *,
                 tx_hash=tx_hash,
                 amount_usdc=pack["price_cents"] / 100,
                 buyer_email=buyer_email)
+            if partner_code:
+                # Partner referral attribution (Dec 27, 2026): the code
+                # the buyer entered is recorded on the event at claim
+                # time; the split runs after the money gate allows the
+                # sale (see _run_partner_split).
+                _rail_event_merge_details(
+                    event_id, {"partner_code": partner_code.strip().upper()})
             _update_rail_event(event_id, verified=1)
             if buyer_email:
                 # W-115: record the buyer of record at claim time — a
@@ -2483,6 +2525,9 @@ def settle_rail_order(challenge_id: str, tx_hash: str, *,
             _update_rail_event(event_id, fulfillment_status="gate_denied")
             return {"ok": False, "error": "money_gate_denied",
                     "event_id": event_id}
+
+        # Partner split runs only after the money gate allows the sale.
+        _run_partner_split(event_id, pack_sku)
 
         # Fulfill the pack. W-115: on a retry, customer_email is the
         # buyer of record resolved above (delivery_email), not whatever
@@ -2898,6 +2943,9 @@ def _sweep_one_rail_event_claimed(event: Dict[str, Any]) -> Dict[str, Any]:
         return {"event_id": event_id, "ok": False,
                 "error": "money_gate_denied"}
 
+    # Partner split runs only after the money gate allows the sale.
+    _run_partner_split(event_id, pack_sku)
+
     # Delivery goes to the buyer email recorded at claim time — never to
     # any later caller (there is no caller here at all).
     stored_details = _rail_event_details(event_id)
@@ -3262,6 +3310,7 @@ def rail_settle():
         payer_wallet=str(data.get("payer_wallet") or ""),
         buyer_email=str(data.get("buyer_email") or "").strip(),
         buyer_name=str(data.get("buyer_name") or "").strip(),
+        partner_code=str(data.get("partner_code") or "").strip(),
         replay_signature=str(data.get("replay_signature") or ""),
         replay_ts_ms=data.get("replay_ts_ms"),
         business_name=str(data.get("business_name") or "").strip(),

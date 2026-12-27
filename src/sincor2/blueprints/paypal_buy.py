@@ -141,6 +141,7 @@ def start(resource_id: str):
         billing_profile_id=profile_id,
         tax_jurisdiction=totals["jurisdiction"],
         exemption_id=totals["exemption_id"],
+        partner_code=(session.pop("partner_code", "") or ""),
     )
     logger.info(
         "PayPal order %s created for %s ($%.2f + $%.2f tax)",
@@ -225,6 +226,24 @@ def capture():
         except Exception:
             logger.exception("Tax ledger write failed for PayPal order %s", order_id)
         _notify(row, result)
+        # Partner referral split (Dec 27, 2026): compute the partner
+        # share for this settled sale and dispatch/queue its payout.
+        # This hook never blocks or breaks a capture — any failure is
+        # recorded inside the partner ledger instead.
+        try:
+            from sincor2 import partner_program
+
+            partner_program.on_sale_settled(
+                rail="paypal",
+                sale_ref=order_id,
+                gross_cents=int(row["amount_cents"]),
+                partner_code=(row.get("partner_code") or ""),
+                buyer_email=result.get("payer_email") or "",
+                rail_ref=result.get("capture_id") or "",
+            )
+        except Exception:
+            logger.exception(
+                "Partner split hook failed for PayPal order %s", order_id)
         logger.info("PayPal order %s captured ($%.2f)", order_id, captured / 100)
 
     return redirect("/payment/success?provider=paypal", code=302)

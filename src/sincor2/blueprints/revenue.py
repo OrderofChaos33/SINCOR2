@@ -99,30 +99,11 @@ def _fmt_usd(cents: int) -> str:
 
 @revenue_bp.get("/rewards")
 def rewards_page():
-    policy = revenue_pipeline.reward_policy()
-    board = revenue_pipeline.leaderboard(10)
-    mine = None
-    q = (request.args.get("code") or "").strip().upper()
-    if revenue_pipeline.valid_code(q):
-        ref = revenue_pipeline.get_referral(q)
-        if ref:
-            mine = {"code": ref["code"], "clicks": ref["clicks"], "signups": ref["signups"],
-                    "paid_engagements": ref["paid_engagements"],
-                    "credited_cents": ref["credited_cents"]}
-    resp = make_response(
-        render_template(
-            "rewards.html",
-            policy=policy,
-            board=board,
-            mine=mine,
-            joined=request.args.get("joined") == "1",
-            pipeline_on=revenue_pipeline.enabled(),
-            direct_cap=_fmt_usd(policy["direct_cap_cents"]),
-            second_cap=_fmt_usd(policy["second_cap_cents"]),
-            floor=_fmt_usd(policy["min_engagement_cents"]),
-            base_url=lead_notify._base_url(),
-        )
-    )
+    # RETIRED Dec 27, 2026: the store-credit rewards scheme (with its
+    # second-level tier and public leaderboard) contradicted the
+    # Partner Program and is replaced by it. Historical reward ledger
+    # rows are preserved read-only in revenue_pipeline.
+    resp = make_response(render_template("rewards_retired.html"))
     resp.headers["Referrer-Policy"] = "no-referrer"
     resp.headers["X-Robots-Tag"] = "noindex"
     return resp
@@ -130,42 +111,11 @@ def rewards_page():
 
 @revenue_bp.post("/rewards/join")
 def rewards_join():
-    if not revenue_pipeline.enabled():
-        return _disable_response()
-    if (request.form.get("website") or "").strip():  # honeypot
-        return redirect("/rewards?joined=1", code=302)
-    if not revenue_pipeline.rate_ok(f"join:{_client_ip()}", MAX_REWARDS_JOIN_PER_IP_HOUR, 3600):
-        return render_template("lead_notice.html", title="Slow down",
-                               body="Too many attempts from this connection. Try again in a little while."), 429
-    email = (request.form.get("email") or "").strip()
-    consent = (request.form.get("consent") or "").strip().lower() in ("on", "1", "yes", "true")
-    # Consent and a valid address come first: never allocate a code for
-    # someone who has not agreed to the program's email.
-    if not consent or not revenue_pipeline.valid_email(email):
-        err = "invalid_email"
-        ref = None
-    else:
-        ref, err = revenue_pipeline.create_referral(email)
-    if err or not consent or ref is None:
-        return render_template(
-            "rewards.html",
-            policy=revenue_pipeline.reward_policy(),
-            board=revenue_pipeline.leaderboard(10),
-            mine=None, joined=False, pipeline_on=True, error=(
-                "Enter a working email address and tick the consent box." if err == "invalid_email" or not consent
-                else "That did not work. Please try again."),
-            direct_cap=_fmt_usd(revenue_pipeline.reward_policy()["direct_cap_cents"]),
-            second_cap=_fmt_usd(revenue_pipeline.reward_policy()["second_cap_cents"]),
-            floor=_fmt_usd(revenue_pipeline.reward_policy()["min_engagement_cents"]),
-            base_url=lead_notify._base_url(),
-        ), 400
-    lead_id, _ = revenue_pipeline.record_lead(
-        "referral_join", email, source="rewards", ref_code="", meta={"code": ref["code"]}
-    )
-    sent = lead_notify.send_referral_welcome(ref)
-    if lead_id:
-        revenue_pipeline.mark_lead(lead_id, ack_sent=(sent.get("status") == "sent"))
-    return redirect(f"/rewards?code={ref['code']}&joined=1", code=303)
+    # RETIRED Dec 27, 2026: no new rewards referrals are created.
+    resp = make_response(render_template("rewards_retired.html"), 410)
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    resp.headers["X-Robots-Tag"] = "noindex"
+    return resp
 
 
 
