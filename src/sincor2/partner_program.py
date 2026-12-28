@@ -338,6 +338,20 @@ def record_tax_form(partner_id: str, *, form: str = "W-9") -> Optional[Dict[str,
 
 # --- screening -----------------------------------------------------------
 
+def _ofac_result_to_screen(result: Any) -> str:
+    """Map an OFAC oracle PluginResult to the screener contract.
+
+    The oracle screeners (``sincor2.defi.ofac_sdn.screen_legal_name`` /
+    ``screen_wallet_address``) return a PluginResult whose ``verdict``
+    is a compliance Verdict: PASS -> "clear", FAIL -> "flagged", and
+    anything else (STALE, REFER, a missing verdict) -> "unknown" —
+    never a pass on an unproven screen (fail-closed).
+    """
+    verdict = getattr(result, "verdict", result)
+    value = str(getattr(verdict, "value", verdict)).upper()
+    return {"PASS": "clear", "FAIL": "flagged"}.get(value, "unknown")
+
+
 def _default_screener(name: str, wallet: str) -> Dict[str, str]:
     """OFAC screen via the vendored SDN oracle. Fail-closed."""
     try:
@@ -349,18 +363,22 @@ def _default_screener(name: str, wallet: str) -> Dict[str, str]:
     out: Dict[str, str] = {"name": "unknown", "wallet": "unknown",
                            "detail": ""}
     try:
-        from sincor2.sanctions_screen import screen_legal_name
-        verdict = screen_legal_name(oracle, name or "")
-        out["name"] = {"clear": "clear", "flagged": "flagged"}.get(
-            verdict, "unknown")
+        from sincor2.defi.ofac_sdn import screen_legal_name
+        result = screen_legal_name(oracle, name or "")
+        out["name"] = _ofac_result_to_screen(result)
+        if out["name"] == "unknown":
+            out["detail"] = (f"name screen inconclusive: "
+                             f"{getattr(result, 'detail', '')}".strip())
     except Exception as exc:
         out["detail"] = f"name screen error: {exc}"
     if wallet:
         try:
-            from sincor2.sanctions_screen import screen_wallet_address
-            verdict = screen_wallet_address(oracle, wallet)
-            out["wallet"] = {"clear": "clear", "flagged": "flagged"}.get(
-                verdict, "unknown")
+            from sincor2.defi.ofac_sdn import screen_wallet_address
+            result = screen_wallet_address(oracle, wallet)
+            out["wallet"] = _ofac_result_to_screen(result)
+            if out["wallet"] == "unknown":
+                out["detail"] += (f" wallet screen inconclusive: "
+                                  f"{getattr(result, 'detail', '')}".strip())
         except Exception as exc:
             out["detail"] += f" wallet screen error: {exc}"
     return out
