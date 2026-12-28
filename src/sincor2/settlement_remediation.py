@@ -105,35 +105,45 @@ def apply_court_order(*, fabric: Any = None, pool: Any = None) -> Dict[str, Any]
     reversed_pool_axm = 0.0
     per_winner: Dict[str, Dict[str, Any]] = {}
     skipped_no_alloc: List[str] = []
-    for task in fraud:
-        task_id = task.get("task_id")
-        winner = str(task.get("assigned_to") or "")
-        payout = float(task.get("payout_axm") or 0)
-        alloc_id = task.get("pool_allocation_id")
-        entry = per_winner.setdefault(
-            winner, {"tasks": 0, "payout_axm_reversed": 0.0,
-                     "pool_axm_reversed": 0.0})
-        entry["tasks"] += 1
-        entry["payout_axm_reversed"] = round(
-            entry["payout_axm_reversed"] + payout, 6)
-        if not alloc_id:
-            skipped_no_alloc.append(task_id)
-            continue
-        # Reverse only when the allocation is still spent (idempotent
-        # across runs).
-        if alloc_states.get(alloc_id) != "spent":
-            continue
-        result = pool.reverse_spend(
-            alloc_id, reason=CLAWBACK_REASON,
-            detail={"task_id": task_id, "winner": winner,
-                    "poster_id": task.get("poster_id"),
-                    "order_ref": sanctions.COURT_ORDER_REF})
-        alloc_states[alloc_id] = "reversed"
-        amount = float(result.get("amount_axm") or 0)
-        reversed_allocations += 1
-        reversed_pool_axm = round(reversed_pool_axm + amount, 6)
-        entry["pool_axm_reversed"] = round(
-            entry["pool_axm_reversed"] + amount, 6)
+    # HOTFIX 2026-12-27: run the whole reversal loop inside ONE pool
+    # transaction. Called bare, reverse_spend opens a top-level
+    # _locked_txn per call, which reloads the full ledger from disk
+    # and re-serializes it in full on exit — at production scale
+    # (40k+ allocations, 4,576 fraud reversals) that made the boot
+    # remediation run for hours and kept the app from loading.
+    # Nested reverse_spend calls join this outer transaction (no
+    # re-flock, no reload, no per-call save): one reload up front,
+    # one persist at the end, identical journal entries.
+    with pool._locked_txn():
+        for task in fraud:
+            task_id = task.get("task_id")
+            winner = str(task.get("assigned_to") or "")
+            payout = float(task.get("payout_axm") or 0)
+            alloc_id = task.get("pool_allocation_id")
+            entry = per_winner.setdefault(
+                winner, {"tasks": 0, "payout_axm_reversed": 0.0,
+                         "pool_axm_reversed": 0.0})
+            entry["tasks"] += 1
+            entry["payout_axm_reversed"] = round(
+                entry["payout_axm_reversed"] + payout, 6)
+            if not alloc_id:
+                skipped_no_alloc.append(task_id)
+                continue
+            # Reverse only when the allocation is still spent
+            # (idempotent across runs).
+            if alloc_states.get(alloc_id) != "spent":
+                continue
+            result = pool.reverse_spend(
+                alloc_id, reason=CLAWBACK_REASON,
+                detail={"task_id": task_id, "winner": winner,
+                        "poster_id": task.get("poster_id"),
+                        "order_ref": sanctions.COURT_ORDER_REF})
+            alloc_states[alloc_id] = "reversed"
+            amount = float(result.get("amount_axm") or 0)
+            reversed_allocations += 1
+            reversed_pool_axm = round(reversed_pool_axm + amount, 6)
+            entry["pool_axm_reversed"] = round(
+                entry["pool_axm_reversed"] + amount, 6)
 
     # Per-winner accountability events (one per winner per run that
     # actually reversed something new, plus a marker per task so a
