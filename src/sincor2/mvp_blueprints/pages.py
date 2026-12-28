@@ -1288,9 +1288,10 @@ def product_report():
 
 
 # ---------------------------------------------------------------------------
-# SINCOR product suite: /products index — 32 listings (26 DeFi product
-# pages + 6 observability / audit SKU pages), all routed from the slug
-# sets below. Public counts sitewide use the 32-listing total.
+# /products serves the SINCOR Education Center (founder order
+# 2026-12-28: the products listing page is off, replaced by the
+# education center). The slug sets below still route the individual
+# /products/<slug> detail pages.
 # ---------------------------------------------------------------------------
 
 _PRODUCT_SLUGS = frozenset((
@@ -1319,6 +1320,10 @@ _PRODUCT_SLUGS = _PRODUCT_SLUGS | _SKU_SLUGS
 
 @bp.route("/products")
 def products_suite():
+    # The Education Center hub lives in templates/products.html; its
+    # sections are the generated fragments under templates/education/
+    # (sources: docs/education-center/, built by
+    # tools/build_education_center.py).
     return render_template("products.html")
 
 

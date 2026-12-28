@@ -1,0 +1,88 @@
+{# Generated from docs/education-center/tutorials/partner-referral-first-split.md by tools/build_education_center.py. Edit the .md source, then regenerate. #}
+<h2>Tutorial 3: a partner referral, from signup to first split</h2>
+<p><strong>What you will do:</strong> follow one referral through the Partner Network:
+apply, pass approval, get a referral code, watch a buyer use it, and see
+the 10 percent split accrue and dispatch. The mechanics are defined in
+<a href="#edu-how-to-partner-split">How the partner split works</a>; this is the
+story of one pass through them.</p>
+<p><strong>Time:</strong> the application takes minutes. Approval is a SINCOR-side
+review; the walkthrough starts at "approved."</p>
+<h3>Step 1: Apply</h3>
+<p>Go to https://getsincor.com/partners and submit the application. You will
+provide:</p>
+<ul>
+<li>Who you are and where your audience lives</li>
+<li>How you plan to refer (content, community, direct introductions)</li>
+<li>A payout wallet, and a PayPal payout email if you want fiat payouts</li>
+<li>Your tax-form status</li>
+<li>Acceptance of the partner terms. The terms version is hashed against
+  your application, so the exact text you accepted is provable later.</li>
+</ul>
+<h3>Step 2: Pass the approval checks</h3>
+<p>Approval runs in order, and any step can hold the application in a
+pending state:</p>
+<ol>
+<li><strong>Sanctions screen (fail-closed).</strong> Your name and payout wallet are
+   screened against the OFAC sanctions list. A screen that cannot
+   complete is a hold, never a pass.</li>
+<li><strong>Wallet format.</strong> A malformed wallet stops here.</li>
+<li><strong>Referral-intent note.</strong> A person reads what you wrote. Vague or
+   deceptive referral plans do not pass.</li>
+<li><strong>Terms acceptance.</strong> The recorded hash must match a published terms
+   version.</li>
+</ol>
+<p>Approved applications receive a referral code. Applications that cannot
+earn sit in a pending state with the reason recorded; nothing about the
+process is a black box.</p>
+<h3>Step 3: Share the code</h3>
+<p>Your code travels with your content: a link, a post, a direct
+introduction. The buyer enters the code at purchase. Attribution follows
+the code and only the code, which is what makes the split auditable: no
+code at checkout, no split, and no argument afterward about who sent
+whom.</p>
+<h3>Step 4: The buyer pays</h3>
+<p>Say the buyer buys the Pilot, $3,500, through PayPal (SINCOR's only fiat
+rail), and enters your code. SINCOR is merchant of record; the money goes
+buyer to SINCOR. At no point does it pass through your hands. Partners
+never hold money.</p>
+<h3>Step 5: The split accrues</h3>
+<p>At settlement, the partner ledger appends an accrual:</p>
+<ul>
+<li>Sale: the Pilot order</li>
+<li>Referral code: yours</li>
+<li>Share: 10 percent of $3,500 = <strong>$350</strong></li>
+<li>Rail: PayPal</li>
+</ul>
+<p>The accrual is a hash-chained ledger event. It cannot be edited after the
+fact; corrections are new events.</p>
+<h3>Step 6: Dispatch, honestly</h3>
+<p>On the PayPal rail, dispatch is attempted immediately on order capture.
+Two gates decide whether the $350 moves now or queues:</p>
+<ul>
+<li><strong>PayPal Payouts permission.</strong> Until PayPal confirms SINCOR's Payouts
+  permission, live dispatch waits. Your $350 queues with that reason on
+  your statement.</li>
+<li><strong>Tax form.</strong> If your tax form is not on file, dispatch queues with
+  reason <code>tax_form_missing</code>, even though the accrual itself is final.</li>
+</ul>
+<p>Before dispatch, your payout destination is re-screened against the
+sanctions list. When both gates are open, the payout sends, and your
+statement shows the dispatch next to the accrual.</p>
+<p>Had the same sale settled in USDC through x402 instead, the split would
+have dispatched at settlement itself, with no queue.</p>
+<h3>Step 7: If the sale refunds</h3>
+<p>The ledger appends a reversal. On the PayPal rail the payout is recovered
+through PayPal's mechanics. On the x402 rail, settled USDC cannot be
+pulled back on-chain, so your ledger balance goes negative by the share
+amount and your next commissions net against it before anything new
+dispatches. This is in the terms you accepted in step 1.</p>
+<h3>What you have at the end</h3>
+<ul>
+<li>A referral code that attributes sales to you.</li>
+<li>A statement that shows every accrual, queue (with reason), dispatch,
+  and reversal, backed by a hash-chained ledger.</li>
+<li>A split that never required you to touch buyer money, hold funds, or
+  recruit anyone.</li>
+</ul>
+<p><strong>Questions the tutorial raised:</strong> <a href="#edu-faq">FAQ</a> and
+<a href="#edu-troubleshooting">Troubleshooting</a>.</p>

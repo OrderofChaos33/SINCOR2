@@ -1,14 +1,19 @@
-"""Products index status tests (MEDIUM-1 compliance fix).
+"""Education Center tests for the /products page.
 
-The /products index must carry the same not-live status that the DeFi
-detail pages disclose ("In development — not live — no funds accepted")
-onto each of the 26 DeFi cards. The 6 observability / audit SKU cards
-must NOT be labelled not-live (their detail pages describe private-beta
-/ service engagements, not unlaunched DeFi products).
+Founder order 2026-12-28: the products listing page is off and
+/products serves the SINCOR Education Center instead. The hub template
+(templates/products.html) renders every document from
+docs/education-center/ as an anchored section; the fragments under
+templates/education/ are generated from those .md sources by
+tools/build_education_center.py.
+
+These tests pin that replacement: the Education Center is what
+/products serves, the old listing copy is gone from the page, every
+one of the 25 documents is present as a section, and the pricing
+section carries only canonical prices.
 """
 from __future__ import annotations
 
-import re
 import sys
 from pathlib import Path
 
@@ -21,44 +26,34 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-NOT_LIVE_CHIP = "In development — not live — no funds accepted"
-
-DEFI_HREFS = [
-    "/products/p01-yield-aggregator",
-    "/products/p02-clmm-manager",
-    "/products/p03-intent-dark-pool",
-    "/products/p04-mev-capture",
-    "/products/p05-defi-insurance",
-    "/products/p06-perp-dex",
-    "/products/p07-bridge-optimizer",
-    "/products/p08-rwa-vaults",
-    "/products/p09-dao-governance",
-    "/products/p10-flash-arbitrage",
-    "/products/p11-delta-neutral",
-    "/products/p12-twamm-engine",
-    "/products/p13-avs-restaking",
-    "/products/p14-prediction-markets",
-    "/products/p15-lending-optimizer",
-    "/products/p16-dex-aggregator",
-    "/products/p17-options-protocol",
-    "/products/p18-structured-products",
-    "/products/p19-credit-underwriting",
-    "/products/p20-compliance-automation",
-    "/products/p21-treasury-dao",
-    "/products/p22-stablecoin-yield",
-    "/products/p23-nftfi-pools",
-    "/products/p24-socialfi-revenue",
-    "/products/p25-agent-portfolio",
-    "/products/p26-defi-os",
-]
-
-SKU_HREFS = [
-    "/products/sku-obs-01-agent-vitals",
-    "/products/sku-obs-02-agent-audit-trail",
-    "/products/sku-obs-03-drift-quality-watch",
-    "/products/sku-aud-01-agent-forensic-audit",
-    "/products/sku-aud-02-compliance-pack",
-    "/products/sku-obs-ent-enterprise-mesh",
+# One anchored section per document in docs/education-center/.
+SECTION_IDS = [
+    "edu-readme",
+    "edu-onboarding-business",
+    "edu-onboarding-agent-operators",
+    "edu-partners",
+    "edu-how-to-first-marketplace-task",
+    "edu-how-to-settlement-and-proof-of-work",
+    "edu-how-to-partner-split",
+    "edu-how-to-antivenom-install-and-license",
+    "edu-how-to-seal-authorization",
+    "edu-how-to-findings-and-disclosure",
+    "edu-agent-guides-registration-and-identity",
+    "edu-agent-guides-task-lifecycle",
+    "edu-agent-guides-reputation-and-sanctions",
+    "edu-agent-guides-axm-credit-rules",
+    "edu-agent-guides-mcp-server",
+    "edu-agent-guides-a2a-protocol",
+    "edu-tutorials-first-seal-protected-payment",
+    "edu-tutorials-first-marketplace-task",
+    "edu-tutorials-partner-referral-first-split",
+    "edu-glossary",
+    "edu-site-map",
+    "edu-links",
+    "edu-faq",
+    "edu-troubleshooting",
+    "edu-misc",
+    "edu-pricing",
 ]
 
 
@@ -96,49 +91,46 @@ def _render(name: str) -> str:
         )
 
 
-def _card_blocks(body: str) -> dict[str, str]:
-    """Map each sp-card href to its full anchor block."""
-    blocks = {}
-    for match in re.finditer(
-        r'<a class="sp-card" href="(?P<href>[^"]+)">(?P<block>.*?)</a>',
-        body,
-        flags=re.DOTALL,
-    ):
-        blocks[match.group("href")] = match.group("block")
-    return blocks
-
-
-def test_products_index_has_all_32_cards():
-    blocks = _card_blocks(_render("products.html"))
-    assert len(blocks) == 32
-    for href in DEFI_HREFS + SKU_HREFS:
-        assert href in blocks, href
-
-
-def test_each_defi_card_carries_not_live_status():
-    blocks = _card_blocks(_render("products.html"))
-    for href in DEFI_HREFS:
-        block = blocks[href]
-        assert "not live" in block, href
-        assert NOT_LIVE_CHIP in block, href
-
-
-def test_products_index_total_not_live_markers():
+def test_products_page_is_the_education_center():
     body = _render("products.html")
-    assert body.count("not live") >= 26
-    assert body.count(NOT_LIVE_CHIP) >= 26
+    assert "Education Center" in body
+    assert "<title>Education Center | SINCOR</title>" in body
 
 
-def test_sku_cards_do_not_carry_not_live_status():
-    blocks = _card_blocks(_render("products.html"))
-    for href in SKU_HREFS:
-        block = blocks[href]
-        assert "not live" not in block, href
-        assert NOT_LIVE_CHIP not in block, href
-
-
-def test_products_heading_strings_still_present():
+def test_every_education_document_is_a_section():
     body = _render("products.html")
-    assert "32 listings" in body
-    assert "26 DeFi products" in body
-    assert "6 observability" in body
+    for section_id in SECTION_IDS:
+        assert f'id="{section_id}"' in body, section_id
+
+
+def test_old_products_listing_copy_is_gone():
+    body = _render("products.html")
+    assert "32 listings" not in body
+    assert "The product suite" not in body
+    assert "One engine." not in body
+
+
+def test_glossary_content_present():
+    body = _render("products.html")
+    assert "Sealed Envelope Authorization Layer" in body
+
+
+def test_pricing_section_carries_canon_prices():
+    body = _render("products.html")
+    for price in ("$3,500", "$9,500", "$19,500", "$497", "$1,497",
+                  "$2,997", "$60 per year", "$96 per device per year"):
+        assert price in body, price
+    # PARAHELION is named in the pricing table but never priced.
+    assert "PARAHELION" in body
+    assert "$15,000" not in body
+
+
+def test_no_em_dash_in_education_copy():
+    body = _render("products.html")
+    # The shared footer/nav predate this page; check the education
+    # sections only by scanning the hub shell and fragments on disk.
+    hub = (ROOT / "templates" / "products.html").read_text(encoding="utf-8")
+    assert "—" not in hub
+    for fragment in (ROOT / "templates" / "education").glob("*.html"):
+        assert "—" not in fragment.read_text(encoding="utf-8"), fragment.name
+    assert body  # rendered page exists

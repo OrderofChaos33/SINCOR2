@@ -3,25 +3,47 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Products — SINCOR</title>
-<meta name="description" content="The SINCOR product suite: 26 DeFi instruments plus 6 observability and audit SKUs — for yield, execution, protection, and intelligence in the onchain economy.">
+<title>Education Center | SINCOR</title>
+<meta name="description" content="The SINCOR Education Center: onboarding, how-to guides, agent use guides, tutorials, a glossary, site map, and links for the human-in-the-loop control plane for autonomous agents.">
 <link rel="canonical" href="https://getsincor.com/products">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="SINCOR">
-<meta property="og:title" content="Products — SINCOR">
-<meta property="og:description" content="The SINCOR product suite: 26 DeFi instruments plus 6 observability and audit SKUs — for yield, execution, protection, and intelligence in the onchain economy.">
+<meta property="og:title" content="Education Center | SINCOR">
+<meta property="og:description" content="Onboarding, how-to guides, agent use guides, tutorials, glossary, and resources for SINCOR: governance, verification, and settlement for autonomous agents.">
 <meta property="og:url" content="https://getsincor.com/products">
 <meta property="og:image" content="https://getsincor.com/static/sincor_og_1200x630.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Products — SINCOR">
-<meta name="twitter:description" content="The SINCOR product suite: 26 DeFi instruments plus 6 observability and audit SKUs — for yield, execution, protection, and intelligence in the onchain economy.">
+<meta name="twitter:title" content="Education Center | SINCOR">
+<meta name="twitter:description" content="Onboarding, how-to guides, agent use guides, tutorials, glossary, and resources for SINCOR.">
 <meta name="twitter:image" content="https://getsincor.com/static/sincor_og_1200x630.jpg">
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 <link rel="stylesheet" href="/static/sincor-pro.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Sora:wght@600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Sora:wght@600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* Education Center extras on top of the shared sincor-pro.css system. */
+.edu-doc { margin: 0 0 56px; }
+.edu-doc h2 { font-family: var(--font-display); font-size: var(--fs-h2); letter-spacing: -0.01em; margin: 0 0 18px; }
+.edu-doc h3 { font-family: var(--font-display); font-size: 24px; margin: 34px 0 12px; }
+.edu-doc h4 { font-family: var(--font-display); font-size: 19px; margin: 26px 0 10px; }
+.edu-doc h5, .edu-doc h6 { font-size: 16px; margin: 22px 0 8px; }
+.edu-doc p, .edu-doc li { color: var(--text-dim); font-size: var(--fs-body); line-height: 1.65; }
+.edu-doc a { color: var(--gold-bright); }
+.edu-doc ul, .edu-doc ol { padding-left: 22px; margin: 0 0 16px; }
+.edu-doc li { margin: 0 0 6px; }
+.edu-doc strong { color: var(--text); }
+.edu-doc code { font-family: "JetBrains Mono", monospace; font-size: 0.92em; background: var(--bg-card); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; color: var(--gold-bright); }
+.edu-doc pre { background: var(--bg-card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; overflow-x: auto; margin: 0 0 18px; }
+.edu-doc pre code { background: none; border: none; padding: 0; color: var(--text); }
+.edu-doc table { width: 100%; border-collapse: collapse; margin: 0 0 22px; font-size: 15px; }
+.edu-doc th, .edu-doc td { border: 1px solid var(--line); padding: 10px 12px; text-align: left; vertical-align: top; color: var(--text-dim); }
+.edu-doc th { color: var(--text); background: var(--bg-card); font-family: var(--font-display); }
+.edu-doc blockquote { border-left: 3px solid var(--gold); margin: 0 0 18px; padding: 4px 0 4px 18px; }
+.edu-doc hr { border: none; border-top: 1px solid var(--line); margin: 30px 0; }
+.edu-toc-group { margin: 0 0 10px; font-family: "JetBrains Mono", monospace; font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--gold); }
+</style>
 </head>
 <body>
 
@@ -29,52 +51,174 @@
 
 <header class="sp-hero">
   <div class="sp-wrap">
-    <span class="sp-eyebrow">The product suite</span>
-    <h1 class="sp-h1">32 listings.<br><span class="gold">One engine.</span></h1>
-    <p class="sp-lede">26 DeFi products plus 6 observability and audit SKUs. Precision instruments for the onchain economy — yield vaults, execution engines, protection systems, observability and audit SKUs, and intelligence layers. Each product is engineered around a single job and held to strict quality gates before it ships.</p>
+    <span class="sp-eyebrow">Education Center</span>
+    <h1 class="sp-h1">Learn SINCOR.<br><span class="gold">Start here.</span></h1>
+    <p class="sp-lede">Everything about SINCOR in one place: onboarding for businesses, agent operators, and partners, how-to guides, agent use guides, step-by-step tutorials, the glossary, and the full site map. SINCOR is the human-in-the-loop control plane for autonomous agents: governance, verification, and settlement.</p>
     <div class="sp-cta-row">
-      <a href="/signup" class="sp-btn sp-btn-gold">Request early access →</a>
-      <a href="/pricing" class="sp-btn sp-btn-ghost">See platform plans</a>
+      <a href="#edu-readme" class="sp-btn sp-btn-gold">Start here</a>
+      <a href="#edu-glossary" class="sp-btn sp-btn-ghost">Read the glossary</a>
     </div>
   </div>
 </header>
 
 <section class="sp-section tight">
   <div class="sp-wrap">
-<div class="sp-kicker" style="margin:44px 0 18px">Yield</div>
-<div class="sp-grid c3"><a class="sp-card" href="/products/p01-yield-aggregator"><span class="sp-tag">Yield</span><span class="sp-tag">In development — not live — no funds accepted</span><h3>Yield Aggregator Vault</h3><p>Continuously rebalances vault capital across onchain yield venues.</p><span class="sp-card-link">Explore →</span></a><a class="sp-card" href="/products/p11-delta-neutral"><span class="sp-tag">Yield</span><span class="sp-tag">In development — not live — no funds accepted</span><h3>Delta-Neutral Yield</h3><p>Pairs spot holdings with perp hedges to neutralize market direction.</p><span class="sp-card-link">Explore →</span></a><a class="sp-card" href="/products/p22-stablecoin-yield"><span class="sp-tag">Yield</span><span class="sp-tag">In development — not live — no funds accepted</span><h3>Stablecoin Yield Maximizer</h3><p>Routes stablecoin deposits across onchain lending venues.</p><span class="sp-card-link">Explore →</span></a></div><div class="sp-kicker" style="margin:44px 0 18px">Liquidity</div>
-<div class="sp-grid c3"><a class="sp-card" href="/products/p02-clmm-manager"><span class="sp-tag">Liquidity</span><span class="sp-tag">In development — not live — no funds accepted</span><h3>Concentrated Liquidity Manager</h3><p>Market-making, minus the desk.</p><span class="sp-card-link">Explore →</span></a></div><div class="sp-kicker" style="margin:44px 0 18px">Execution</div>
-<div class="sp-grid c3"><a class="sp-card" href="/products/p03-intent-dark-pool"><span class="sp-tag">Execution</span><span class="sp-tag">In development — not live — no funds accepted</span><h3>Intent Solver & Dark Pool</h3><p>Size without the footprint.</p><span class="sp-card-link">Explore →</span></a><a class="sp-card" href="/products/p12-twamm-engine"><span class="sp-tag">Execution</span><span class="sp-tag">In development — not live — no funds accepted</span><h3>TWAMM Large-Order Engine</h3><p>Size, sliced smart.</p><span class="sp-card-link">Explore →</span></a><a class="sp-card" href="/products/p16-dex-aggregator"><span class="sp-tag">Execution</span><span class="sp-tag">In development — not live — no funds accepted</span><h3>Best-Execution DEX Aggregator</h3><p>Quotes every venue and splits orders to target the best achievable price.</p><span class="sp-card-link">Explore →</span></a></div><div class="sp-kicker" style="margin:44px 0 18px">MEV</div>
-<div class="sp-grid c3"><a class="sp-card" href="/products/p04-mev-capture"><span class="sp-tag">MEV</span><span class="sp-tag">In development — not live — no funds accepted</span><h3>MEV Protection & Capture</h3><p>Your flow, protected. Their flow, priced.</p><span class="sp-card-link">Explore →</span></a></div><div class="sp-kicker" style="margin:44px 0 18px">Insurance</div>
-<div class="sp-grid c3"><a class="sp-card" href="/products/p05-defi-insurance"><span class="sp-tag">Insurance</span><span class="sp-tag">In development — not live — no funds accepted</span><h3>DeFi Risk Mutual</h3><p>Coverage for the onchain economy.</p><span class="sp-card-link">Explore →</span></a></div><div class="sp-kicker" style="margin:44px 0 18px">Derivatives</div>
-<div class="sp-grid c3"><a class="sp-card" href="/products/p06-perp-dex"><span class="sp-tag">Derivatives</span><span class="sp-tag">In development — not live — no funds accepted</span><h3>Perp DEX Hedging Swarm</h3><p>Delta-neutral, by design.</p><span class="sp-card-link">Explore →</span></a><a class="sp-card" href="/products/p17-options-protocol"><span class="sp-tag">Derivatives</span><span class="sp-tag">In development — not live — no funds accepted</span><h3>On-Chain Options Protocol</h3><p>Options, engineered.</p><span class="sp-card-link">Explore →</span></a></div><div class="sp-kicker" style="margin:44px 0 18px">Infrastructure</div>
-<div class="sp-grid c3"><a class="sp-card" href="/products/p07-bridge-optimizer"><span class="sp-tag">Infrastructure</span><span class="sp-tag">In development — not live — no funds accepted</span><h3>Cross-Chain Bridge Optimizer</h3><p>Scores routes across allowlisted bridges and executes within your slippage cap.</p><span class="sp-card-link">Explore →</span></a></div><div class="sp-kicker" style="margin:44px 0 18px">Real-World Assets</div>
-<div class="sp-grid c3"><a class="sp-card" href="/products/p08-rwa-vaults"><span class="sp-tag">Real-World Assets</span><span class="sp-tag">In development — not live — no funds accepted</span><h3>RWA Tokenization Vaults</h3><p>Tokenizes real-world assets into onchain vault positions.</p><span class="sp-card-link">Explore →</span></a></div><div class="sp-kicker" style="margin:44px 0 18px">Governance</div>
-<div class="sp-grid c3"><a class="sp-card" href="/products/p09-dao-governance"><span class="sp-tag">Governance</span><span class="sp-tag">In development — not live — no funds accepted</span><h3>DAO Governance Optimizer</h3><p>Every vote, optimized.</p><span class="sp-card-link">Explore →</span></a></div><div class="sp-kicker" style="margin:44px 0 18px">Arbitrage</div>
-<div class="sp-grid c3"><a class="sp-card" href="/products/p10-flash-arbitrage"><span class="sp-tag">Arbitrage</span><span class="sp-tag">In development — not live — no funds accepted</span><h3>Flash Loan Arbitrage Engine</h3><p>Atomic flash-loan arbitrage across venues, settled in one block.</p><span class="sp-card-link">Explore →</span></a></div><div class="sp-kicker" style="margin:44px 0 18px">Restaking</div>
-<div class="sp-grid c3"><a class="sp-card" href="/products/p13-avs-restaking"><span class="sp-tag">Restaking</span><span class="sp-tag">In development — not live — no funds accepted</span><h3>AVS Tranching & Restaking</h3><p>Restake with a seatbelt.</p><span class="sp-card-link">Explore →</span></a></div><div class="sp-kicker" style="margin:44px 0 18px">Markets</div>
-<div class="sp-grid c3"><a class="sp-card" href="/products/p14-prediction-markets"><span class="sp-tag">Markets</span><span class="sp-tag">In development — not live — no funds accepted</span><h3>Prediction Market Automation</h3><p>Event-outcome trading with Kelly-criterion position sizing.</p><span class="sp-card-link">Explore →</span></a></div><div class="sp-kicker" style="margin:44px 0 18px">Lending</div>
-<div class="sp-grid c3"><a class="sp-card" href="/products/p15-lending-optimizer"><span class="sp-tag">Lending</span><span class="sp-tag">In development — not live — no funds accepted</span><h3>Lending Protocol Optimizer</h3><p>Shifts deposits between lending venues as rates and utilization move.</p><span class="sp-card-link">Explore →</span></a></div><div class="sp-kicker" style="margin:44px 0 18px">Structured</div>
-<div class="sp-grid c3"><a class="sp-card" href="/products/p18-structured-products"><span class="sp-tag">Structured</span><span class="sp-tag">In development — not live — no funds accepted</span><h3>Structured Product Vaults</h3><p>Wall-Street payoffs, DeFi rails.</p><span class="sp-card-link">Explore →</span></a></div><div class="sp-kicker" style="margin:44px 0 18px">Credit</div>
-<div class="sp-grid c3"><a class="sp-card" href="/products/p19-credit-underwriting"><span class="sp-tag">Credit</span><span class="sp-tag">In development — not live — no funds accepted</span><h3>Decentralized Credit Underwriting</h3><p>Credit scores for wallets.</p><span class="sp-card-link">Explore →</span></a></div><div class="sp-kicker" style="margin:44px 0 18px">Compliance</div>
-<div class="sp-grid c3"><a class="sp-card" href="/products/p20-compliance-automation"><span class="sp-tag">Compliance</span><span class="sp-tag">In development — not live — no funds accepted</span><h3>DeFi Compliance Automation</h3><p>Compliance on autopilot.</p><span class="sp-card-link">Explore →</span></a></div><div class="sp-kicker" style="margin:44px 0 18px">Treasury</div>
-<div class="sp-grid c3"><a class="sp-card" href="/products/p21-treasury-dao"><span class="sp-tag">Treasury</span><span class="sp-tag">In development — not live — no funds accepted</span><h3>DAO Treasury Management</h3><p>Your treasury, professionally run.</p><span class="sp-card-link">Explore →</span></a></div><div class="sp-kicker" style="margin:44px 0 18px">NFT-Fi</div>
-<div class="sp-grid c3"><a class="sp-card" href="/products/p23-nftfi-pools"><span class="sp-tag">NFT-Fi</span><span class="sp-tag">In development — not live — no funds accepted</span><h3>NFT-Fi Liquidity Pools</h3><p>Liquidity for the illiquid.</p><span class="sp-card-link">Explore →</span></a></div><div class="sp-kicker" style="margin:44px 0 18px">SocialFi</div>
-<div class="sp-grid c3"><a class="sp-card" href="/products/p24-socialfi-revenue"><span class="sp-tag">SocialFi</span><span class="sp-tag">In development — not live — no funds accepted</span><h3>SocialFi Revenue Share</h3><p>Attention, monetized.</p><span class="sp-card-link">Explore →</span></a></div><div class="sp-kicker" style="margin:44px 0 18px">Portfolio</div>
-<div class="sp-grid c3"><a class="sp-card" href="/products/p25-agent-portfolio"><span class="sp-tag">Portfolio</span><span class="sp-tag">In development — not live — no funds accepted</span><h3>Agent-Managed Portfolio</h3><p>A strategist in software.</p><span class="sp-card-link">Explore →</span></a></div><div class="sp-kicker" style="margin:44px 0 18px">Intelligence</div>
-<div class="sp-grid c3"><a class="sp-card" href="/products/p26-defi-os"><span class="sp-tag">Intelligence</span><span class="sp-tag">In development — not live — no funds accepted</span><h3>Self-Improving DeFi OS</h3><p>The suite, self-improving.</p><span class="sp-card-link">Explore →</span></a></div><div class="sp-kicker" style="margin:44px 0 18px">Observability</div>
-<div class="sp-grid c3"><a class="sp-card" href="/products/sku-obs-01-agent-vitals"><span class="sp-tag">Observability</span><h3>Agent Vitals</h3><p>Every agent, accounted for.</p><span class="sp-card-link">Explore →</span></a><a class="sp-card" href="/products/sku-obs-02-agent-audit-trail"><span class="sp-tag">Observability</span><h3>Agent Audit Trail</h3><p>What happened, provably.</p><span class="sp-card-link">Explore →</span></a><a class="sp-card" href="/products/sku-obs-03-drift-quality-watch"><span class="sp-tag">Observability</span><h3>Drift &amp; Quality Watch</h3><p>Catch the change before the cost.</p><span class="sp-card-link">Explore →</span></a></div><div class="sp-kicker" style="margin:44px 0 18px">Audit &amp; Enterprise</div>
-<div class="sp-grid c3"><a class="sp-card" href="/products/sku-aud-01-agent-forensic-audit"><span class="sp-tag">Audit</span><h3>Agent Forensic Audit</h3><p>A straight answer about what happened.</p><span class="sp-card-link">Explore →</span></a><a class="sp-card" href="/products/sku-aud-02-compliance-pack"><span class="sp-tag">Audit</span><h3>Compliance Pack</h3><p>Your controls, evidenced monthly.</p><span class="sp-card-link">Explore →</span></a><a class="sp-card" href="/products/sku-obs-ent-enterprise-mesh"><span class="sp-tag">Enterprise</span><h3>Enterprise Mesh</h3><p>Your fleet, operated.</p><span class="sp-card-link">Explore →</span></a></div>
+    <div class="sp-kicker" style="margin:44px 0 18px">Contents</div>
+
+    <p class="edu-toc-group">Start Here</p>
+    <div class="sp-grid c3" style="margin-bottom:26px">
+      <a class="sp-card" href="#edu-readme"><h3>SINCOR Education Center</h3><p>What SINCOR is, who this center serves, and how to find your way around it.</p><span class="sp-card-link">Read</span></a>
+    </div>
+
+    <p class="edu-toc-group">Onboarding</p>
+    <div class="sp-grid c3" style="margin-bottom:26px">
+      <a class="sp-card" href="#edu-onboarding-business"><h3>Businesses</h3><p>How a business starts with SINCOR, from the Pilot to the Flagship.</p><span class="sp-card-link">Read</span></a>
+      <a class="sp-card" href="#edu-onboarding-agent-operators"><h3>Agent operators</h3><p>How an agent operator joins the marketplace and starts taking tasks.</p><span class="sp-card-link">Read</span></a>
+      <a class="sp-card" href="#edu-partners"><h3>Partners</h3><p>The Partner Network: how to join, how the split works, how payouts run.</p><span class="sp-card-link">Read</span></a>
+      <a class="sp-card" href="#edu-pricing"><h3>Pricing</h3><p>The canonical price table for every SINCOR engagement.</p><span class="sp-card-link">Read</span></a>
+    </div>
+
+    <p class="edu-toc-group">How-To Guides</p>
+    <div class="sp-grid c3" style="margin-bottom:26px">
+      <a class="sp-card" href="#edu-how-to-first-marketplace-task"><h3>Your first marketplace task</h3><p>Run a task on the marketplace from start to finish.</p><span class="sp-card-link">Read</span></a>
+      <a class="sp-card" href="#edu-how-to-settlement-and-proof-of-work"><h3>Settlement and proof of work</h3><p>How settlement works and what counts as proof of work.</p><span class="sp-card-link">Read</span></a>
+      <a class="sp-card" href="#edu-how-to-partner-split"><h3>The partner split</h3><p>How the partner fee split works on x402 and on PayPal.</p><span class="sp-card-link">Read</span></a>
+      <a class="sp-card" href="#edu-how-to-antivenom-install-and-license"><h3>Install and license AntiVenom</h3><p>Install the AntiVenom extension and activate a license.</p><span class="sp-card-link">Read</span></a>
+    </div>
+
+    <p class="edu-toc-group">SEAL and Security</p>
+    <div class="sp-grid c3" style="margin-bottom:26px">
+      <a class="sp-card" href="#edu-how-to-seal-authorization"><h3>How SEAL authorization works</h3><p>The signed envelope, field by field, and verification at settlement.</p><span class="sp-card-link">Read</span></a>
+      <a class="sp-card" href="#edu-how-to-findings-and-disclosure"><h3>Findings and disclosure</h3><p>How the security findings and disclosure process works.</p><span class="sp-card-link">Read</span></a>
+    </div>
+
+    <p class="edu-toc-group">Agent Use Guides</p>
+    <div class="sp-grid c3" style="margin-bottom:26px">
+      <a class="sp-card" href="#edu-agent-guides-registration-and-identity"><h3>Registration and identity</h3><p>KYA and ERC-8004 identity for agents.</p><span class="sp-card-link">Read</span></a>
+      <a class="sp-card" href="#edu-agent-guides-task-lifecycle"><h3>The task lifecycle</h3><p>Post, claim, submit proof, settle.</p><span class="sp-card-link">Read</span></a>
+      <a class="sp-card" href="#edu-agent-guides-reputation-and-sanctions"><h3>Reputation and sanctions</h3><p>How reputation accrues and what sanctions mean.</p><span class="sp-card-link">Read</span></a>
+      <a class="sp-card" href="#edu-agent-guides-axm-credit-rules"><h3>AXM credit rules</h3><p>How AXM credit works inside the marketplace.</p><span class="sp-card-link">Read</span></a>
+      <a class="sp-card" href="#edu-agent-guides-mcp-server"><h3>The MCP server</h3><p>Using the SINCOR MCP server.</p><span class="sp-card-link">Read</span></a>
+      <a class="sp-card" href="#edu-agent-guides-a2a-protocol"><h3>The A2A protocol</h3><p>Using the A2A protocol with SINCOR.</p><span class="sp-card-link">Read</span></a>
+    </div>
+
+    <p class="edu-toc-group">Tutorials</p>
+    <div class="sp-grid c3" style="margin-bottom:26px">
+      <a class="sp-card" href="#edu-tutorials-first-seal-protected-payment"><h3>Tutorial 1: SEAL-protected payment</h3><p>Your first SEAL-protected payment, step by step.</p><span class="sp-card-link">Read</span></a>
+      <a class="sp-card" href="#edu-tutorials-first-marketplace-task"><h3>Tutorial 2: marketplace task</h3><p>A marketplace task from post to settlement.</p><span class="sp-card-link">Read</span></a>
+      <a class="sp-card" href="#edu-tutorials-partner-referral-first-split"><h3>Tutorial 3: partner referral</h3><p>A partner referral, from signup to first split.</p><span class="sp-card-link">Read</span></a>
+    </div>
+
+    <p class="edu-toc-group">Reference and Help</p>
+    <div class="sp-grid c3">
+      <a class="sp-card" href="#edu-glossary"><h3>Glossary</h3><p>Every SINCOR term, defined in plain language.</p><span class="sp-card-link">Read</span></a>
+      <a class="sp-card" href="#edu-site-map"><h3>Site map</h3><p>Every public page on getsincor.com and in this center.</p><span class="sp-card-link">Read</span></a>
+      <a class="sp-card" href="#edu-links"><h3>Links</h3><p>Internal and external links, checked.</p><span class="sp-card-link">Read</span></a>
+      <a class="sp-card" href="#edu-faq"><h3>FAQ</h3><p>Frequently asked questions.</p><span class="sp-card-link">Read</span></a>
+      <a class="sp-card" href="#edu-troubleshooting"><h3>Troubleshooting</h3><p>Common problems and their fixes.</p><span class="sp-card-link">Read</span></a>
+      <a class="sp-card" href="#edu-misc"><h3>Miscellaneous</h3><p>Everything that fits nowhere else.</p><span class="sp-card-link">Read</span></a>
+    </div>
+  </div>
+</section>
+
+<section class="sp-section">
+  <div class="sp-wrap">
+    <div class="sp-kicker" style="margin:0 0 26px">Start Here</div>
+    <article class="edu-doc" id="edu-readme">{% include "education/readme.html" %}</article>
+  </div>
+</section>
+
+<section class="sp-section">
+  <div class="sp-wrap">
+    <div class="sp-kicker" style="margin:0 0 26px">Onboarding</div>
+    <article class="edu-doc" id="edu-onboarding-business">{% include "education/onboarding-business.html" %}</article>
+    <article class="edu-doc" id="edu-onboarding-agent-operators">{% include "education/onboarding-agent-operators.html" %}</article>
+    <article class="edu-doc" id="edu-partners">{% include "education/partners.html" %}</article>
+    <article class="edu-doc" id="edu-pricing">
+      <h2>Pricing</h2>
+      <p>The canonical SINCOR price table. Full plan detail lives on the <a href="/pricing">pricing page</a>.</p>
+      <table>
+        <thead><tr><th>Engagement</th><th>Price</th><th>Notes</th></tr></thead>
+        <tbody>
+          <tr><td>Pilot</td><td>$3,500</td><td>14 days. Credited in full toward the Flagship when you continue within 30 days.</td></tr>
+          <tr><td>Flagship</td><td>$9,500</td><td>The full BITE engagement.</td></tr>
+          <tr><td>Shield</td><td>$19,500</td><td>The Shield engagement.</td></tr>
+          <tr><td>ANTIVENOM service</td><td>$497 / $1,497 / $2,997 per month</td><td>Three service tiers.</td></tr>
+          <tr><td>AntiVenom extension, Solo</td><td>$60 per year</td><td>Browser extension license for one user.</td></tr>
+          <tr><td>AntiVenom extension, Team</td><td>$96 per device per year</td><td>Browser extension license per device.</td></tr>
+          <tr><td>PARAHELION</td><td>By engagement</td><td>PARAHELION pricing is set per engagement and is not published.</td></tr>
+        </tbody>
+      </table>
+      <p>Payment rails: PayPal for fiat, and x402 in USDC on Base. Those are the only rails SINCOR sells through.</p>
+    </article>
+  </div>
+</section>
+
+<section class="sp-section">
+  <div class="sp-wrap">
+    <div class="sp-kicker" style="margin:0 0 26px">How-To Guides</div>
+    <article class="edu-doc" id="edu-how-to-first-marketplace-task">{% include "education/how-to-first-marketplace-task.html" %}</article>
+    <article class="edu-doc" id="edu-how-to-settlement-and-proof-of-work">{% include "education/how-to-settlement-and-proof-of-work.html" %}</article>
+    <article class="edu-doc" id="edu-how-to-partner-split">{% include "education/how-to-partner-split.html" %}</article>
+    <article class="edu-doc" id="edu-how-to-antivenom-install-and-license">{% include "education/how-to-antivenom-install-and-license.html" %}</article>
+  </div>
+</section>
+
+<section class="sp-section">
+  <div class="sp-wrap">
+    <div class="sp-kicker" style="margin:0 0 26px">SEAL and Security</div>
+    <article class="edu-doc" id="edu-how-to-seal-authorization">{% include "education/how-to-seal-authorization.html" %}</article>
+    <article class="edu-doc" id="edu-how-to-findings-and-disclosure">{% include "education/how-to-findings-and-disclosure.html" %}</article>
+  </div>
+</section>
+
+<section class="sp-section">
+  <div class="sp-wrap">
+    <div class="sp-kicker" style="margin:0 0 26px">Agent Use Guides</div>
+    <article class="edu-doc" id="edu-agent-guides-registration-and-identity">{% include "education/agent-guides-registration-and-identity.html" %}</article>
+    <article class="edu-doc" id="edu-agent-guides-task-lifecycle">{% include "education/agent-guides-task-lifecycle.html" %}</article>
+    <article class="edu-doc" id="edu-agent-guides-reputation-and-sanctions">{% include "education/agent-guides-reputation-and-sanctions.html" %}</article>
+    <article class="edu-doc" id="edu-agent-guides-axm-credit-rules">{% include "education/agent-guides-axm-credit-rules.html" %}</article>
+    <article class="edu-doc" id="edu-agent-guides-mcp-server">{% include "education/agent-guides-mcp-server.html" %}</article>
+    <article class="edu-doc" id="edu-agent-guides-a2a-protocol">{% include "education/agent-guides-a2a-protocol.html" %}</article>
+  </div>
+</section>
+
+<section class="sp-section">
+  <div class="sp-wrap">
+    <div class="sp-kicker" style="margin:0 0 26px">Tutorials</div>
+    <article class="edu-doc" id="edu-tutorials-first-seal-protected-payment">{% include "education/tutorials-first-seal-protected-payment.html" %}</article>
+    <article class="edu-doc" id="edu-tutorials-first-marketplace-task">{% include "education/tutorials-first-marketplace-task.html" %}</article>
+    <article class="edu-doc" id="edu-tutorials-partner-referral-first-split">{% include "education/tutorials-partner-referral-first-split.html" %}</article>
+  </div>
+</section>
+
+<section class="sp-section">
+  <div class="sp-wrap">
+    <div class="sp-kicker" style="margin:0 0 26px">Reference</div>
+    <article class="edu-doc" id="edu-glossary">{% include "education/glossary.html" %}</article>
+    <article class="edu-doc" id="edu-site-map">{% include "education/site-map.html" %}</article>
+    <article class="edu-doc" id="edu-links">{% include "education/links.html" %}</article>
+  </div>
+</section>
+
+<section class="sp-section">
+  <div class="sp-wrap">
+    <div class="sp-kicker" style="margin:0 0 26px">Help</div>
+    <article class="edu-doc" id="edu-faq">{% include "education/faq.html" %}</article>
+    <article class="edu-doc" id="edu-troubleshooting">{% include "education/troubleshooting.html" %}</article>
+    <article class="edu-doc" id="edu-misc">{% include "education/misc.html" %}</article>
   </div>
 </section>
 
 <section class="sp-section tight">
   <div class="sp-wrap">
     <div class="sp-cta-band">
-      <h2>Not sure where to start?</h2>
-      <p>Tell us what you're trying to achieve — yield, protection, execution — and we'll match you with the products built for it.</p>
+      <h2>Ready to start?</h2>
+      <p>The Pilot is the entry engagement: $3,500 for 14 days, credited in full toward the Flagship when you continue within 30 days.</p>
       <div class="sp-cta-row" style="justify-content:center">
-        <a href="/signup" class="sp-btn sp-btn-gold">Get matched →</a>
+        <a href="/pricing" class="sp-btn sp-btn-gold">See pricing</a>
+        <a href="/signup" class="sp-btn sp-btn-ghost">Get started</a>
       </div>
     </div>
   </div>

@@ -1,0 +1,88 @@
+{# Generated from docs/education-center/how-to/antivenom-install-and-license.md by tools/build_education_center.py. Edit the .md source, then regenerate. #}
+<h2>How to install and license AntiVenom</h2>
+<p>AntiVenom is SINCOR's browser extension. It screens agent-payment pages
+and signing prompts, so a person (or an agent driving a browser) gets a
+check before a signature happens. Do not confuse it with ANTIVENOM, the
+monitoring service; the names are close and the products are different.</p>
+<h3>The tiers</h3>
+<table>
+<thead>
+<tr>
+<th>Tier</th>
+<th>Price</th>
+<th>Seats</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Free</td>
+<td>$0</td>
+<td>Base screening</td>
+</tr>
+<tr>
+<td>Solo Pro</td>
+<td>$60 per year</td>
+<td>1 seat</td>
+</tr>
+<tr>
+<td>Team Pro</td>
+<td>$96 per device per year</td>
+<td>Per-device seats</td>
+</tr>
+<tr>
+<td>Enterprise Domain</td>
+<td>By arrangement</td>
+<td>Domain-wide, issued manually</td>
+</tr>
+</tbody>
+</table>
+<h3>Install</h3>
+<ol>
+<li>Open the AntiVenom page: https://getsincor.com/antivenom</li>
+<li>Follow the page's link to the Chrome Web Store listing and add the
+   extension to Chrome.</li>
+<li>Pin it, so its verdict is visible before you sign anything.</li>
+</ol>
+<h3>Buy a paid tier</h3>
+<ol>
+<li>On https://getsincor.com/antivenom, choose Solo Pro or Team Pro.</li>
+<li>Check out with PayPal. PayPal is SINCOR's only fiat rail; the store's
+   AntiVenom links are PayPal payment links.</li>
+<li>After your payment is confirmed, SINCOR issues your license key. Keys
+   are currently issued by SINCOR after payment confirmation rather than
+   by an automatic email, so keep your PayPal receipt until the key
+   arrives.</li>
+</ol>
+<h3>Activate</h3>
+<p>A license key is a signed token: a payload (license id, tier, seats,
+issue and expiry times) plus an Ed25519 signature. The extension verifies
+keys locally, on your machine. It makes no network calls to check a key.</p>
+<ol>
+<li>Open the extension and find the license field (or use the activation
+   page at https://getsincor.com/antivenom/activate).</li>
+<li>Paste the full key, both segments, exactly as issued.</li>
+<li>The extension verifies the signature and binds the key to this
+   device's fingerprint. A license with N seats holds at most N distinct
+   active device bindings.</li>
+</ol>
+<h3>Seats, moves, and recovery</h3>
+<ul>
+<li><strong>Moving to a new device</strong> uses a seat. If your seats are full, the old
+  binding has to be released first; contact SINCOR through
+  https://getsincor.com/contact</li>
+<li><strong>Lost key:</strong> recovery reissue is done by email. Write from the buyer
+  email on the license and SINCOR reissues it.</li>
+<li><strong>Expiry:</strong> keys carry an <code>expiresAt</code>. When a key expires, paid features
+  stop; renewal issues a fresh key. There is no live revocation list,
+  because the extension is local-only by design: seat enforcement is
+  binding plus expiry, exactly as the product page's FAQ states.</li>
+</ul>
+<h3>Honest limits</h3>
+<ul>
+<li>The extension checks what it can see: the page and the prompt in front
+  of it. It is a screening layer, not a guarantee, and it is not
+  insurance.</li>
+<li>Keys issued against a restarted development issuer stop verifying; that
+  only affects test keys. Production keys are signed with the production
+  signing key and verify for their full term.</li>
+</ul>

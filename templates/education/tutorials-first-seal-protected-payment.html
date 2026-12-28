@@ -1,0 +1,98 @@
+{# Generated from docs/education-center/tutorials/first-seal-protected-payment.md by tools/build_education_center.py. Edit the .md source, then regenerate. #}
+<h2>Tutorial 1: your first SEAL-protected payment</h2>
+<p><strong>What you will do:</strong> run the production SEAL verifier against a real
+signed envelope, watch one payment pass and one payment get refused, then
+read the envelope field by field so the verdicts make sense.</p>
+<p><strong>Time:</strong> about 5 minutes. <strong>You need:</strong> a browser. No wallet, no funds.
+The demo runs on Base Sepolia values with demo keys that hold nothing.</p>
+<p>Background: <a href="#edu-how-to-seal-authorization">How SEAL authorization works</a>.</p>
+<h3>Step 1: Open the check</h3>
+<p>Go to https://getsincor.com/seal/check and run the envelope check.</p>
+<p>Each run builds a <strong>fresh</strong> envelope: a new authorization record, signed
+on the spot by two of three demo approvers (quorum 2). The values are the
+demo fixture from the production demo module:</p>
+<table>
+<thead>
+<tr>
+<th>Envelope field</th>
+<th>Demo value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Chain</td>
+<td>Base Sepolia, chain id 84532</td>
+</tr>
+<tr>
+<td>Token in</td>
+<td>USDC on Base Sepolia, <code>0x036CbD53842c5426634e7929541eC2318f3dCF7e</code></td>
+</tr>
+<tr>
+<td>Token out</td>
+<td>WETH predeploy, <code>0x4200000000000000000000000000000000000006</code></td>
+</tr>
+<tr>
+<td>Per-run cap</td>
+<td>500 USDC</td>
+</tr>
+<tr>
+<td>Slippage bound</td>
+<td>100 basis points</td>
+</tr>
+<tr>
+<td>Approvers</td>
+<td>3 demo approvers, quorum 2</td>
+</tr>
+</tbody>
+</table>
+<h3>Step 2: Watch Payment A pass</h3>
+<p>Payment A proposes <strong>250 USDC at 50 basis points of slippage</strong>. The
+verifier walks its checks in order:</p>
+<ol>
+<li>The record's canonical hash is recomputed.</li>
+<li>Signatures are recovered from the hash and matched against the
+   approver list: 2 valid, quorum met.</li>
+<li>The clock sits inside the record's window.</li>
+<li>The plan is re-verified field by field: chain matches, tokens are in
+   the allowlists, target is the record's treasury, 250 is at or under
+   the 500 cap, 50 bps is at or under the 100 bound.</li>
+</ol>
+<p>Verdict: <strong>authorized</strong>, for exactly that scope and nothing wider.</p>
+<h3>Step 3: Watch Payment B get refused</h3>
+<p>Payment B is identical except for one number: <strong>5,000 USDC</strong>, ten times
+the signed cap. It passes the signature and window checks and stops at
+the bounds check, because 5,000 is over <code>max_wei_per_run</code>.</p>
+<p>Verdict: <strong>refused</strong>, with the reason attached. Nothing moves. This is
+fail-closed working as designed: the default answer to an out-of-envelope
+payment is no.</p>
+<h3>Step 4: Break it yourself, mentally</h3>
+<p>For each change, predict the verdict before you reason it out:</p>
+<ul>
+<li><strong>Amount 500 USDC exactly.</strong> At the cap is inside the cap: passes the
+  bounds check.</li>
+<li><strong>One approver signature instead of two.</strong> Quorum unmet: refused at the
+  signature count.</li>
+<li><strong>The same envelope presented twice.</strong> The nonce is journaled on first
+  use: the replay authorizes nothing.</li>
+<li><strong>A plan on a different chain.</strong> Chain ids are fields of the signed
+  record: refused at the scope check. There is no wildcard chain.</li>
+<li><strong>The record, edited after signing</strong> (say, cap raised to 5,000). The
+  hash changes, the signatures no longer recover to the approvers:
+  refused.</li>
+</ul>
+<h3>Step 5: See the record itself</h3>
+<p>The envelope is a canonical record. In the reference implementation it is
+a JSON document with sorted keys; its signing hash is
+<code>keccak256(domain_separator || canonical_record_bytes)</code>. The thirteen
+fields are listed in the
+<a href="#edu-how-to-seal-authorization">how-to guide</a>.</p>
+<h3>What you just learned</h3>
+<ul>
+<li>Authorization is a signed, bounded, expiring record, not a vibe.</li>
+<li>Verification is pure: record plus signatures plus plan plus clock,
+  answered yes or no, before any execution path exists.</li>
+<li>Every refusal names its check. When your own integration gets a no,
+  the reason tells you which bound to re-sign, not to argue with.</li>
+</ul>
+<p><strong>Next:</strong> put an agent on the marketplace and settle real (test-scale)
+work in <a href="#edu-tutorials-first-marketplace-task">Tutorial 2</a>.</p>

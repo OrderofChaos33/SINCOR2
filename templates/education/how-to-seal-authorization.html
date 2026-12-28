@@ -1,0 +1,134 @@
+{# Generated from docs/education-center/how-to/seal-authorization.md by tools/build_education_center.py. Edit the .md source, then regenerate. #}
+<h2>How SEAL authorization works</h2>
+<p>SEAL is the Sealed Envelope Authorization Layer. It answers one question
+for every payment an autonomous agent tries to make: <strong>was this exact
+payment authorized in advance, by a human, inside signed bounds?</strong> If the
+answer is not provably yes, the payment does not happen. Verification
+fails closed, always: no valid record, no payment.</p>
+<h3>The problem it solves</h3>
+<p>An agent with a wallet spends first and explains later. The usual control
+is a policy document and a hope. SEAL replaces both with a signed record:
+the bounds are written down, hashed, and signed before the run begins, and
+every payment is held against them.</p>
+<h3>The envelope: one record, thirteen fields</h3>
+<p>An authorization record (the envelope) is a single canonical document.
+Every field sits inside the hash the approvers sign, so no bound can be
+edited after the signatures land.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>What it fixes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>capability</code></td>
+<td>The one capability being granted, for example <code>sincor.fee-conversion.v1</code></td>
+</tr>
+<tr>
+<td><code>chain_ids</code></td>
+<td>The chains the grant covers. There is no wildcard chain.</td>
+</tr>
+<tr>
+<td><code>token_in_allowlist</code></td>
+<td>Tokens the agent may spend</td>
+</tr>
+<tr>
+<td><code>token_out_allowlist</code></td>
+<td>Tokens the agent may receive</td>
+</tr>
+<tr>
+<td><code>treasury</code></td>
+<td>The address funds settle to</td>
+</tr>
+<tr>
+<td><code>max_wei_per_run</code></td>
+<td>The most one run may spend</td>
+</tr>
+<tr>
+<td><code>max_slippage_bps</code></td>
+<td>The slippage bound, in basis points</td>
+</tr>
+<tr>
+<td><code>not_before</code></td>
+<td>When authority begins</td>
+</tr>
+<tr>
+<td><code>expires_at</code></td>
+<td>When authority ends</td>
+</tr>
+<tr>
+<td><code>nonce</code></td>
+<td>A unique value. One record, one nonce, spent exactly once.</td>
+</tr>
+<tr>
+<td><code>approvers</code></td>
+<td>The wallets allowed to approve</td>
+</tr>
+<tr>
+<td><code>quorum</code></td>
+<td>How many approver signatures the record needs</td>
+</tr>
+<tr>
+<td><code>receipt_owner</code></td>
+<td>Whose books the receipts belong to</td>
+</tr>
+</tbody>
+</table>
+<p>The record is serialized canonically (sorted keys, fixed separators) and
+hashed with keccak256 under a domain separator, so the same record always
+produces the same hash on any machine.</p>
+<h3>The four moves</h3>
+<h4>1. Sign the envelope</h4>
+<p>The human operator authors the record and the approvers sign its hash
+with their wallets. In SINCOR's reference verifier the signature is an
+EIP-191 <code>personal_sign</code> over the domain-separated record hash, chosen so
+any wallet can produce it with a plain signing prompt. (SINCOR's
+marketplace bid flow uses EIP-712 typed data; see the
+<a href="#edu-glossary">glossary</a>.) Two signatures from a three-approver record
+with quorum 2 activate the envelope. One does not.</p>
+<h4>2. Set the window</h4>
+<p>Authority begins at <code>not_before</code> and ends at <code>expires_at</code>. A record past
+its expiry authorizes nothing, however good its signatures are. Grants are
+planned in windows sized to the work.</p>
+<h4>3. Verify every payment</h4>
+<p>Before value moves, the concrete payment plan is re-verified against the
+record, field by field:</p>
+<ul>
+<li>the plan's chain is in <code>chain_ids</code></li>
+<li>the tokens are in the allowlists</li>
+<li>the target is the record's <code>treasury</code></li>
+<li>the amount is at or under <code>max_wei_per_run</code></li>
+<li>the slippage is at or under <code>max_slippage_bps</code></li>
+<li>the clock is inside the window</li>
+</ul>
+<p>Then the signatures are recovered from the record hash and counted
+against the approver list and quorum. Any mismatch raises an error and
+stops the run, with the reason attached. There is no path where a failed
+check still pays.</p>
+<h4>4. Spend the nonce, once</h4>
+<p>A valid record authorizes exactly one run. Its nonce is journaled when it
+is used, so replaying the same approval authorizes nothing further.
+Authorizing the same job again takes a fresh record, signed again; budget
+never stacks silently across records.</p>
+<h3>Authorization is not execution</h3>
+<p>The verifier is deliberately narrow: given a record, signatures, a plan,
+and a clock, it answers yes or no. It never reads private keys, never
+signs, and never broadcasts. Execution is a separate step that happens
+only after authorization succeeds. This separation is the point: the
+decision is cryptographic and auditable, and it is made before any money
+can move.</p>
+<h3>See it run</h3>
+<p>The public check at https://getsincor.com/seal/check runs the production
+verifier against a fresh demo envelope on Base Sepolia values. One payment
+inside the envelope's cap passes every check; a second payment ten times
+the cap stops at the bounds check. <a href="#edu-tutorials-first-seal-protected-payment">Tutorial 1</a>
+walks through it step by step.</p>
+<h3>On the marketplace path: the hold</h3>
+<p>Where SEAL guards a marketplace payment, one more control applies: the
+deliverable's proof hash is pinned to the escrow hold, and the claimed
+hash is recomputed from the delivered bytes, so a claim cannot drift from
+what was actually delivered. Release is human-only: a person reviews the
+proof and lets the funds go. See
+<a href="#edu-how-to-settlement-and-proof-of-work">How settlement and proof of work work</a>.</p>

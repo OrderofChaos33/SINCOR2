@@ -134,7 +134,9 @@ def test_docs_header_nav_points_at_pricing_and_products():
     assert '<a href="/pricing">Plans</a>' in header
     # The /products nav link was labeled "SINC" until the token was shut
     # down (2026-12-07) and stripped from public pages (2026-12-13).
-    assert '<a href="/products">Products</a>' in header
+    # Since 2026-12-28 /products serves the Education Center (founder
+    # order), so the docs header labels the link "Education".
+    assert '<a href="/products">Education</a>' in header
 
 
 def test_pro_footer_blurb_is_control_plane_copy():

@@ -152,7 +152,8 @@ def test_professional_page_has_no_false_marketplace_agent_count():
 
 
 def test_products_heading_states_honest_split():
+    # Founder order 2026-12-28: /products no longer carries the
+    # product listing; it serves the Education Center instead.
     body = _render("products.html")
-    assert "32 listings" in body
-    assert "26 DeFi products" in body
-    assert "6 observability" in body
+    assert "Education Center" in body
+    assert "32 listings" not in body
