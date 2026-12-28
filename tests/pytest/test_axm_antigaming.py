@@ -320,6 +320,17 @@ def test_honest_winner_settlement_releases_stake(iso):
     from sincor2.onchain.stake_ledger import stake_ledger
 
     _agent("honest")
+    # Settlement accountability (2026-12-27): the winner needs a real
+    # wallet key (mandatory task-bound content signature) and a
+    # non-negative composite score.
+    from eth_account import Account
+    from eth_account.messages import encode_defunct
+
+    honest_key = Account.create()
+    fabric = get_fabric()
+    with fabric.lock:
+        fabric.agents["honest"]["wallet"] = honest_key.address
+        fabric.agents["honest"]["reputation"] = 5.0
     ledger = stake_ledger()
     # Named poster: anonymous tasks no longer accept bounty bids.
     task_id = _sealed_task(poster_id="posterSettle")
@@ -331,10 +342,18 @@ def test_honest_winner_settlement_releases_stake(iso):
     # content-bound deliverable (audit fix 3d: bare receipts now hold
     # for adjudicator sign-off instead of settling).
     from sincor2.a2a_inbound_market import submit_proof
+    from sincor2.dispute_evidence import (
+        content_binding_message, hash_deliverable)
+
+    _deliverable = {"work_product": "done"}
+    _sig = honest_key.sign_message(encode_defunct(text=(
+        content_binding_message(task_id, hash_deliverable(_deliverable))
+    ))).signature
     proof = submit_proof(task_id, "honest",
                          receipt_hash="0x" + "ab" * 32,
-                         deliverable={"work_product": "done"},
-                         deliverable_uri="https://example.com/deliverable")
+                         deliverable=_deliverable,
+                         deliverable_uri="https://example.com/deliverable",
+                         content_binding_sig="0x" + bytes(_sig).hex())
     # Honest-payout surface (PR #465): "paid" is only earned by a real
     # onchain broadcast. In test env the payout is staged, not paid.
     assert proof["status"] in ("payout_staged", "rejected")

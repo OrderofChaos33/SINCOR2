@@ -108,9 +108,18 @@ def test_settlement_books_exactly_one_fee_obligation(_isolated_state):
     _register("fee-agent-1", key)
     _assigned_task("task-fee-1", "fee-agent-1", bounty=2.0)
 
+    # Settlement accountability (2026-12-27): the winner's task-bound
+    # content signature is mandatory at settlement.
+    from sincor2.dispute_evidence import (
+        content_binding_message, hash_deliverable)
+    _deliverable = {"work_product": "done"}
+    _sig = key.sign_message(encode_defunct(text=(
+        content_binding_message("task-fee-1", hash_deliverable(_deliverable))
+    ))).signature
     result = submit_proof("task-fee-1", "fee-agent-1", "0x" + "ab" * 16,
-                      deliverable={"work_product": "done"},
-                      deliverable_uri="https://example.com/deliverable")
+                      deliverable=_deliverable,
+                      deliverable_uri="https://example.com/deliverable",
+                      content_binding_sig="0x" + bytes(_sig).hex())
     assert result is not None
     assert get_fabric().tasks["task-fee-1"]["state"] == "settled"
 

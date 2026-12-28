@@ -19,6 +19,7 @@ from sincor2.dispute_evidence import (
     DisputeEvidence,
     build_evidence,
     canonicalize_deliverable,
+    content_binding_message,
     hash_deliverable,
     validate_dispute_evidence,
     verify_content_binding_sig,
@@ -193,13 +194,20 @@ def test_proofs_route_rejects_receipt_only_evidence(client):
 
 
 def test_proofs_route_accepts_bound_deliverable(client):
-    task_id = _assigned_task()
+    # Settlement accountability (2026-12-27): the winner's task-bound
+    # content signature is mandatory at settlement.
+    acct = Account.create()
+    task_id = _assigned_task(wallet=acct.address)
     deliverable = {"leads": [{"name": "Acme", "email": "a@acme.co"}]}
+    sig = "0x" + acct.sign_message(encode_defunct(text=(
+        content_binding_message(task_id, hash_deliverable(deliverable))
+    ))).signature.hex()
     r = client.post("/v1/a2a/proofs", json={
         "task_id": task_id, "agent_id": AGENT,
         "receipt_hash": RECEIPT,
         "deliverable": deliverable,
         "deliverable_uri": URI,
+        "content_binding_sig": sig,
     })
     assert r.status_code == 202, r.get_json()
     proof = r.get_json()
@@ -241,8 +249,9 @@ def test_proofs_route_verifies_binding_sig_against_wallet(client):
     task_id = _assigned_task(wallet=acct.address)
     deliverable = {"work": "signed deliverable"}
     dhash = hash_deliverable(deliverable)
-    good_sig = "0x" + acct.sign_message(
-        encode_defunct(text=dhash)).signature.hex()
+    # Task-bound message (2026-12-27): hash + task id.
+    good_sig = "0x" + acct.sign_message(encode_defunct(
+        text=content_binding_message(task_id, dhash))).signature.hex()
     r = client.post("/v1/a2a/proofs", json={
         "task_id": task_id, "agent_id": AGENT,
         "receipt_hash": RECEIPT,
@@ -255,8 +264,8 @@ def test_proofs_route_verifies_binding_sig_against_wallet(client):
     # Forged attribution: signature from a different key must fail closed.
     task_id2 = _assigned_task(task_id="task-ev-2", wallet=acct.address)
     other = Account.create()
-    bad_sig = "0x" + other.sign_message(
-        encode_defunct(text=dhash)).signature.hex()
+    bad_sig = "0x" + other.sign_message(encode_defunct(
+        text=content_binding_message(task_id2, dhash))).signature.hex()
     r = client.post("/v1/a2a/proofs", json={
         "task_id": task_id2, "agent_id": AGENT,
         "receipt_hash": RECEIPT,

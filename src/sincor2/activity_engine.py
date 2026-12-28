@@ -927,57 +927,40 @@ def _ensure_revealed(task: Dict[str, Any], rec: Dict[str, Any],
 
 
 def _settle(task: Dict[str, Any], rec: Dict[str, Any]) -> str:
-    """Winner submits proof; payout stages gasless; task settles."""
-    from sincor2.a2a_inbound_market import submit_proof
-    task_id = task["task_id"]
+    """The engine does NOT settle work tasks (mandate, Court order
+    2026-12-27).
+
+    The engine's former design premise — "the engine's deliverable IS
+    its settlement record; the ledger entry is the artifact" — is
+    REMOVED.  A settlement record is bookkeeping about a settlement,
+    never the work a task asked for; submitting it as the deliverable
+    is exactly what let the Dec 23-27 loop "settle" 4,573 tasks with
+    no work behind any of them (audit SETTLEMENT-WORK-AUDIT-2026-12-27,
+    which reconstructed 72/72 sampled deliverable hashes as the hash of
+    this record).  The engine has no deliverable for a work task, so
+    it does not call submit_proof at all: the auction result is
+    recorded for the activity feed and the cycle moves on.  The
+    engine's mandate is liveness/heartbeat activity only, and the
+    settlement gate independently refuses engine-posted tasks,
+    liveness winners on work tasks, sanctioned agents, negative
+    scores and unsigned deliverables — this refusal is the design
+    premise; the gate is the enforcement.
+    """
     winner = task.get("assigned_to")
     if not winner:
         return "no-winner"
-    receipt_preimage = (
-        f"activity-engine|settlement|{rec['task_key']}|{winner}"
-        f"|{_now_ms()}")
-    receipt_hash = "0x" + hashlib.sha256(
-        receipt_preimage.encode()).hexdigest()
-    # Audit fix 3d migration (2026-11-29): the payout gate no longer
-    # settles bare receipts. The engine's deliverable IS its settlement
-    # record — the ledger entry is the artifact — so the record is
-    # passed as the deliverable and submit_proof binds it
-    # deterministically (schema + artifact hash) and writes the
-    # verification record before staging. The URI locates the task
-    # record the settlement belongs to; the record's content travels
-    # with the proof, hash-bound — no provenance is invented.
-    settlement_record = {
-        "kind": "activity-engine-settlement",
-        "task_key": rec["task_key"],
-        "task_id": task_id,
-        "winner": winner,
-        "receipt_preimage": receipt_preimage,
-        "mode": "gasless-ledger-only",
-    }
-    try:
-        proof = submit_proof(
-            task_id, winner, receipt_hash,
-            deliverable=settlement_record,
-            deliverable_uri=(
-                f"https://getsincor.com/api/a2a/tasks/{task_id}"))
-    except Exception as err:
-        logger.warning("[ACTIVITY] settle failed %s: %s", task_id, err)
-        return f"error: {err}"
     rec["winner"] = winner
-    rec["payout_axm"] = proof.get("payout", {}).get("amount_axm")
-    rec["settled_tsk"] = task_id
     rec["settlement"] = {
-        "mode": "gasless-ledger-only",
-        "receipt_hash": receipt_hash,
-        "content_bound": True,
-        "verification": (proof.get("verification") or {}).get("method"),
-        "note": "No on-chain activity; payout staged after the "
-                "deterministic verification record, fee recorded as "
-                "off-chain accounting.",
+        "mode": "refused-by-mandate",
+        "reason": (
+            "activity engine cannot settle work tasks: it has no "
+            "deliverable; a settlement record is bookkeeping, not "
+            "work product (Court order 2026-12-27)"),
     }
-    logger.info("[ACTIVITY] settled %s winner=%s payout=%s",
-                rec["task_key"], winner, rec["payout_axm"])
-    return "settled"
+    logger.info(
+        "[ACTIVITY] settlement refused by mandate for %s (winner=%s)",
+        rec["task_key"], winner)
+    return "settlement-refused: engine mandate"
 
 
 def _record_fee(task: Dict[str, Any], rec: Dict[str, Any],

@@ -240,7 +240,11 @@ def test_full_loop_with_restart_mid_auction_conserves_pool(persist_env):
     fabric = get_fabric()
     with fabric.lock:
         fabric.agents["persist-poster"]["origin"] = "internal"
-        fabric.agents["persist-bidder"]["reputation"] = 1.0
+        # Settlement accountability (2026-12-27): a negative-score
+        # winner can no longer settle, so the bidder carries enough
+        # reputation for its composite score (bid 9.0, 60s estimate)
+        # to be positive.
+        fabric.agents["persist-bidder"]["reputation"] = 20.0
         fabric.agents["persist-bidder"]["last_heartbeat"] = _now_ms()
     # Persist the stamps (registration does the same in production), so
     # the post-restart fabric reloads the poster with its standing.
@@ -287,10 +291,19 @@ def test_full_loop_with_restart_mid_auction_conserves_pool(persist_env):
     assert closed["assigned_to"] == "persist-bidder"
 
     # Settle: payout staged (fee-bearing settlement record), pool
-    # allocation consumed allocated -> spent.
+    # allocation consumed allocated -> spent.  Settlement
+    # accountability (2026-12-27): the winner's task-bound content
+    # signature is mandatory.
+    from sincor2.dispute_evidence import (
+        content_binding_message, hash_deliverable)
+    _deliverable = {"work_product": "done"}
+    _sig = bidder_key.sign_message(encode_defunct(text=(
+        content_binding_message(task_id, hash_deliverable(_deliverable))
+    ))).signature
     proof = submit_proof(task_id, "persist-bidder", "0x" + "ab" * 32,
-                         deliverable={"work_product": "done"},
-                         deliverable_uri="https://example.com/deliverable")
+                         deliverable=_deliverable,
+                         deliverable_uri="https://example.com/deliverable",
+                         content_binding_sig="0x" + bytes(_sig).hex())
     assert proof["payout"]["ok"] is True
     assert get_fabric().tasks[task_id]["state"] == "settled"
     assert any(h["action"] == "spend" for h in pool2._history), \

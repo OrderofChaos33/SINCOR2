@@ -33,7 +33,8 @@ from sincor2.a2a_identity import register_message as _new_registration_message
 from sincor2.a2a_inbound import _now_ms, get_fabric, reset_fabric
 from sincor2.a2a_inbound_ext import register_agent_record
 from sincor2.a2a_inbound_market import submit_proof
-from sincor2.dispute_evidence import build_evidence, hash_deliverable
+from sincor2.dispute_evidence import (
+    build_evidence, content_binding_message, hash_deliverable)
 
 RECEIPT = "0x" + "ab" * 32
 REAL_WORK = {"report": "lead enrichment complete", "rows": 42}
@@ -92,9 +93,23 @@ def _register(agent_id: str, key):
     return register_agent_record(body)
 
 
+_WORKER_KEYS = {}
+
+
+def _bound_sig(task_id, content=REAL_WORK):
+    """Task-bound content signature by the gate-worker's key
+    (mandatory at settlement since the 2026-12-27 accountability
+    order: the winner signs deliverable hash + task id)."""
+    key = _WORKER_KEYS["gate-worker"]
+    message = content_binding_message(task_id, hash_deliverable(content))
+    sig = key.sign_message(encode_defunct(text=message)).signature
+    return "0x" + bytes(sig).hex()
+
+
 def _setup(task_id="task-deliv-1"):
     _register("gate-poster", Account.create())
-    _register("gate-worker", Account.create())
+    _WORKER_KEYS["gate-worker"] = Account.create()
+    _register("gate-worker", _WORKER_KEYS["gate-worker"])
     fabric = get_fabric()
     fabric.tasks[task_id] = {
         "task_id": task_id,
@@ -168,7 +183,8 @@ def test_legitimate_deliverable_settles_and_is_retrievable():
     proof = submit_proof(task_id, "gate-worker", RECEIPT,
                          deliverable=REAL_WORK,
                          deliverable_uri="https://example.com/"
-                                         "deliverables/1")
+                                         "deliverables/1",
+                         content_binding_sig=_bound_sig(task_id))
     assert proof["payout"] is not None
     assert proof["payout"]["ok"] is True
     assert "deliverable_persisted" in proof["verification"]["checks"]
@@ -185,8 +201,10 @@ def test_legitimate_deliverable_settles_and_is_retrievable():
 def test_evidence_form_settles_when_content_prepersisted():
     task_id = _setup()
     ds.persist_deliverable(REAL_WORK)
+    evidence = _evidence_for(REAL_WORK)
+    evidence["content_binding_sig"] = _bound_sig(task_id)
     proof = submit_proof(task_id, "gate-worker", RECEIPT,
-                         evidence=_evidence_for(REAL_WORK))
+                         evidence=evidence)
     assert proof["payout"] is not None
     assert proof["payout"]["ok"] is True
     fabric = get_fabric()

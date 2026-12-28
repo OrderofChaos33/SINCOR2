@@ -187,6 +187,38 @@ def _install_task_store() -> None:
         logger.warning("TaskStore wire-up failed: %s", err)
 
 
+def _apply_settlement_remediation() -> None:
+    """Apply Court's 2026-12-27 settlement-accountability order
+    (sanctions + clawback) on production boot.
+
+    Production-only: gated on RAILWAY_ENVIRONMENT so test runs and
+    local development never trigger remediation against their data
+    stores (the remediation is data-driven against the live board and
+    pool).  Idempotent — sanctions re-apply as no-ops and spent
+    allocations reverse exactly once.  Failures are logged at error
+    level and never brick startup: the settlement gate itself (which
+    refuses sanctioned/class/signature violations) ships in the code
+    and does not depend on this hook having run.
+    """
+    import os
+    if not os.environ.get("RAILWAY_ENVIRONMENT"):
+        return
+    try:
+        from sincor2.settlement_remediation import apply_court_order
+        report = apply_court_order()
+        logger.warning(
+            "[REMEDIATION] applied on boot: %s fraud tasks, %s "
+            "allocations reversed, %s AXM returned to pool",
+            report.get("fraud_tasks_matched"),
+            report.get("allocations_reversed"),
+            report.get("pool_axm_reversed"))
+    except Exception as err:
+        logger.error(
+            "[REMEDIATION] court-order application FAILED on boot: "
+            "%s — sanctions/clawback must be applied via POST "
+            "/v1/a2a/admin/settlement-remediation", err)
+
+
 def install() -> None:
     global _INSTALLED
     if _INSTALLED:
@@ -195,6 +227,7 @@ def install() -> None:
     _install_payment_verifier()
     _ensure_task_serialization()
     _install_task_store()
+    _apply_settlement_remediation()
     _INSTALLED = True
     logger.info("SINCOR production bootstrap complete")
 

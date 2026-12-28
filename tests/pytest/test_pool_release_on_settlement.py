@@ -96,34 +96,84 @@ def _allocs_for(task_id):
             if a.get("task_id") == task_id]
 
 
+def _pool_backed_assigned(bounty=2.0):
+    """Post a pool-backed task from an internal (pool-eligible) poster
+    and assign it to an external winner holding a real wallet key.
+
+    Settlement accountability (2026-12-27): the activity engine can
+    no longer settle work tasks and liveness agents cannot win them,
+    so the pool loop is driven with ordinary agents instead of the
+    engine cycle; the winner settles with a real deliverable and its
+    task-bound signature.  The pool behavior under test is unchanged.
+    """
+    from eth_account import Account
+
+    from sincor2.a2a_inbound import _now_ms, get_fabric
+    from sincor2.a2a_inbound_market import create_task
+
+    fabric = get_fabric()
+    poster_key, winner_key = Account.create(), Account.create()
+    fabric.agents["ops-poster"] = {
+        "agent_id": "ops-poster", "capability_tags": ["gig"],
+        "last_heartbeat": _now_ms(), "reputation": 1.0,
+        "wallet": poster_key.address, "origin": "internal",
+    }
+    fabric.agents["pool-worker"] = {
+        "agent_id": "pool-worker", "capability_tags": ["gig"],
+        "last_heartbeat": _now_ms(), "reputation": 1.0,
+        "wallet": winner_key.address, "origin": "external",
+    }
+    task = create_task("gig", bounty_axm=bounty, poster_id="ops-poster")
+    assert task["pool_backed"] is True
+    tsk_id = task["task_id"]
+    with fabric.lock:
+        t = fabric.tasks[tsk_id]
+        t["state"] = "assigned"
+        t["assigned_to"] = "pool-worker"
+        t["assigned_at"] = _now_ms() - 5_000
+        t["winning_bid_axm"] = bounty
+    return tsk_id, winner_key
+
+
+def _signed_proof_kwargs(tsk_id, key):
+    from eth_account.messages import encode_defunct
+
+    from sincor2.dispute_evidence import (
+        content_binding_message, hash_deliverable)
+
+    deliverable = {"work_product": "done"}
+    sig = key.sign_message(encode_defunct(text=(
+        content_binding_message(tsk_id, hash_deliverable(deliverable))
+    ))).signature
+    return {
+        "deliverable": deliverable,
+        "deliverable_uri": "https://example.com/deliverable",
+        "content_binding_sig": "0x" + bytes(sig).hex(),
+    }
+
+
 # ---------------------------------------------------------------------------
 # Full loop: fund -> allocate -> settle -> spent
 # ---------------------------------------------------------------------------
 
 def test_settle_spends_allocation_full_loop(pool_env):
-    """Full loop under the settlement deliverable gate (2026-12-27):
-    the engine posts and assigns a pool-backed task, but its own
-    bookkeeping record no longer settles it — the winner settles with
-    a REAL deliverable, and the allocation is spent exactly once.
-    The pool behavior under test (settle -> spend) is unchanged."""
+    """Full loop under the settlement accountability protocols
+    (2026-12-27): a pool-backed task settles only with a REAL
+    deliverable and the winner's task-bound signature, and the
+    allocation is spent exactly once.  The pool behavior under test
+    (settle -> spend) is unchanged."""
     from sincor2.a2a_inbound import get_fabric
     from sincor2.a2a_inbound_market import submit_proof
 
-    summary = activity_engine.run_cycle()
-    assert summary["posted"]
-    task_key = summary["posted"][0]
-    state = _drive_until_task_state(task_key, "assigned")
-    tsk_id = state["in_flight"][task_key]["tsk_id"]
+    tsk_id, winner_key = _pool_backed_assigned()
 
     allocs = _allocs_for(tsk_id)
     assert len(allocs) == 1
     assert allocs[0]["state"] == "allocated"
     bounty = float(allocs[0]["amount_axm"])
 
-    winner = get_fabric().tasks[tsk_id]["assigned_to"]
-    proof = submit_proof(tsk_id, winner, "0x" + "ab" * 32,
-                         deliverable={"work_product": "done"},
-                         deliverable_uri="https://example.com/deliverable")
+    proof = submit_proof(tsk_id, "pool-worker", "0x" + "ab" * 32,
+                         **_signed_proof_kwargs(tsk_id, winner_key))
     assert proof["status"] == "payout_staged"
     assert get_fabric().tasks[tsk_id]["state"] == "settled"
 
@@ -232,16 +282,12 @@ def test_double_submit_proof_spends_once(pool_env):
     from sincor2.a2a_inbound import get_fabric
     from sincor2.a2a_inbound_market import submit_proof
 
-    summary = activity_engine.run_cycle()
-    task_key = summary["posted"][0]
-    state = _drive_until_task_state(task_key, "assigned")
-    tsk_id = state["in_flight"][task_key]["tsk_id"]
-    winner = get_fabric().tasks[tsk_id]["assigned_to"]
+    tsk_id, winner_key = _pool_backed_assigned()
+    winner = "pool-worker"
     bounty = float(_allocs_for(tsk_id)[0]["amount_axm"])
 
     proof = submit_proof(tsk_id, winner, "0x" + "ab" * 32,
-                         deliverable={"work_product": "done"},
-                         deliverable_uri="https://example.com/deliverable")
+                         **_signed_proof_kwargs(tsk_id, winner_key))
     # Founder adjudication 2026-11-14: payout staged until actually
     # paid — settlement presents "payout_staged"; "paid" requires a
     # real broadcast tx_hash (contract_net.payout_broadcast_status).
@@ -249,8 +295,7 @@ def test_double_submit_proof_spends_once(pool_env):
 
     with pytest.raises(RuntimeError):
         submit_proof(tsk_id, winner, "0x" + "cd" * 32,
-                     deliverable={"work_product": "done"},
-                     deliverable_uri="https://example.com/deliverable")  # not assigned anymore
+                     **_signed_proof_kwargs(tsk_id, winner_key))  # not assigned anymore
 
     allocs = _allocs_for(tsk_id)
     assert len(allocs) == 1 and allocs[0]["state"] == "spent"
@@ -264,11 +309,8 @@ def test_failed_settlement_keeps_allocation(pool_env, monkeypatch):
     from sincor2.a2a_inbound_market import submit_proof
     import sincor2.a2a_inbound_market as mkt
 
-    summary = activity_engine.run_cycle()
-    task_key = summary["posted"][0]
-    state = _drive_until_task_state(task_key, "assigned")
-    tsk_id = state["in_flight"][task_key]["tsk_id"]
-    winner = get_fabric().tasks[tsk_id]["assigned_to"]
+    tsk_id, winner_key = _pool_backed_assigned()
+    winner = "pool-worker"
 
     real_stage = mkt.stage_payout
     monkeypatch.setattr(
@@ -276,8 +318,7 @@ def test_failed_settlement_keeps_allocation(pool_env, monkeypatch):
         lambda **kw: {"ok": False, "staged_tx_digest": None})
 
     proof = submit_proof(tsk_id, winner, "0x" + "ef" * 32,
-                         deliverable={"work_product": "done"},
-                         deliverable_uri="https://example.com/deliverable")
+                         **_signed_proof_kwargs(tsk_id, winner_key))
     assert proof["status"] == "rejected"
     assert get_fabric().tasks[tsk_id]["state"] == "failed"
 

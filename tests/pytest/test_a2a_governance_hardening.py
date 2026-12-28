@@ -183,7 +183,15 @@ def test_full_loop_pool_backed_settlement_with_wallet_guards(iso):
     assert abs(bounty_pool().status()["funded_axm"] - 100.0) < 1e-9
     # Internal-origin poster is pool-eligible (engine exemption).
     _agent("engine-poster", W_POSTER, origin="internal")
-    _agent("worker-1", W_BIDDER)
+    # Settlement accountability (2026-12-27): the winner needs a real
+    # wallet key (to sign the mandatory task-bound content binding)
+    # and a non-negative composite score, so worker-1 gets a real
+    # account wallet and standing reputation.
+    from eth_account import Account
+
+    worker_key = Account.create()
+    _agent("worker-1", worker_key.address)
+    get_fabric().agents["worker-1"]["reputation"] = 5.0
     task = create_task("gig", tags=["gig"], bounty_axm=1.0, sealed=True,
                        poster_id="engine-poster")
     task_id = task["task_id"]
@@ -199,9 +207,19 @@ def test_full_loop_pool_backed_settlement_with_wallet_guards(iso):
     snap = close_auction(task_id)
     assert snap["state"] == "assigned" and snap["assigned_to"] == "worker-1"
 
+    from eth_account.messages import encode_defunct
+
+    from sincor2.dispute_evidence import (
+        content_binding_message, hash_deliverable)
+
+    _deliverable = {"work_product": "done"}
+    _sig = worker_key.sign_message(encode_defunct(text=(
+        content_binding_message(task_id, hash_deliverable(_deliverable))
+    ))).signature
     proof = submit_proof(task_id, "worker-1", "0x" + "ab" * 32,
-                         deliverable={"work_product": "done"},
-                         deliverable_uri="https://example.com/deliverable")
+                         deliverable=_deliverable,
+                         deliverable_uri="https://example.com/deliverable",
+                         content_binding_sig="0x" + bytes(_sig).hex())
     assert proof["task_id"] == task_id
     assert get_fabric().tasks[task_id]["state"] == "settled"
     # allocations_for_task() is the LIVE (state == "allocated") view by

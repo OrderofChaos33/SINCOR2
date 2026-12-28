@@ -94,12 +94,28 @@ def _assigned_task(task_id: str, agent_id: str, poster_id: str):
     return task_id
 
 
+_WORKER_KEYS = {}
+
+
 def _setup(task_id="task-gate-1"):
     poster_key, worker_key = Account.create(), Account.create()
     _register("gate-poster", poster_key)
     _register("gate-worker", worker_key)
+    _WORKER_KEYS["gate-worker"] = worker_key
     _assigned_task(task_id, "gate-worker", "gate-poster")
     return task_id
+
+
+def _bound_sig(task_id, content):
+    """Task-bound content signature by the gate-worker's key
+    (mandatory at settlement since the 2026-12-27 accountability
+    order)."""
+    from sincor2.dispute_evidence import (
+        content_binding_message, hash_deliverable)
+    key = _WORKER_KEYS["gate-worker"]
+    message = content_binding_message(task_id, hash_deliverable(content))
+    sig = key.sign_message(encode_defunct(text=message)).signature
+    return "0x" + bytes(sig).hex()
 
 
 def test_dummy_hash_bare_receipt_is_held_no_payout():
@@ -135,10 +151,12 @@ def test_verification_hold_release_settles_with_signoff():
 
 def test_bound_proof_settles_with_deterministic_record():
     task_id = _setup()
+    _content = {"report": "lead enrichment complete", "rows": 42}
     proof = submit_proof(
         task_id, "gate-worker", DUMMY_HASH,
-        deliverable={"report": "lead enrichment complete", "rows": 42},
-        deliverable_uri="https://example.com/deliverables/1")
+        deliverable=_content,
+        deliverable_uri="https://example.com/deliverables/1",
+        content_binding_sig=_bound_sig(task_id, _content))
     assert proof["payout"] is not None
     assert proof["payout"]["ok"] is True
     assert proof["content_bound"] is True
@@ -154,20 +172,23 @@ def test_bound_proof_settles_with_deterministic_record():
 
 
 def test_activity_engine_settle_binds_its_record():
-    """Settlement deliverable gate (2026-12-27): the engine's own
-    settlement record is internal bookkeeping, not a deliverable, so
-    the engine's settle path is now refused and the task does NOT
-    settle.  (Before the gate this asserted the opposite: the record
-    bound, verified, and settled — the exact mechanism behind the
-    4,573 artifact-less settlements in the 2026-12-27 audit.)"""
+    """Settlement accountability (2026-12-27, second half of Court's
+    order): the engine's design premise — its deliverable IS its
+    settlement record — is removed outright.  The engine no longer
+    calls submit_proof at all: _settle records a mandate refusal and
+    the task does NOT settle.  (Before the deliverable gate this
+    asserted the record bound, verified, and settled — the exact
+    mechanism behind the 4,573 artifact-less settlements in the
+    2026-12-27 audit; the gate then refused the record at
+    submit_proof; the mandate fix removes the attempt itself.)"""
     from sincor2 import activity_engine
 
     task_id = _setup("task-engine-1")
     task = {"task_id": task_id, "assigned_to": "gate-worker"}
     rec = {"task_key": "engine-key-1"}
     outcome = activity_engine._settle(task, rec)
-    assert outcome.startswith("error")
-    assert "settlement" not in rec
+    assert outcome == "settlement-refused: engine mandate"
+    assert rec["settlement"]["mode"] == "refused-by-mandate"
     fabric = get_fabric()
     assert fabric.tasks[task_id]["state"] == "assigned"
     assert pv.get_verification(task_id) is None

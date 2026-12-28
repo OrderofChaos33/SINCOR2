@@ -135,7 +135,15 @@ def test_sdk_sealed_round_trip(sdk):
 
 
 def test_sdk_full_settlement_releases_stake_and_earns_reputation(sdk):
-    _onboard(sdk)
+    # Settlement accountability (2026-12-27): settlement requires a
+    # non-negative winner score (a fresh agent's composite score is
+    # negative by construction of calculate_bid_score) and the
+    # winner's task-bound content signature.  The agent therefore
+    # carries standing reputation into the auction; the +0.2 earned
+    # increment is asserted on top of it.
+    key = _agent_key()
+    _onboard(sdk, key=key)
+    get_fabric().agents[AGENT]["reputation"] = 20.0
     task_id = _sealed_task(sdk)
     bid = sdk.sealed_commit(task_id, AGENT, 0.9)
     _open_reveal_window(task_id)
@@ -144,9 +152,19 @@ def test_sdk_full_settlement_releases_stake_and_earns_reputation(sdk):
     _pass_reveal_deadline(task_id)
     sdk.close_auction(task_id)
 
+    from eth_account.messages import encode_defunct
+
+    from sincor2.dispute_evidence import (
+        content_binding_message, hash_deliverable)
+
+    _deliverable = {"work_product": "done"}
+    _sig = key.sign_message(encode_defunct(text=(
+        content_binding_message(task_id, hash_deliverable(_deliverable))
+    ))).signature
     proof = sdk.submit_proof(task_id, AGENT, "0xdeadbeef1234567890",
-                         deliverable={"work_product": "done"},
-                         deliverable_uri="https://example.com/deliverable")
+                         deliverable=_deliverable,
+                         deliverable_uri="https://example.com/deliverable",
+                         content_binding_sig="0x" + bytes(_sig).hex())
     # Founder adjudication 2026-11-14: payout staged until actually
     # paid — settlement presents "payout_staged"; "paid" requires a
     # real broadcast tx_hash (contract_net.payout_broadcast_status).
@@ -159,7 +177,9 @@ def test_sdk_full_settlement_releases_stake_and_earns_reputation(sdk):
     assert bal["locked_wei"] == "0"
     # ... and one settled task earns +0.2 reputation (earned-only).
     agents = get_fabric().agents
-    assert abs(float(agents[AGENT]["reputation"]) - 0.2) < 1e-9
+    # Earned reputation is clamped to [0.0, 1.0] by _apply_reputation:
+    # the seeded 20.0 + the +0.2 settlement increment lands on the cap.
+    assert abs(float(agents[AGENT]["reputation"]) - 1.0) < 1e-9
     assert agents[AGENT]["probation"] is False
 
 
