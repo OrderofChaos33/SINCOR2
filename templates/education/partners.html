@@ -1,0 +1,82 @@
+{# Generated from docs/education-center/partners.md by tools/build_education_center.py. Edit the .md source, then regenerate. #}
+<h2>The Partner Network</h2>
+<p>The Partner Network is SINCOR's referral program. The pitch fits in one
+line: <strong>your audience, our close, your share.</strong></p>
+<p>A partner introduces buyers to SINCOR. When a referred buyer pays, the
+partner receives a flat <strong>10 percent</strong> of the sale. One level only: there
+are no tiers, no overrides, and no second level of any kind.</p>
+<h3>The rules that never change</h3>
+<ul>
+<li><strong>Partners never hold money.</strong> Buyers always pay SINCOR directly, as
+  merchant of record. A partner never touches buyer funds and is never
+  asked to forward money to anyone.</li>
+<li><strong>Joining is free.</strong> No purchase, deposit, or inventory is required at
+  any point.</li>
+<li><strong>The split follows the referral code.</strong> The buyer's entry of the
+  partner's referral code is what attaches the sale to the partner.</li>
+<li><strong>No earnings claims.</strong> SINCOR publishes the mechanics (the 10 percent)
+  and real payout data. It does not publish worked examples of what a
+  partner "could" earn, because until payouts exist, examples are fiction.</li>
+</ul>
+<h3>How to join</h3>
+<ol>
+<li>Apply on the partners page: https://getsincor.com/partners</li>
+<li>Accept the partner terms. The terms you accept are hashed and recorded
+   against your application.</li>
+<li>Clear the approval checks (below).</li>
+<li>Receive your referral code and start introducing buyers.</li>
+</ol>
+<h3>Approval checks</h3>
+<p>Approval is a multi-step verification, and it fails closed: a check that
+cannot complete leaves the application in <code>checks_pending</code>. It never
+passes by default.</p>
+<ol>
+<li><strong>Identity details</strong> on the application.</li>
+<li><strong>OFAC sanctions screening</strong> of the partner's legal name against the
+   U.S. Treasury SDN list, and of the payout wallet when one is on file.
+   A confirmed match blocks approval.</li>
+<li><strong>Payout route</strong> on file: a PayPal address for fiat payouts, or a
+   wallet for USDC payouts on the x402 rail.</li>
+</ol>
+<p>Approval and payability are separate states. A partner can be approved
+before a tax form is on file; commissions accrue, but no payout dispatches
+until the tax form is recorded. The ledger flags a partner's calendar-year
+paid total at the 2026 Form 1099 threshold of $2,000.</p>
+<h3>How the split works</h3>
+<p>The split is computed when a referred sale settles, and it is recorded in
+an append-only, hash-chained ledger. Every event in that ledger (accrual,
+dispatch, queueing with its reason, reversal) stays on the partner's
+statement. Nothing is edited or deleted after the fact.</p>
+<ul>
+<li><strong>On the x402 rail (USDC on Base):</strong> the partner share is dispatched at
+  settlement itself. It is as close to instant as the rail allows.</li>
+<li><strong>On PayPal:</strong> dispatch is attempted immediately on order capture.
+  PayPal payouts require PayPal's Payouts permission and SINCOR's PayPal
+  REST credentials to be live. Until both are in place, payouts <strong>queue</strong>
+  with the reason recorded in the ledger and shown on the partner's
+  statement (for example <code>paypal_not_configured</code> or <code>tax_form_missing</code>).
+  SINCOR does not promise same-day PayPal payout until PayPal confirms the
+  permission.</li>
+<li><strong>Refunds and chargebacks:</strong> a reversed sale posts a reversal event.
+  The partner's balance can go negative in the ledger, and future
+  commissions are netted against it before any new payout dispatches. On
+  the x402 rail, where a settled USDC payment cannot be pulled back
+  on-chain, this ledger netting is how clawback works.</li>
+<li><strong>Cadence:</strong> the default is dispatch as soon as the rail allows. A
+  monthly cadence exists as a per-partner setting for partners who ask
+  for it.</li>
+</ul>
+<p>The full mechanics, step by step, are in
+<a href="#edu-how-to-partner-split">How the partner split works</a>. A worked walkthrough
+is in <a href="#edu-tutorials-partner-referral-first-split">Tutorial 3</a>.</p>
+<h3>What partners get</h3>
+<ul>
+<li>A referral code and a statement that shows every event on their account.</li>
+<li>First-25 Verified Partners are featured on the SINCOR homepage.</li>
+<li>One program, one scheme. The old /rewards scheme has been retired and
+  replaced with a notice pointing here; its historical ledger is preserved
+  read-only.</li>
+</ul>
+<h3>Questions</h3>
+<p>Start with the <a href="#edu-faq">FAQ</a>. Anything else goes through the contact page:
+https://getsincor.com/contact</p>
