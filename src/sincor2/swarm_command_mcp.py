@@ -11,6 +11,11 @@ Configuration:
                              every /mcp POST with 503 (never open)
     SWARM_BOARD_PATH         board JSON file (default data/swarm_board.json)
     SWARM_MCP_PORT           local dev port for __main__ (default 8899)
+    SWARM_MCP_REQUEST_TIMEOUT_S
+                             socket read/write timeout for the __main__
+                             server (default 30s; bounds slow-drip
+                             bodies on the single-threaded wsgiref
+                             server before parsing)
     SWARM_MCP_CORS_ORIGINS   comma-separated; exact-match or "*"
     SWARM_MCP_ALLOWED_HOSTS  comma-separated extra Host values allowed on
                              POST /mcp (host or host:port)
@@ -110,6 +115,12 @@ _JSON = "application/json"
 MAX_REQUEST_BODY_BYTES = 1_048_576  # 1 MiB
 MAX_TOOL_INPUT_ELEMENTS = 1_000
 MAX_TOOL_INPUT_DEPTH = 32
+# Socket timeout for the __main__ dev server (CVE-2026-160880 sweep,
+# 2026-12-28): wsgiref's simple_server is single-threaded, so a client
+# that opens a POST and then drips (or never sends) its body would pin
+# the only worker before parsing ever starts. The body-size cap above
+# bounds HOW MUCH is read; this bounds HOW LONG a read may take.
+REQUEST_SOCKET_TIMEOUT_S = 30.0
 
 # -- audience validation (dev-watch item 303: CVE-2026-116684) -----------
 #
@@ -944,11 +955,32 @@ class _JsonRpcParamsError(ValueError):
     """Invalid params / unknown tool: maps to -32602."""
 
 
+def _make_request_handler(timeout_s: float):
+    """WSGI request handler with a bounded socket timeout.
+
+    ``socketserver.StreamRequestHandler.setup`` applies the handler
+    class's ``timeout`` attribute to the accepted connection, so every
+    read/write on the request socket is deadline-bound.
+    """
+    from wsgiref.simple_server import WSGIRequestHandler
+
+    class _TimeoutRequestHandler(WSGIRequestHandler):
+        timeout = timeout_s
+
+        def log_message(self, *args):  # keep stdout clean
+            pass
+
+    return _TimeoutRequestHandler
+
+
 def _main() -> None:
     from wsgiref.simple_server import make_server
 
     port = int(os.environ.get("SWARM_MCP_PORT", "8899"))
-    httpd = make_server("127.0.0.1", port, app)
+    timeout_s = float(os.environ.get(
+        "SWARM_MCP_REQUEST_TIMEOUT_S", str(REQUEST_SOCKET_TIMEOUT_S)))
+    httpd = make_server("127.0.0.1", port, app,
+                        handler_class=_make_request_handler(timeout_s))
     print("swarm-command MCP on http://127.0.0.1:%d" % port, flush=True)
     httpd.serve_forever()
 
