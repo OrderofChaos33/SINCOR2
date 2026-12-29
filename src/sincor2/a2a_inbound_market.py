@@ -1679,6 +1679,12 @@ def place_bid(task_id: str, agent_id: str, bid_axm: float, time_est_sec: int) ->
     (``POST /v1/a2a/bids/commit`` + ``POST /v1/a2a/bids/reveal``). Kept
     working for pre-shim clients: a plaintext bid is treated as an
     immediately-revealed bid. Rejected for sealed tasks.
+
+    The HTTP route authenticates the caller with the same W-77 bidder
+    auth as commit/reveal (VENOM V30): this function is only reached
+    after the caller has proven control of ``agent_id`` (registered-
+    wallet signature or the operator heartbeat token). Direct in-process
+    callers are trusted callers by construction.
     """
     if bid_axm <= 0 or time_est_sec <= 0:
         raise ValueError("bid_axm and estimated_seconds must be positive")
@@ -2532,6 +2538,88 @@ def _expire_sybil_hold_if_due(task_id: str,
     return snap
 
 
+def _check_release_accountability(task: Dict[str, Any],
+                                  hold: Dict[str, Any]) -> None:
+    """Settlement accountability gate for hold release (VENOM V1).
+
+    Mirrors the task-bound half of :func:`submit_proof`'s PR #905 gate
+    (Court order, 2026-12-27). Before this check existed,
+    :func:`_release_sybil_hold` staged the payout with NONE of these
+    checks, so an agent sanctioned AFTER its payout was held was paid
+    on release — the hold window (up to the 72h TTL) is exactly the
+    window the gate exists for. Every check fails closed by raising
+    PermissionError, before any state mutates:
+
+    * a sanctioned winner cannot be paid, and a sanctioned poster
+      cannot have a task settled (re-checked at release time, not
+      hold time);
+    * mandate by agent class: activity-engine identities never settle
+      work tasks (as winner or poster), and liveness agents may win
+      only liveness tasks;
+    * a winner whose score is negative (the winning bid's recorded
+      score, or a negative reputation) cannot settle;
+    * when the hold carries content-bound evidence, the
+      content-binding signature is MANDATORY and task-bound, verified
+      against the winner's registered wallet — the same verification
+      ``submit_proof`` runs. Holds with no evidence (bare-receipt
+      sybil holds, adjudicator verification holds) carry no signature
+      to verify; for those, the admin release IS the sign-off.
+
+    Call with ``fabric.lock`` held (reads the task/agent records).
+    """
+    from sincor2 import agent_sanctions as _sanctions
+    agent_id = hold["agent_id"]
+    if _sanctions.is_sanctioned(agent_id):
+        raise PermissionError(
+            "settlement refused: agent %s is sanctioned" % agent_id)
+    poster_id = str(task.get("poster_id") or "")
+    if poster_id and _sanctions.is_sanctioned(poster_id):
+        raise PermissionError(
+            "settlement refused: poster %s is sanctioned" % poster_id)
+    if _sanctions.agent_class(agent_id) == "activity-engine":
+        raise PermissionError(
+            "settlement refused: activity-engine agents cannot "
+            "settle work tasks (mandate, Court order 2026-12-27)")
+    if _sanctions.agent_class(poster_id) == "activity-engine":
+        raise PermissionError(
+            "settlement refused: tasks posted by the activity "
+            "engine cannot settle (mandate, Court order 2026-12-27)")
+    if (_sanctions.agent_class(agent_id) == "liveness"
+            and not _sanctions.is_liveness_task(task)):
+        raise PermissionError(
+            "settlement refused: liveness agents are restricted "
+            "to liveness proofs and cannot win work tasks "
+            "(mandate, Court order 2026-12-27)")
+    _winner_score = task.get("winner_score")
+    if (isinstance(_winner_score, (int, float))
+            and not isinstance(_winner_score, bool)
+            and float(_winner_score) < 0):
+        raise PermissionError(
+            "settlement refused: winner score is negative "
+            "(%s); negative-score winners cannot settle"
+            % _winner_score)
+    agent = get_fabric().agents.get(agent_id) or {}
+    try:
+        _reputation = float(agent.get("reputation") or 0)
+    except (TypeError, ValueError):
+        _reputation = 0.0
+    if _reputation < 0:
+        raise PermissionError(
+            "settlement refused: winner reputation is negative "
+            "(%s); negative-score winners cannot settle"
+            % _reputation)
+    evidence = hold.get("evidence")
+    if evidence:
+        wallet = str(agent.get("wallet") or hold.get("wallet") or agent_id)
+        try:
+            bound = validate_dispute_evidence(evidence)
+            # Mandatory, task-bound, fail closed (missing sig, missing
+            # registered wallet, or signer mismatch all refuse).
+            verify_content_binding_sig_bound(bound, wallet, hold["task_id"])
+        except ValueError as err:
+            raise PermissionError("settlement refused: %s" % err)
+
+
 def _release_sybil_hold(task_id: str, decided_by: str = "admin") -> Dict[str, Any]:
     """Release a held payout: stage it and run settlement bookkeeping.
 
@@ -2559,6 +2647,12 @@ def _release_sybil_hold(task_id: str, decided_by: str = "admin") -> Dict[str, An
         if not task or task.get("state") != "held" or not task.get("sybil_hold"):
             raise KeyError("no held payout for task %s" % task_id)
         hold = dict(task["sybil_hold"])
+        # VENOM V1: re-run the settlement accountability gate at
+        # release time — a sanction (or score/class change) that landed
+        # while the payout sat held must block the release exactly as
+        # it would have blocked submit_proof. Raises PermissionError
+        # before anything is staged.
+        _check_release_accountability(task, hold)
     agent_id = hold["agent_id"]
     wallet = hold["wallet"]
     amount = float(hold["amount_axm"])
@@ -3043,6 +3137,17 @@ def attach_market_routes(bp: Blueprint) -> None:
             from sincor2.a2a_integration import _server_bound_poster_id
             poster_id = _server_bound_poster_id(body)
             denied = _synthetic_market_denied(poster_id)
+            if denied is None:
+                # W-269 (VENOM V15): the deny check prefix-matches
+                # AGENT IDS, but poster_id here is a recovered WALLET
+                # address (or None for unsigned posts) — it can never
+                # match, which left the kill switch dead on this
+                # route. The body's agent_id is the agent identity the
+                # switch governs — the same field the sibling bid /
+                # commit / reveal / proof routes check. It is used
+                # ONLY for this deny check, never for attribution
+                # (attribution stays server-bound to the signature).
+                denied = _synthetic_market_denied(body.get("agent_id"))
             if denied is not None:
                 return denied
             task = create_task(str(body.get("skill") or body.get("skill_id") or ""), body.get("tags"), float(body.get("bounty_axm") or 1.5), sealed=bool(body.get("sealed")), poster_id=poster_id,
@@ -3244,7 +3349,23 @@ def attach_market_routes(bp: Blueprint) -> None:
         if time_est is None and body.get("time_est_ms") is not None:
             time_est = int(float(body["time_est_ms"]) / 1000) or 1
         try:
-            bid = place_bid(str(body.get("task_id") or ""), str(body.get("agent_id") or ""), float(body.get("bid_axm") or body.get("bid_amount") or 0), int(time_est or 0))
+            task_id = str(body.get("task_id") or "")
+            agent_id = str(body.get("agent_id") or "")
+            bid_axm = float(body.get("bid_axm") or body.get("bid_amount") or 0)
+            # VENOM V30: the legacy plaintext bid path never got the
+            # W-77 bidder authentication the sealed commit/reveal
+            # routes require, so anyone could bid in any registered
+            # agent's name with nothing but its public agent_id
+            # (griefing: quota consumption, forced assignment, no-show
+            # penalties against the victim). Require the same proof of
+            # control here — an EIP-191 signature by the agent's
+            # registered wallet over the bid message (purpose "place",
+            # payload binds the bid terms), or the operator heartbeat
+            # token. Unsigned bids are rejected (403).
+            _require_bid_auth(agent_id, body, purpose="place",
+                              task_id=task_id,
+                              payload=f"{bid_axm}:{int(time_est or 0)}")
+            bid = place_bid(task_id, agent_id, bid_axm, int(time_est or 0))
             return jsonify(bid), 201
         except ValueError as err:
             return _http_error(str(err), 400)
@@ -3536,6 +3657,11 @@ def attach_market_routes(bp: Blueprint) -> None:
             return jsonify(_release_sybil_hold(task_id)), 200
         except KeyError as exc:
             return _http_error(str(exc), 404)
+        except PermissionError as exc:
+            # VENOM V1: the release-time accountability gate refused
+            # (sanctioned winner/poster, negative score, bad or
+            # missing content-binding signature).
+            return _http_error(str(exc), 403)
 
     @bp.post("/v1/a2a/sybil/holds/<task_id>/reject")
     def v1_sybil_hold_reject(task_id):

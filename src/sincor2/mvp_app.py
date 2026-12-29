@@ -551,6 +551,27 @@ def _github_primary_email(verified_only: bool = False, _entries: list | None = N
     return emails[0].get('email', '') if emails else ''
 
 
+def _raw_jwt_type_claim(token):
+    """Return the token's RAW ``type`` claim (None if absent/unparsable).
+
+    flask_jwt_extended.decode_token NORMALIZES a missing ``type`` claim
+    to 'access' in its output, so a hand-signed typeless token is
+    indistinguishable from a real access token there. Callers read the
+    raw payload segment here — only AFTER decode_token has verified the
+    signature on the same token string — so typeless tokens fail closed.
+    """
+    try:
+        import base64
+        import json
+
+        segment = token.split('.')[1]
+        segment += '=' * (-len(segment) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(segment.encode('ascii')))
+        return payload.get('type') if isinstance(payload, dict) else None
+    except Exception:
+        return None
+
+
 def _request_jwt_identity():
     """Resolve the JWT identity (sub) for this request.
 
@@ -566,7 +587,19 @@ def _request_jwt_identity():
     if not token:
         return None
     try:
-        return decode_token(token).get('sub')
+        decoded = decode_token(token)
+        # Token-type gate (fail closed): only ACCESS tokens authenticate
+        # a request. decode_token verifies the signature but not the
+        # token type, so a correctly-signed REFRESH token (or a typeless
+        # token) would otherwise be accepted here as an access token —
+        # refresh tokens are minted for every login (auth_system.py) and
+        # must never authorize /api/orders/<email> or
+        # /api/cancel-subscription. The RAW type claim is checked too:
+        # decode_token normalizes a MISSING type to 'access', so the
+        # decoded value alone cannot reject typeless tokens.
+        if decoded.get('type') != 'access' or _raw_jwt_type_claim(token) != 'access':
+            return None
+        return decoded.get('sub')
     except Exception:
         return None
 
@@ -1385,7 +1418,14 @@ def _check_admin_token(req):
         return False
     try:
         decoded = decode_token(token)
-        if decoded.get('type') != 'access':
+        # Token-type gate (fail closed): only ACCESS tokens count as
+        # admin tokens. decode_token verifies the signature but not the
+        # token type, so a correctly-signed REFRESH token (or a typeless
+        # token) carrying sub=<admin> + role='admin' would otherwise
+        # pass this gate. The RAW type claim is checked too:
+        # decode_token normalizes a MISSING type to 'access', so the
+        # decoded value alone cannot reject typeless tokens.
+        if decoded.get('type') != 'access' or _raw_jwt_type_claim(token) != 'access':
             return False
         # BOTH the admin identity AND the admin role claim are required
         # (hunt-32 W-44): sub alone used to suffice, which admitted any
