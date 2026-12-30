@@ -227,6 +227,9 @@ def test_probation_agent_bids_micro_task(client):
             "bid_axm": 1.2,
             "estimated_seconds": 45,
         },
+        # VENOM V30: legacy bids authenticate; a wallet-less probation
+        # agent bids under the operator token (first-party path).
+        headers=hb_headers(),
     )
     assert bid.status_code == 201
     assert bid.get_json()["agent_id"] == "prob-1"
@@ -251,6 +254,9 @@ def test_merit_gate_blocks_probation_on_large_bounty(client):
             "bid_axm": 4.0,
             "estimated_seconds": 90,
         },
+        # Authenticated (operator token) so the 403 below is the MERIT
+        # gate firing, not the VENOM V30 bidder-auth gate.
+        headers=hb_headers(),
     )
     assert bid.status_code == 403
 
@@ -319,10 +325,10 @@ def test_close_auction_assigns_lowest_composite(client):
     ).get_json()
     client.post("/v1/a2a/bids", json={
         "task_id": task["task_id"], "agent_id": "slow", "bid_axm": 9.0, "estimated_seconds": 400,
-    })
+    }, headers=hb_headers())
     client.post("/v1/a2a/bids", json={
         "task_id": task["task_id"], "agent_id": "fast", "bid_axm": 1.1, "estimated_seconds": 30,
-    })
+    }, headers=hb_headers())
     assigned = close_auction(task["task_id"])
     if assigned and assigned.get("state") != "assigned":
         fabric = get_fabric()

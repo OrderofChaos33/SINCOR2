@@ -5081,10 +5081,12 @@ def _auth_bid_message(purpose: str, task_id: str, agent_id: str,
                       payload: str, timestamp: int, nonce: str) -> str:
     """Canonical bid message for the marketplace commit/reveal routes.
 
-    Binds the signature to the exact bid action: purpose (commit|reveal),
-    task, bidding agent, and the action payload (the commitment hex for
-    commit; ``bid_axm:nonce`` for reveal).  A captured commit signature
-    cannot be replayed as a reveal or retargeted to another task/agent.
+    Binds the signature to the exact bid action: purpose
+    (commit|reveal|place), task, bidding agent, and the action payload
+    (the commitment hex for commit; ``bid_axm:nonce`` for reveal;
+    ``bid_axm:estimated_seconds`` for a legacy plaintext "place" bid).
+    A captured commit signature cannot be replayed as a reveal or
+    retargeted to another task/agent.
     """
     return (
         f"{_AUTH_BID_DOMAIN_FMT.format(purpose=purpose)}\n"

@@ -9,7 +9,7 @@ bid -> close -> proof.
 
 from __future__ import annotations
 
-from conftest import signed_task_auth
+from conftest import hb_headers, signed_task_auth
 
 import re
 
@@ -84,6 +84,8 @@ def _loop_to_proof(client):
         "/v1/a2a/tasks",
         json=_signed_task_body("deal-scoring", ["deal-scoring"], 2.0),
     ).get_json()
+    # VENOM V30: legacy bids authenticate — these first-party test
+    # agents carry no wallets, so they bid under the operator token.
     client.post(
         "/v1/a2a/bids",
         json={
@@ -92,6 +94,7 @@ def _loop_to_proof(client):
             "bid_axm": 9.0,
             "estimated_seconds": 400,
         },
+        headers=hb_headers(),
     )
     client.post(
         "/v1/a2a/bids",
@@ -101,6 +104,7 @@ def _loop_to_proof(client):
             "bid_axm": 1.1,
             "estimated_seconds": 30,
         },
+        headers=hb_headers(),
     )
     assigned = close_auction(task["task_id"])
     if assigned and assigned.get("state") != "assigned":

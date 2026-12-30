@@ -79,12 +79,18 @@ def test_bid_tier_429_with_retry_after(client):
         r = client.post(
             "/v1/a2a/bids",
             json={"task_id": "nope", "agent_id": "rl-bidder", "bid_axm": 1.0},
+            # VENOM V30: legacy bids authenticate — the operator token
+            # keeps these attempts on the business-logic path (404 for
+            # the unknown task) whose statuses this test asserts; the
+            # limiter counts them before validation either way.
+            headers=hb_headers(),
         )
         statuses.add(r.status_code)
     assert statuses <= {400, 404}, statuses  # rejected, but under the limit
     r = client.post(
         "/v1/a2a/bids",
         json={"task_id": "nope", "agent_id": "rl-bidder", "bid_axm": 1.0},
+        headers=hb_headers(),
     )
     assert r.status_code == 429
     body = r.get_json()

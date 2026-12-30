@@ -253,18 +253,24 @@ def test_reveal_without_commit_rejected(client):
 def test_plaintext_bid_rejected_on_sealed_task(client):
     key_a = _register(client, "seal-a")
     task_id = _sealed_task(client)
-    r = client.post(
-        "/v1/a2a/bids",
-        json={"task_id": task_id, "agent_id": "seal-a", "bid_axm": 1.0,
-              "estimated_seconds": 300},
-    )
+    # VENOM V30: the legacy route now authenticates the bidder (W-77),
+    # so the bid is signed — the 409 must come from place_bid's sealed
+    # rejection, not from the auth gate.
+    body = {"task_id": task_id, "agent_id": "seal-a", "bid_axm": 1.0,
+            "estimated_seconds": 300}
+    body.update(_bid_auth(key_a, "place", task_id, "seal-a", "1.0:300"))
+    r = client.post("/v1/a2a/bids", json=body)
     assert r.status_code == 409
 
 
 def test_legacy_plaintext_bid_still_works(client):
-    # Backward compat: non-sealed tasks keep the old plaintext flow untouched.
+    # Backward compat: non-sealed tasks keep the plaintext flow — the
+    # bid is immediately revealed, exactly as before. VENOM V30 added
+    # W-77 bidder authentication to the route (an unsigned bid in
+    # another agent's name is now 403), so the bid below is signed by
+    # legacy-a's registered wallet, purpose "place".
     # (Signed: bids on anonymous bounty tasks are rejected by the guards.)
-    _register(client, "legacy-a")
+    key_a = _register(client, "legacy-a")
     r = client.post(
         "/v1/a2a/tasks",
         json={"skill": "lead-enrichment", "tags": ["lead-enrichment"], "bounty_axm": 1.0,
@@ -274,11 +280,10 @@ def test_legacy_plaintext_bid_still_works(client):
     task_id = r.get_json()["task_id"]
     assert r.get_json()["sealed"] is False
 
-    bid = client.post(
-        "/v1/a2a/bids",
-        json={"task_id": task_id, "agent_id": "legacy-a", "bid_axm": 1.0,
-              "estimated_seconds": 300},
-    )
+    bid_body = {"task_id": task_id, "agent_id": "legacy-a", "bid_axm": 1.0,
+                "estimated_seconds": 300}
+    bid_body.update(_bid_auth(key_a, "place", task_id, "legacy-a", "1.0:300"))
+    bid = client.post("/v1/a2a/bids", json=bid_body)
     assert bid.status_code == 201
     assert bid.get_json()["revealed"] is True
 
