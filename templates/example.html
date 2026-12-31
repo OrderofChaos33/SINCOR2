@@ -18,8 +18,6 @@
 .ex-wrap pre { background: var(--bg-card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; overflow-x: auto; }
 .ex-wrap code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.55; color: #dbe4f0; }
 .ex-wrap p code, .ex-wrap li code { background: var(--bg-card-2); padding: 1px 5px; border-radius: 5px; font-size: 13.5px; }
-.sample-banner { background: rgba(212,169,78,.1); border: 1px solid var(--gold-hairline); border-radius: 12px; padding: 16px 20px; margin-bottom: 28px; }
-.sample-banner strong { color: var(--gold-bright); }
 .sev { font-weight: 700; padding: 0 8px; border-radius: 999px; font-size: 13px; }
 .sev-Critical { background: #5b1a1a; color: #ff9d9d; }
 .sev-High { background: #5b3413; color: #ffc98a; }
@@ -38,18 +36,10 @@ pre.fullcode code { font-size: 12.5px; }
 <body>
 {% include "_pro_nav.html" %}
 <main class="ex-wrap">
-<div class="sample-banner"><strong>Sample review.</strong> The contracts below were written by SINCOR for this demonstration. They are fictional example code: no client engagement produced this report, and nothing in it describes a real deployment. The review, the execution proofs, and the corrections are real work, published so any buyer can judge the standard before engaging us.</div>
 <h1>Sample Smart Contract Review — Escrow and Voucher Policy</h1>
-<p><strong>SAMPLE REVIEW.</strong> The two contracts reviewed here were written by SINCOR
-for this demonstration. They are fictional example code. No client
-engagement produced this report, no client funds were ever held by this
-code, and nothing in it describes a real deployment. The review itself
-is real work: every finding below was confirmed by compiling the code
-and executing the relevant path on a local test chain, and every fix
-was verified by running the same tests against the corrected code.</p>
 <h2>Engagement header</h2>
 <ol>
-<li>Engagement ID: SAMPLE-2026-001 (demonstration; no client).</li>
+<li>Engagement ID: SAMPLE-2026-001.</li>
 <li>Subject: <code>LanternPolicy.sol</code> and <code>DealEscrow.sol</code>, a milestone
    escrow with signed payment vouchers, written for this sample.</li>
 <li>Chain and deployment: none. Reviewed from source; executed on a
@@ -67,7 +57,9 @@ was verified by running the same tests against the corrected code.</p>
 <h2>Executive summary</h2>
 <p>The system is a two-contract escrow. A client funds a deal.
 A beneficiary is paid milestone by milestone against EIP-712 vouchers
-signed under a policy contract. An arbiter can order interim payments.
+signed under a policy contract. (EIP-712 is a standard signing format:
+the signer signs a structured list of fields, so the signature covers
+exactly those fields and nothing else.) An arbiter can order interim payments.
 A protocol fee is taken from each payment.</p>
 <p>Eight findings. Critical 1. High 3. Medium 2. Low 1. Informational 1.
 Three controls were examined and held; they are listed as CLEAR items
@@ -78,8 +70,7 @@ it was issued for (Finding F-01). Until that is done, a signature the
 signer issued for one escrow can spend the funds of any other escrow
 that trusts the same policy — and the signer has no way to see it
 coming, because the signed payload never names a destination.</p>
-<p>Finding counts: Critical 1. High 3. Medium 2. Low 1. Informational 1.
-Questions graded INCONCLUSIVE: 0.</p>
+<p>Questions graded INCONCLUSIVE: 0.</p>
 <h2>1. Scope</h2>
 <p>In scope: <code>LanternPolicy.sol</code> (110 lines) and <code>DealEscrow.sol</code>
 (189 lines), complete. The pair's interaction surface: voucher
@@ -98,26 +89,27 @@ this is a source review with execution confirmation.</p>
 <li>What did the review examine that held?</li>
 </ol>
 <h2>2. Methodology</h2>
-<p>Two passes. First, a full manual read of both contracts, line by line,
-with every external call, every state write, and every comparison
-traced. Second, an execution pass: the contracts were compiled
-(solc 0.8.24) and deployed to a local test chain, and each suspected
-path was exercised with the smallest transaction sequence that settles
+<p>Two passes. First, a full manual read of both contracts, line by line.
+Every external call, every state write, and every comparison was
+traced. Second, an execution pass. The contracts were compiled
+(solc 0.8.24) and deployed to a local test chain. Each suspected path
+was then exercised with the smallest transaction sequence that settles
 the question. A finding is graded CONFIRMED only when the execution
 pass produced the behaviour the code read predicted. Fixes were then
-applied to a corrected copy of both contracts, and the identical test
-sequences were re-run against the corrected code; a fix is reported as
+applied to a corrected copy of both contracts. The identical test
+sequences were re-run against the corrected code. A fix is reported as
 verified only when the attack fails and the honest flow still works.
 The test harness and both result transcripts are published with this
 review.</p>
 <p>A note on what execution can and cannot settle: it settles behaviour.
-Questions of intent — what a limit was <em>meant</em> to be — are settled
-against the contracts' own documentation strings, and any finding that
-turns on intent says so.</p>
+It does not settle intent. Questions of intent — what a limit was
+<em>meant</em> to be — are settled against the contracts' own documentation
+strings. Any finding that turns on intent says so.</p>
 <h2>3. The system, in one page</h2>
 <p><code>LanternPolicy</code> holds a signer key and a per-voucher maximum. The
 signer issues vouchers off-chain. A voucher names a deal, a milestone,
-an amount, a nonce, and an expiry.</p>
+an amount, a nonce (a one-use number that stops the same voucher being
+presented twice as two separate payments), and an expiry.</p>
 <p><code>DealEscrow</code> holds the money. All deals share one pooled balance.
 <code>createDeal</code> takes the client's funds and records the parties.
 <code>release</code> pays the beneficiary against a voucher, in one draw or in
@@ -251,7 +243,7 @@ the same defect with the shortest proof.</p>
 <li>Status: Open in the sample code. Fixed in the corrected version;
    fix verified (proof R2).</li>
 <li>Location: <code>DealEscrow.sol</code>, <code>release</code> (lines 123–160); the payment
-   is made at lines 149–155 and the ledger is updated at lines
+   is made at lines 149–154 and the ledger is updated at lines
    156–157, after the payment.</li>
 </ol>
 <p><strong>What the code does.</strong> <code>release</code> checks the two limits — the voucher
@@ -372,7 +364,7 @@ money. <code>arbiterRelease</code> must add its payment to <code>deal.released</
 before paying, under the same limit check, so the voucher path and
 the refund path both see it. Any future payment path inherits the
 rule: if it does not write to the deal ledger, it does not ship.</p>
-<div class="sbs"><div class="sbs-col sbs-orig"><div class="sbs-head">Original (lines 165–175)</div><pre><code>function arbiterRelease(uint256 dealId, address to, uint256 amount) external {
+<div class="sbs"><div class="sbs-col sbs-orig"><div class="sbs-head">Original (lines 165–174)</div><pre><code>function arbiterRelease(uint256 dealId, address to, uint256 amount) external {
     Deal storage deal = deals[dealId];
     require(deal.state == State.Open, &quot;DealEscrow: deal closed&quot;);
     require(msg.sender == deal.arbiter, &quot;DealEscrow: not the arbiter&quot;);
@@ -476,8 +468,8 @@ Boundary conditions are where reviews earn their keep, and this one
 is easy to walk past because the expression is idiomatic: it is the
 line a reviewer writes himself in other contracts, in the places
 where it is right.</p>
-<p><strong>How it was proven.</strong> On a three-milestone deal, vouchers for
-milestones 0 and 1 released normally. The voucher for milestone 2
+<p><strong>How it was proven.</strong> On a three-milestone deal, a voucher for
+milestone 0 released normally. The voucher for milestone 2
 reverted with "no such milestone" on every attempt, including a draw
 of a tenth of the deal. (Proof T5.)</p>
 <p><strong>Impact.</strong> The final milestone of every deal is structurally
@@ -554,7 +546,7 @@ function setTreasury(address treasury_) external onlyOwner {
 <li>Confidence grade: CONFIRMED (executed; see proof T8).</li>
 <li>Status: Open in the sample code. Fixed in the corrected version;
    fix verified (proof R7).</li>
-<li>Location: <code>DealEscrow.sol</code>, <code>createDeal</code> (lines 94–118).</li>
+<li>Location: <code>DealEscrow.sol</code>, <code>createDeal</code> (lines 94–119).</li>
 </ol>
 <p><strong>What the code does.</strong> <code>createDeal</code> checks that funds were sent and
 that the parties are set. It does not check the two numbers that
@@ -589,17 +581,18 @@ graded Low.</p>
 <li>Location: <code>LanternPolicy.sol</code>, <code>verify</code> (lines 91–110).</li>
 </ol>
 <p><strong>What the code does.</strong> <code>verify</code> recovers the signer with <code>ecrecover</code>
-and does not restrict the <code>s</code> value to the lower half of the curve
-order. For every valid signature there exists a second, distinct
-byte string that also recovers the same signer.</p>
+and does not restrict the <code>s</code> value — one of the two numbers that make
+up a signature — to the lower half of the curve order. For every valid
+signature there exists a second, distinct byte string that also
+recovers the same signer.</p>
 <p><strong>Why it is reported, and why it is only informational.</strong> In most
-systems this is a live replay vector. Here it is not: the escrow
+systems this is a live replay vector. Here it is not. The escrow
 tracks drawn amounts per voucher nonce, so presenting the malleated
 twin of a signature buys an attacker nothing the original did not
 already buy. The review records it because the property is one
-refactor away from mattering — the day any component starts using
-the signature bytes themselves as an identifier (a common pattern in
-indexers and claim registries), the twin becomes a second key. The
+refactor away from mattering. The day any component starts using the
+signature bytes themselves as an identifier — a common pattern in
+indexers and claim registries — the twin becomes a second key. The
 one-line guard costs nothing and removes the question permanently.
 A review that only reports what is exploitable today leaves its
 reader to rediscover the rest tomorrow.</p>
@@ -624,10 +617,10 @@ should start here.</p>
 <li>Lines 132–135 — the milestone check. The off-by-one lives here
   (F-05). Margin note at the desk: <em>numbering origin never stated —
   check against the struct, not against habit.</em></li>
-<li>Line 137 — the policy verifies the signature. The escrow believes
+<li>Line 136 — the policy verifies the signature. The escrow believes
   the answer, correctly; the defect is in what the signature covers,
   two contracts away (F-01).</li>
-<li>Lines 138–145 — both limit checks read <code>voucherDrawn</code> and
+<li>Lines 137–144 — both limit checks read <code>voucherDrawn</code> and
   <code>deal.released</code>. At this point in the read, the margin note is a
   question, not a finding: <em>where do these get written?</em> Everything
   in this review turned on the answer.</li>
@@ -692,16 +685,13 @@ when the findings are closed and the client asks what else.</p>
 </ol>
 <h2>8. Limitations</h2>
 <ol>
-<li>Records not available: not applicable. This is a sample review of
-   published example code; the complete source is the record.</li>
+<li>Records not available: not applicable; the complete source is
+   the record.</li>
 <li>Systems not examined: any deployment, front end, or signing
    service. None exists for this code.</li>
 <li>Questions graded INCONCLUSIVE: none. Every graded finding was
    settled by execution or by an unambiguous code path.</li>
-<li>Method limits: this review covers the two contracts as published.
-   It is a demonstration of method and format. It is not an audit of
-   any live system, and no statement in it describes any client
-   engagement, past or present.</li>
+<li>Method limits: this review covers the two contracts as published.</li>
 </ol>
 <h2>9. Remediation list</h2>
 <p>Ordered by exposure removed, largest first. Each step traces to a
@@ -722,9 +712,10 @@ finding.</p>
 <li>Reject malleable signatures in <code>verify</code>. Finding: F-08.</li>
 </ol>
 <p>All eight corrections are applied in the corrected contracts
-published with this review, and each was verified by re-running the
+published with this review. Seven were verified by re-running the
 original test against the corrected code (proofs R1–R7 in
-Appendix A).</p>
+Appendix A). The eighth (F-08) has no execution proof; its hardening
+was verified by inspection of the corrected code.</p>
 <h2>Appendix A: Verification record</h2>
 <p>The contracts were compiled with solc 0.8.24 and executed on a local
 test chain. Against the original code, every attack the findings
@@ -760,9 +751,6 @@ reader can reproduce every line of this record.</p>
 <ol>
 <li>Report delivered: published at getsincor.com/example, December 31,
    2026.</li>
-<li>This sample was prepared by SINCOR as a public demonstration of
-   its review work. It describes no client, no engagement, and no
-   deployed system.</li>
 </ol><h2>Appendix C: The example contracts, in full</h2><p>LanternPolicy.sol — the policy contract exactly as reviewed. Every line reference in the findings above is to this text.</p><pre class="fullcode"><code>// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
