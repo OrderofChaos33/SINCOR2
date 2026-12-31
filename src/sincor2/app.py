@@ -1300,6 +1300,13 @@ def privacy():
     return render_template('privacy.html')
 
 
+@app.route('/example')
+@limiter.exempt if limiter else lambda f: f
+def example():
+    """Sample smart contract review (public demonstration)"""
+    return render_template('example.html')
+
+
 @app.route('/terms')
 @limiter.exempt if limiter else lambda f: f
 def terms():

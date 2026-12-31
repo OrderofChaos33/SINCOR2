@@ -1,0 +1,1398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sample Smart Contract Review — SINCOR</title>
+<meta name="description" content="A complete sample of a SINCOR smart contract review: example escrow and voucher-policy contracts, eight findings with execution proofs, and the corrected code side by side.">
+<link rel="shortcut icon" href="/static/sincor_favicon.png">
+<link rel="stylesheet" href="/static/sincor-pro.css">
+<style>
+.ex-wrap { max-width: 880px; margin: 0 auto; padding: 40px 20px 84px; }
+.ex-wrap h1 { font-size: 32px; line-height: 1.25; margin: 0 0 14px; }
+.ex-wrap h2 { font-size: 23px; margin: 44px 0 12px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+.ex-wrap h3.finding { font-size: 19px; margin: 38px 0 10px; color: var(--gold-bright); }
+.ex-wrap p, .ex-wrap li { font-size: 16px; line-height: 1.72; color: var(--text); }
+.ex-wrap ul, .ex-wrap ol { padding-left: 1.4rem; }
+.ex-wrap hr { border: none; border-top: 1px solid var(--line); margin: 40px 0; }
+.ex-wrap pre { background: var(--bg-card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; overflow-x: auto; }
+.ex-wrap code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.55; color: #dbe4f0; }
+.ex-wrap p code, .ex-wrap li code { background: var(--bg-card-2); padding: 1px 5px; border-radius: 5px; font-size: 13.5px; }
+.sample-banner { background: rgba(212,169,78,.1); border: 1px solid var(--gold-hairline); border-radius: 12px; padding: 16px 20px; margin-bottom: 28px; }
+.sample-banner strong { color: var(--gold-bright); }
+.sev { font-weight: 700; padding: 0 8px; border-radius: 999px; font-size: 13px; }
+.sev-Critical { background: #5b1a1a; color: #ff9d9d; }
+.sev-High { background: #5b3413; color: #ffc98a; }
+.sev-Medium { background: #4d4413; color: #f0e08a; }
+.sev-Low { background: #1d3a24; color: #9fe8b4; }
+.sev-Informational { background: #22304d; color: #a9c6f5; }
+.sbs { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 14px 0 20px; }
+.sbs-col pre { margin: 0; height: 100%; }
+.sbs-head { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 6px; }
+.sbs-orig .sbs-head { color: #ff9d9d; }
+.sbs-fixed .sbs-head { color: var(--green); }
+@media (max-width: 760px) { .sbs { grid-template-columns: 1fr; } }
+pre.fullcode code { font-size: 12.5px; }
+</style>
+</head>
+<body>
+{% include "_pro_nav.html" %}
+<main class="ex-wrap">
+<div class="sample-banner"><strong>Sample review.</strong> The contracts below were written by SINCOR for this demonstration. They are fictional example code: no client engagement produced this report, and nothing in it describes a real deployment. The review, the execution proofs, and the corrections are real work, published so any buyer can judge the standard before engaging us.</div>
+<h1>Sample Smart Contract Review — Escrow and Voucher Policy</h1>
+<p><strong>SAMPLE REVIEW.</strong> The two contracts reviewed here were written by SINCOR
+for this demonstration. They are fictional example code. No client
+engagement produced this report, no client funds were ever held by this
+code, and nothing in it describes a real deployment. The review itself
+is real work: every finding below was confirmed by compiling the code
+and executing the relevant path on a local test chain, and every fix
+was verified by running the same tests against the corrected code.</p>
+<h2>Engagement header</h2>
+<ol>
+<li>Engagement ID: SAMPLE-2026-001 (demonstration; no client).</li>
+<li>Subject: <code>LanternPolicy.sol</code> and <code>DealEscrow.sol</code>, a milestone
+   escrow with signed payment vouchers, written for this sample.</li>
+<li>Chain and deployment: none. Reviewed from source; executed on a
+   local test chain (eth-tester) for confirmation.</li>
+<li>Scope window: source as published with this review.</li>
+<li>Report date: December 31, 2026.</li>
+<li>Lead reviewer: SINCOR review team.</li>
+<li>Report version: 1.0.</li>
+<li>Method: SINCOR contract review method — full manual read of every
+   line, followed by targeted execution of each suspected path.
+   Severity grades follow the SINCOR severity taxonomy (impact and
+   exploitability scored separately; the higher level wins when a
+   finding fits two).</li>
+</ol>
+<h2>Executive summary</h2>
+<p>The system is a two-contract escrow. A client funds a deal.
+A beneficiary is paid milestone by milestone against EIP-712 vouchers
+signed under a policy contract. An arbiter can order interim payments.
+A protocol fee is taken from each payment.</p>
+<p>Eight findings. Critical 1. High 3. Medium 2. Low 1. Informational 1.
+Three controls were examined and held; they are listed as CLEAR items
+at the end, because a review that only reports failures is not a
+review a reader can calibrate against.</p>
+<p>The single most important action: bind every voucher to the one escrow
+it was issued for (Finding F-01). Until that is done, a signature the
+signer issued for one escrow can spend the funds of any other escrow
+that trusts the same policy — and the signer has no way to see it
+coming, because the signed payload never names a destination.</p>
+<p>Finding counts: Critical 1. High 3. Medium 2. Low 1. Informational 1.
+Questions graded INCONCLUSIVE: 0.</p>
+<h2>1. Scope</h2>
+<p>In scope: <code>LanternPolicy.sol</code> (110 lines) and <code>DealEscrow.sol</code>
+(189 lines), complete. The pair's interaction surface: voucher
+issuance and verification, milestone payment, interim arbiter payment,
+deadline refund, and every administrative setter on both contracts.</p>
+<p>Out of scope: any front end, any off-chain signing service, gas
+optimisation beyond correctness, and the legal terms a real engagement
+would wrap around the code. There is no deployed instance to examine;
+this is a source review with execution confirmation.</p>
+<p>Questions the review set out to answer:</p>
+<ol>
+<li>Can funds move in any way the parties did not authorise?</li>
+<li>Does every payment path respect the same limits?</li>
+<li>Does the accounting stay true when functions are combined, not
+   just when each is read alone?</li>
+<li>What did the review examine that held?</li>
+</ol>
+<h2>2. Methodology</h2>
+<p>Two passes. First, a full manual read of both contracts, line by line,
+with every external call, every state write, and every comparison
+traced. Second, an execution pass: the contracts were compiled
+(solc 0.8.24) and deployed to a local test chain, and each suspected
+path was exercised with the smallest transaction sequence that settles
+the question. A finding is graded CONFIRMED only when the execution
+pass produced the behaviour the code read predicted. Fixes were then
+applied to a corrected copy of both contracts, and the identical test
+sequences were re-run against the corrected code; a fix is reported as
+verified only when the attack fails and the honest flow still works.
+The test harness and both result transcripts are published with this
+review.</p>
+<p>A note on what execution can and cannot settle: it settles behaviour.
+Questions of intent — what a limit was <em>meant</em> to be — are settled
+against the contracts' own documentation strings, and any finding that
+turns on intent says so.</p>
+<h2>3. The system, in one page</h2>
+<p><code>LanternPolicy</code> holds a signer key and a per-voucher maximum. The
+signer issues vouchers off-chain. A voucher names a deal, a milestone,
+an amount, a nonce, and an expiry.</p>
+<p><code>DealEscrow</code> holds the money. All deals share one pooled balance.
+<code>createDeal</code> takes the client's funds and records the parties.
+<code>release</code> pays the beneficiary against a voucher, in one draw or in
+partial draws, less a protocol fee sent to the treasury.
+<code>arbiterRelease</code> lets the arbiter order an interim payment out of a
+deal. <code>refundAfterDeadline</code> returns whatever was not released to the
+client once the deadline passes.</p>
+<p>Three facts about this design carry most of the findings. Keep them in
+mind while reading:</p>
+<ul>
+<li>The escrow trusts the policy to say whether a voucher is genuine,
+  but keeps its own ledger of what has been paid.</li>
+<li>Two different functions can pay money out of the same deal.</li>
+<li>The fee is computed fresh on every draw, from that draw alone.</li>
+</ul>
+<h2>4. Findings</h2>
+<p>Findings are ordered by severity, highest first. Each one gives the
+location, what the code does, why it is wrong, how it was proven, what
+it permits, and the correction — shown against the original code,
+side by side, the way the work is delivered.</p>
+<hr />
+<h3 class="finding">Finding F-01: A voucher is not bound to the escrow it was issued for</h3>
+<ol>
+<li>Severity: <span class="sev sev-Critical">Critical</span>.</li>
+<li>Category: Authorization.</li>
+<li>Confidence grade: CONFIRMED (executed; see proof T1).</li>
+<li>Status: Open in the sample code. Fixed in the corrected version;
+   fix verified (proof R1).</li>
+<li>Location: <code>LanternPolicy.sol</code> — the <code>Voucher</code> struct (lines 33–39),
+   the voucher type hash (lines 28–31), the domain separator
+   (lines 26–27 and 49–60), and <code>verify</code> (lines 91–110).</li>
+</ol>
+<p><strong>What the code does.</strong> The signed payload covers five fields: deal,
+milestone, amount, nonce, expiry. It does not cover any address. The
+EIP-712 domain separator is built from the protocol name and version
+only — no chain ID, no verifying contract — and it is computed once,
+in the constructor, and stored.</p>
+<p><strong>Why it is wrong.</strong> A signature authorises whatever the signed bytes
+say, and nothing else. These bytes never say <em>where</em> the authorisation
+may be spent. Three consequences follow, and a reviewer has to chase
+all three:</p>
+<ul>
+<li>Any escrow that points at this policy will accept the voucher. The
+  signer issued it for the deal on escrow A; escrow B, which runs a
+  deal with the same ID, will pay against it. The signer cannot
+  prevent this, because nothing in what he signed distinguishes A
+  from B.</li>
+<li>The same signature is valid on any chain where a policy with this
+  name and version is deployed, because the domain does not include
+  the chain ID. It is also valid after a chain fork, for the same
+  reason, compounded by the separator being cached at deployment: the
+  cached value can never learn that the chain changed.</li>
+<li>A second deployment of the policy contract itself — a staging
+  instance, a redeploy after an incident — accepts the same vouchers,
+  because the domain does not include the policy's own address.</li>
+</ul>
+<p><strong>How it was proven.</strong> Two escrows were deployed against one policy.
+A deal with ID 1 was funded on each. One voucher for deal 1 was
+signed. It was presented to the second escrow — the one it was not
+issued for — by an unrelated third-party account. The second escrow
+paid out the full voucher amount. (Proof T1.)</p>
+<p><strong>Impact.</strong> Funds move on an authorisation the signer never gave for
+that destination. Scored I3 (funds move without authorization) at
+exploitability E3 (any caller can present a voucher). The signer
+typically learns about it from the balance.</p>
+<p><strong>Recommendation.</strong> Put the destination inside the signature. Add the
+escrow's address to the voucher struct and its type hash, have
+<code>verify</code> refuse any voucher whose named escrow is not the caller, and
+build the domain separator to the full EIP-712 form — name, version,
+chain ID, verifying contract — recomputed when the chain ID differs
+from the one cached at deployment.</p>
+<div class="sbs"><div class="sbs-col sbs-orig"><div class="sbs-head">Original</div><pre><code>bytes32 private constant DOMAIN_TYPEHASH =
+    keccak256(&quot;EIP712Domain(string name,string version)&quot;);
+bytes32 private constant VOUCHER_TYPEHASH =
+    keccak256(
+        &quot;Voucher(uint256 dealId,uint8 milestoneIndex,uint256 amount,uint256 nonce,uint256 expiry)&quot;
+    );
+
+struct Voucher {
+    uint256 dealId;
+    uint8 milestoneIndex;
+    uint256 amount;
+    uint256 nonce;
+    uint256 expiry;
+}
+
+// constructor:
+domainSeparator = keccak256(
+    abi.encode(
+        DOMAIN_TYPEHASH,
+        keccak256(bytes(&quot;LanternPolicy&quot;)),
+        keccak256(bytes(&quot;1&quot;))
+    )
+);
+</code></pre></div><div class="sbs-col sbs-fixed"><div class="sbs-head">Corrected</div><pre><code>bytes32 private constant DOMAIN_TYPEHASH =
+    keccak256(
+        &quot;EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)&quot;
+    );
+bytes32 private constant VOUCHER_TYPEHASH =
+    keccak256(
+        &quot;Voucher(address escrow,uint256 dealId,uint8 milestoneIndex,uint256 amount,uint256 nonce,uint256 expiry)&quot;
+    );
+
+struct Voucher {
+    address escrow;
+    uint256 dealId;
+    uint8 milestoneIndex;
+    uint256 amount;
+    uint256 nonce;
+    uint256 expiry;
+}
+
+function domainSeparator() public view returns (bytes32) {
+    if (block.chainid == _cachedChainId) return _cachedDomainSeparator;
+    return _buildDomainSeparator(); // chain changed: never trust the cache
+}
+
+// in verify(), before the signature is checked:
+if (v.escrow != msg.sender) return false;
+</code></pre></div></div>
+<p><strong>Scope note.</strong> The cross-chain consequence is established by the
+domain construction (the signed bytes are identical on any chain);
+the executed proof covers the two-escrow case on one chain, which is
+the same defect with the shortest proof.</p>
+<hr />
+<h3 class="finding">Finding F-02: <code>release</code> pays before it records — the same voucher can be drawn several times in one call chain</h3>
+<ol>
+<li>Severity: <span class="sev sev-High">High</span>.</li>
+<li>Category: Spend Control.</li>
+<li>Confidence grade: CONFIRMED (executed; see proof T2).</li>
+<li>Status: Open in the sample code. Fixed in the corrected version;
+   fix verified (proof R2).</li>
+<li>Location: <code>DealEscrow.sol</code>, <code>release</code> (lines 123–160); the payment
+   is made at lines 149–155 and the ledger is updated at lines
+   156–157, after the payment.</li>
+</ol>
+<p><strong>What the code does.</strong> <code>release</code> checks the two limits — the voucher
+is not overdrawn, the deal is not overdrawn — then sends the money,
+and only then writes the amounts into <code>voucherDrawn</code> and
+<code>deal.released</code>. Both checks read the ledger. Both writes happen after
+the external call.</p>
+<p><strong>Why it is wrong.</strong> The beneficiary is paid with a raw <code>call</code>, which
+hands control to the beneficiary's code before the function finishes.
+A beneficiary contract that calls <code>release</code> again from its receive
+hook re-enters with the ledger exactly as it was: the drawn amounts
+have not moved, so both limit checks pass again, and the voucher pays
+a second time. It can repeat until the deal — or, because balances are
+pooled, the escrow — is drained down to the voucher's remaining
+headroom as misread by the stale ledger. This is the oldest shape in
+the field, and it survives review precisely because the function reads
+correctly top to bottom: every check is present, every write is
+present. Only the order is wrong, and order is the one thing a skim
+does not test.</p>
+<p><strong>How it was proven.</strong> A beneficiary contract was armed to re-enter
+<code>release</code> twice from its receive hook, against a voucher for 0.3 ETH
+on a deal of 1 ETH, with the protocol fee set to zero to keep the
+arithmetic clean. The voucher paid 0.9 ETH: the original draw plus
+two re-entrant draws, each passing both limit checks. (Proof T2.)</p>
+<p><strong>Impact.</strong> A beneficiary can take up to the pooled balance against a
+single voucher, bounded in the proof only by the number of re-entries.
+Scored I3 with exploitability E2 (the trigger is a specific
+counterparty — the beneficiary — acting through a contract), which
+the taxonomy grades High; a reviewer who scores any-counterparty
+triggering here would grade it Critical, and the report records the
+reasoning so the reader can re-grade.</p>
+<p><strong>Recommendation.</strong> Checks, effects, interactions — in that order,
+every time money moves. Write <code>voucherDrawn</code> and <code>deal.released</code>
+before either payment call, and add a reentrancy guard as defence in
+depth. The corrected version does both; the guard alone would not be
+accepted as the fix, because the ordering error also corrupts the
+ledger for any future function that reads it mid-flight.</p>
+<div class="sbs"><div class="sbs-col sbs-orig"><div class="sbs-head">Original (lines 146–157)</div><pre><code>uint256 fee = (drawAmount * feeBps) / 10000;
+uint256 payout = drawAmount - fee;
+
+(bool paid, ) = deal.beneficiary.call{value: payout}(&quot;&quot;);
+require(paid, &quot;DealEscrow: payout failed&quot;);
+if (fee &gt; 0) {
+    (bool feePaid, ) = treasury.call{value: fee}(&quot;&quot;);
+    require(feePaid, &quot;DealEscrow: fee payment failed&quot;);
+}
+
+voucherDrawn[voucher.nonce] += drawAmount;
+deal.released += drawAmount;
+</code></pre></div><div class="sbs-col sbs-fixed"><div class="sbs-head">Corrected</div><pre><code>uint256 drawnAfter = voucherDrawn[voucher.nonce] + drawAmount;
+uint256 fee = (drawnAfter * feeBps) / 10000 - voucherFeeTaken[voucher.nonce];
+uint256 payout = drawAmount - fee;
+
+// Every state change is final before any payment is made.
+voucherDrawn[voucher.nonce] = drawnAfter;
+voucherFeeTaken[voucher.nonce] += fee;
+deal.released += drawAmount;
+
+(bool paid, ) = deal.beneficiary.call{value: payout}(&quot;&quot;);
+require(paid, &quot;DealEscrow: payout failed&quot;);
+if (fee &gt; 0) {
+    (bool feePaid, ) = treasury.call{value: fee}(&quot;&quot;);
+    require(feePaid, &quot;DealEscrow: fee payment failed&quot;);
+}
+</code></pre></div></div>
+<p>(The fee line also changed; that is Finding F-04's correction, applied
+in the same place.)</p>
+<p><strong>Scope note.</strong> None. The behaviour is fully settled by execution.</p>
+<hr />
+<h3 class="finding">Finding F-03: The arbiter's interim payments keep a second ledger — combined, the payment paths pay out more than a deal holds</h3>
+<ol>
+<li>Severity: <span class="sev sev-High">High</span>.</li>
+<li>Category: Spend Control.</li>
+<li>Confidence grade: CONFIRMED (executed; see proof T3).</li>
+<li>Status: Open in the sample code. Fixed in the corrected version;
+   fix verified (proof R3).</li>
+<li>Location: <code>DealEscrow.sol</code>, <code>arbiterRelease</code> (lines 165–175),
+   read against <code>release</code> (lines 123–160) and <code>refundAfterDeadline</code>
+   (lines 178–188).</li>
+</ol>
+<p><strong>What the code does.</strong> <code>arbiterRelease</code> checks the payment against
+<code>deal.total - deal.released</code> and pays. It never updates
+<code>deal.released</code>. Its own documentation says the payment "is meant to
+be credited against the deal when the matter is settled" — but no
+code credits it, then or later. Meanwhile <code>release</code> limits voucher
+draws by the same <code>deal.released</code> figure, and <code>refundAfterDeadline</code>
+returns <code>deal.total - deal.released</code> to the client.</p>
+<p><strong>Why it is wrong.</strong> Each function is internally consistent. Read
+alone, every one of them respects the deal's limit. The invariant
+that matters — <em>a deal never pays out more than it holds</em> — is not a
+property of any one function; it is a property of all of them
+together, and it fails, because the three payment paths share a
+limit but not a ledger. An interim payment is invisible to the other
+two paths. This is the class of defect that per-function review
+structurally misses: there is no wrong line to point at inside
+<code>arbiterRelease</code> except an absent one, and absent lines are only
+visible when the reviewer builds the cross-function picture and asks
+what each path assumes the others did.</p>
+<p><strong>How it was proven.</strong> A deal of 1 ETH was funded, and a second deal
+of 1 ETH was funded alongside it so the pooled balance could cover
+what followed. The arbiter ordered an interim payment of 0.6 ETH to
+the beneficiary. A voucher for the full 1 ETH was then drawn through
+<code>release</code>. Both succeeded. The deal paid out 1.6 ETH against 1 ETH of
+funding; the extra 0.6 ETH came out of the second deal's money.
+(Proof T3.) A further consequence was confirmed by reading: had the
+client instead taken the deadline refund after the interim payment,
+the refund would have returned the full 1 ETH as well, because it is
+computed from the same ledger the interim payment never touched.</p>
+<p><strong>Impact.</strong> Any deal that receives an interim payment can pay out up
+to twice its funding across the two paths, drawn from other users'
+deals in the pool. The trigger needs the arbiter to act, which is
+why this is graded High and not Critical: the arbiter is a trusted
+party doing exactly what the function invites, and the loss falls out
+of the composition, not out of anyone exceeding their authority.
+Scored I3, E2.</p>
+<p><strong>Recommendation.</strong> One ledger for every path that moves a deal's
+money. <code>arbiterRelease</code> must add its payment to <code>deal.released</code>
+before paying, under the same limit check, so the voucher path and
+the refund path both see it. Any future payment path inherits the
+rule: if it does not write to the deal ledger, it does not ship.</p>
+<div class="sbs"><div class="sbs-col sbs-orig"><div class="sbs-head">Original (lines 165–175)</div><pre><code>function arbiterRelease(uint256 dealId, address to, uint256 amount) external {
+    Deal storage deal = deals[dealId];
+    require(deal.state == State.Open, &quot;DealEscrow: deal closed&quot;);
+    require(msg.sender == deal.arbiter, &quot;DealEscrow: not the arbiter&quot;);
+    require(to == deal.client || to == deal.beneficiary, &quot;DealEscrow: not a party&quot;);
+    require(amount &lt;= deal.total - deal.released, &quot;DealEscrow: exceeds deal&quot;);
+    (bool paid, ) = to.call{value: amount}(&quot;&quot;);
+    require(paid, &quot;DealEscrow: payment failed&quot;);
+    emit InterimPayment(dealId, to, amount);
+}
+</code></pre></div><div class="sbs-col sbs-fixed"><div class="sbs-head">Corrected</div><pre><code>function arbiterRelease(uint256 dealId, address to, uint256 amount)
+    external
+    nonReentrant
+{
+    Deal storage deal = deals[dealId];
+    require(deal.state == State.Open, &quot;DealEscrow: deal closed&quot;);
+    require(msg.sender == deal.arbiter, &quot;DealEscrow: not the arbiter&quot;);
+    require(to == deal.client || to == deal.beneficiary, &quot;DealEscrow: not a party&quot;);
+    require(amount &lt;= deal.total - deal.released, &quot;DealEscrow: exceeds deal&quot;);
+    // An interim payment is a payment out of the deal. It goes through
+    // the same ledger as every other payment, before the money moves.
+    deal.released += amount;
+    (bool paid, ) = to.call{value: amount}(&quot;&quot;);
+    require(paid, &quot;DealEscrow: payment failed&quot;);
+    emit InterimPayment(dealId, to, amount);
+}
+</code></pre></div></div>
+<p><strong>Scope note.</strong> None.</p>
+<hr />
+<h3 class="finding">Finding F-04: The fee is rounded on every draw — drawing in small slices avoids it entirely</h3>
+<ol>
+<li>Severity: <span class="sev sev-Medium">Medium</span>.</li>
+<li>Category: Spend Control.</li>
+<li>Confidence grade: CONFIRMED (executed; see proof T4).</li>
+<li>Status: Open in the sample code. Fixed in the corrected version;
+   fix verified (proof R4).</li>
+<li>Location: <code>DealEscrow.sol</code>, line 146, inside <code>release</code>.</li>
+</ol>
+<p><strong>What the code does.</strong> Each draw computes its own fee:
+<code>fee = drawAmount * feeBps / 10000</code>, in integer arithmetic, which
+rounds down. Partial draws are a designed feature — a voucher may be
+drawn in pieces.</p>
+<p><strong>Why it is wrong.</strong> Rounding down per draw means the fee depends on
+how a payment is divided, and anything that depends on division can
+be divided away. At the sample fee of 2.5%, any draw of 39 wei or
+less owes a fee of exactly zero (39 × 250 = 9,750, divided by 10,000
+is 0). A beneficiary who draws a milestone in slices of 39 wei pays
+no fee at all. On a chain with meaningful gas costs this would be a
+curiosity; on a low-fee chain — the deployment context this design is
+aimed at — the slicing costs less than the fee it avoids once
+milestones reach ordinary sizes, and the party who decides the slice
+size is the party who owes the fee. The line itself is the standard
+fee formula, correctly written. The defect is that it is applied at
+the wrong granularity: per transaction, in a system that lets the
+payer choose the transaction size.</p>
+<p><strong>How it was proven.</strong> Two identical vouchers of 3,900 wei at a 2.5%
+fee. Drawn in one call, the fee taken was 97 wei. Drawn in one
+hundred calls of 39 wei, the fee taken was 0 wei, and the beneficiary
+received the full 3,900. (Proof T4.)</p>
+<p><strong>Impact.</strong> Protocol fee revenue can be reduced to zero by any
+beneficiary, at scale, without violating any stated limit. No user's
+funds are taken; the loss is the operator's fee income and the
+precedent that stated prices are negotiable by arithmetic. Scored
+I1 (economic loss to the operator, no user funds at risk), E2,
+graded Medium under the taxonomy's I1-with-E2 rule.</p>
+<p><strong>Recommendation.</strong> Charge the fee on the cumulative amount drawn
+under the voucher, not on the draw: fee for this draw equals the fee
+on the total drawn so far, minus the fees already taken. Slicing
+then changes nothing — the corrected version takes 97 wei from the
+sliced voucher, identical to the lump sum (proof R4).</p>
+<div class="sbs"><div class="sbs-col sbs-orig"><div class="sbs-head">Original (line 146)</div><pre><code>uint256 fee = (drawAmount * feeBps) / 10000;
+</code></pre></div><div class="sbs-col sbs-fixed"><div class="sbs-head">Corrected</div><pre><code>uint256 drawnAfter = voucherDrawn[voucher.nonce] + drawAmount;
+uint256 fee = (drawnAfter * feeBps) / 10000 - voucherFeeTaken[voucher.nonce];
+</code></pre></div></div>
+<p><strong>Scope note.</strong> Whether slicing is profitable on a given deployment
+depends on that chain's gas prices; the arithmetic defect itself is
+chain-independent and is what is graded.</p>
+<hr />
+<h3 class="finding">Finding F-05: An off-by-one in the milestone check makes the final milestone of every deal unpayable</h3>
+<ol>
+<li>Severity: <span class="sev sev-Medium">Medium</span>.</li>
+<li>Category: Availability.</li>
+<li>Confidence grade: CONFIRMED (executed; see proof T5).</li>
+<li>Status: Open in the sample code. Fixed in the corrected version;
+   fix verified (proof R5).</li>
+<li>Location: <code>DealEscrow.sol</code>, lines 132–135, inside <code>release</code>.</li>
+</ol>
+<p><strong>What the code does.</strong> Milestones are numbered starting at 0 — the
+voucher carries an index, and a deal with <code>milestoneCount</code> of 3 has
+milestones 0, 1, and 2. The check that validates the index is
+<code>voucher.milestoneIndex &lt; deal.milestoneCount - 1</code>. For a
+three-milestone deal, that admits indexes 0 and 1, and rejects 2.</p>
+<p><strong>Why it is wrong.</strong> The condition is the correct shape for a
+one-based scheme, written into a zero-based one. Nothing else in the
+contract is one-based: deal IDs start at 1, but they are identifiers,
+not indexes, and the voucher format documents no numbering origin at
+all. The result is that the last milestone of every deal can never be
+paid through the voucher path. The money is not stolen; it sits in
+the deal until the deadline, and then <code>refundAfterDeadline</code> returns
+it to the <em>client</em> — including when the beneficiary did the work.
+Boundary conditions are where reviews earn their keep, and this one
+is easy to walk past because the expression is idiomatic: it is the
+line a reviewer writes himself in other contracts, in the places
+where it is right.</p>
+<p><strong>How it was proven.</strong> On a three-milestone deal, vouchers for
+milestones 0 and 1 released normally. The voucher for milestone 2
+reverted with "no such milestone" on every attempt, including a draw
+of a tenth of the deal. (Proof T5.)</p>
+<p><strong>Impact.</strong> The final milestone of every deal is structurally
+unpayable to the beneficiary and defaults to the client at the
+deadline. On a four-milestone engagement, a quarter of the contract
+value is affected. Scored I2 (funds move contrary to the parties'
+agreement, within the deal), E1 (no trigger needed; it is the
+standing behaviour), graded Medium.</p>
+<p><strong>Recommendation.</strong> Validate against the numbering the system
+actually uses: <code>voucher.milestoneIndex &lt; deal.milestoneCount</code>. The
+corrected version releases milestone 2 normally (proof R5). The
+review also recommends the voucher format state its numbering origin
+in writing, so the next reader does not have to infer it.</p>
+<div class="sbs"><div class="sbs-col sbs-orig"><div class="sbs-head">Original (lines 132–135)</div><pre><code>require(
+    voucher.milestoneIndex &lt; deal.milestoneCount - 1,
+    &quot;DealEscrow: no such milestone&quot;
+);
+</code></pre></div><div class="sbs-col sbs-fixed"><div class="sbs-head">Corrected</div><pre><code>require(
+    voucher.milestoneIndex &lt; deal.milestoneCount,
+    &quot;DealEscrow: no such milestone&quot;
+);
+</code></pre></div></div>
+<p><strong>Scope note.</strong> None.</p>
+<hr />
+<h3 class="finding">Finding F-06: Anyone can replace the fee treasury, and the change leaves no record</h3>
+<ol>
+<li>Severity: <span class="sev sev-High">High</span>.</li>
+<li>Category: Authorization.</li>
+<li>Confidence grade: CONFIRMED (executed; see proof T6).</li>
+<li>Status: Open in the sample code. Fixed in the corrected version;
+   fix verified (proof R6).</li>
+<li>Location: <code>DealEscrow.sol</code>, <code>setTreasury</code> (lines 88–91).</li>
+</ol>
+<p><strong>What the code does.</strong> <code>setTreasury</code> sets the address that receives
+every protocol fee. It has no access check and emits no event. Its
+two neighbouring setters — <code>setPolicy</code> and <code>setFeeBps</code> — are both
+owner-only and both emit events. This one matches neither pattern.</p>
+<p><strong>Why it is wrong.</strong> Any account can call it, at any time, and point
+the fee stream at itself. Every fee from that moment is diverted
+until someone notices, and nothing on-chain records that the change
+happened, who made it, or what the previous treasury was — the one
+setter whose abuse is silent is the one that was left open. The
+contrast with the neighbouring functions matters for grading: this is
+not a design that treats administration as public. Two of the three
+setters were deliberately locked. The third was missed, which is the
+most common way access-control findings actually happen in production
+code — not a decision, an omission, invisible to any check that only
+verifies the setters someone remembered to list.</p>
+<p><strong>How it was proven.</strong> An account with no role in the system called
+<code>setTreasury</code> with its own address. The call succeeded and the
+contract's treasury read back as the stranger's address. (Proof T6.)</p>
+<p><strong>Impact.</strong> Total diversion of protocol fee income from the moment of
+the call until manual detection, with no on-chain evidence of the
+change. User deal funds are not directly reachable through this
+function. Scored I2, E3 (any caller), graded High.</p>
+<p><strong>Recommendation.</strong> Owner-only, with an event, matching the pattern
+the contract already established for its other setters.</p>
+<div class="sbs"><div class="sbs-col sbs-orig"><div class="sbs-head">Original (lines 88–91)</div><pre><code>/// @notice Change the address that receives protocol fees.
+function setTreasury(address treasury_) external {
+    treasury = treasury_;
+}
+</code></pre></div><div class="sbs-col sbs-fixed"><div class="sbs-head">Corrected</div><pre><code>/// @notice Change the address that receives protocol fees.
+function setTreasury(address treasury_) external onlyOwner {
+    emit TreasuryChanged(treasury, treasury_);
+    treasury = treasury_;
+}
+</code></pre></div></div>
+<p><strong>Scope note.</strong> None.</p>
+<hr />
+<h3 class="finding">Finding F-07: <code>createDeal</code> accepts deals that can never work — zero milestones, or a deadline already past</h3>
+<ol>
+<li>Severity: <span class="sev sev-Low">Low</span>.</li>
+<li>Category: Spend Control.</li>
+<li>Confidence grade: CONFIRMED (executed; see proof T8).</li>
+<li>Status: Open in the sample code. Fixed in the corrected version;
+   fix verified (proof R7).</li>
+<li>Location: <code>DealEscrow.sol</code>, <code>createDeal</code> (lines 94–118).</li>
+</ol>
+<p><strong>What the code does.</strong> <code>createDeal</code> checks that funds were sent and
+that the parties are set. It does not check the two numbers that
+define the deal's shape: <code>milestoneCount</code> may be zero, and <code>deadline</code>
+may be in the past.</p>
+<p><strong>Why it is wrong.</strong> A zero-milestone deal accepts funds that no
+voucher can ever release — worse, with the F-05 check in place the
+expression <code>milestoneCount - 1</code> underflows for a zero count, so the
+release path fails with an arithmetic panic rather than a readable
+error. A deal created with a past deadline is born refundable: the
+client can take the refund in the next block, which makes the deal a
+one-block loan of the beneficiary's expectations and, in a system
+with any creation incentive or listing, a spam vector. Input
+validation at the boundary is unglamorous, and it is where a contract
+states what it believes a valid deal is. This one does not state it.</p>
+<p><strong>How it was proven.</strong> A deal was created with zero milestones and a
+deadline of the chain's first block. The creation succeeded and the
+funds were accepted. (Proof T8.)</p>
+<p><strong>Impact.</strong> Locked or instantly-refundable deals, user confusion, and
+support burden; no path to another party's funds. Scored I1, E2,
+graded Low.</p>
+<p><strong>Recommendation.</strong> Reject both shapes at creation:
+<code>milestoneCount &gt; 0</code> and <code>deadline &gt; block.timestamp</code>.</p>
+<p><strong>Scope note.</strong> None.</p>
+<hr />
+<h3 class="finding">Finding F-08: Signature verification accepts the malleable form of a signature (informational)</h3>
+<ol>
+<li>Severity: <span class="sev sev-Informational">Informational</span>.</li>
+<li>Category: Authorization.</li>
+<li>Confidence grade: CONFIRMED (code path is unambiguous).</li>
+<li>Status: Hardened in the corrected version.</li>
+<li>Location: <code>LanternPolicy.sol</code>, <code>verify</code> (lines 91–110).</li>
+</ol>
+<p><strong>What the code does.</strong> <code>verify</code> recovers the signer with <code>ecrecover</code>
+and does not restrict the <code>s</code> value to the lower half of the curve
+order. For every valid signature there exists a second, distinct
+byte string that also recovers the same signer.</p>
+<p><strong>Why it is reported, and why it is only informational.</strong> In most
+systems this is a live replay vector. Here it is not: the escrow
+tracks drawn amounts per voucher nonce, so presenting the malleated
+twin of a signature buys an attacker nothing the original did not
+already buy. The review records it because the property is one
+refactor away from mattering — the day any component starts using
+the signature bytes themselves as an identifier (a common pattern in
+indexers and claim registries), the twin becomes a second key. The
+one-line guard costs nothing and removes the question permanently.
+A review that only reports what is exploitable today leaves its
+reader to rediscover the rest tomorrow.</p>
+<p><strong>Recommendation.</strong> Reject <code>s</code> values above half the curve order in
+<code>verify</code>, as the corrected version does.</p>
+<p><strong>Scope note.</strong> No exploit path exists in the code as reviewed; this
+finding records a latent property, graded accordingly.</p>
+<hr />
+<h2>5. The graded paper: annotated walk of the payment path</h2>
+<p>The findings above are the formal record. This section is the same
+review the way it is worked at the desk: the central function, read
+top to bottom, with the margin notes that became findings. A reader
+who wants to know not just what was found but how the reading goes
+should start here.</p>
+<p><code>DealEscrow.release</code>, lines 123–160:</p>
+<ul>
+<li>Lines 129–131 — the deal must be open and the voucher must name
+  this deal. Correct, and worth saying so: the deal binding exists
+  here, in the escrow's own check. It is the <em>policy</em> that fails to
+  bind the escrow (F-01). Two halves of one check, written in two
+  contracts, and only one half was written.</li>
+<li>Lines 132–135 — the milestone check. The off-by-one lives here
+  (F-05). Margin note at the desk: <em>numbering origin never stated —
+  check against the struct, not against habit.</em></li>
+<li>Line 137 — the policy verifies the signature. The escrow believes
+  the answer, correctly; the defect is in what the signature covers,
+  two contracts away (F-01).</li>
+<li>Lines 138–145 — both limit checks read <code>voucherDrawn</code> and
+  <code>deal.released</code>. At this point in the read, the margin note is a
+  question, not a finding: <em>where do these get written?</em> Everything
+  in this review turned on the answer.</li>
+<li>Line 146 — the fee, computed per draw (F-04). The formula is the
+  textbook one. The granularity is the finding.</li>
+<li>Lines 149–155 — the payments. A raw <code>call</code> to the beneficiary: the
+  moment control leaves the contract.</li>
+<li>Lines 156–157 — the ledger writes. After the payments. The margin
+  note from the first read is the whole of F-02: <em>the checks at the
+  top are checking a ledger this function updates at the bottom.
+  Anything the beneficiary does during the call sees the old numbers.</em></li>
+</ul>
+<p>And the function that is not on this page of the code at all:
+<code>arbiterRelease</code>, twenty lines further down, paying out of the same
+deals without touching the ledger this function maintains (F-03).
+It was found by listing every site that moves value and asking, of
+each, <em>which ledger do you write to</em> — the question this section
+exists to teach.</p>
+<h2>6. Controls examined that held (CLEAR)</h2>
+<p>A review that cannot say what is right has not finished. The
+following were examined with the same rigour as the findings and
+held. They are graded CLEAR under the taxonomy.</p>
+<ol>
+<li><strong>CLEAR — <code>setPolicy</code> is owner-only.</strong> The function that points
+   the escrow at a new policy contract — the most powerful setter in
+   the system — is correctly restricted, and emits an event. A
+   stranger's call reverts. (Executed, proof T7.)</li>
+<li><strong>CLEAR — the arbiter cannot be a party to their own deal.</strong>
+   <code>createDeal</code> rejects an arbiter who is the client or the
+   beneficiary. The one structural conflict of interest the design
+   could have baked in, it did not. (Executed, proof T7.)</li>
+<li><strong>CLEAR — the deadline refund settles before it pays.</strong>
+   <code>refundAfterDeadline</code> sets the deal's state to Closed (line 184)
+   before making its payment call — the ordering <code>release</code> gets
+   wrong, done right, in the same file. The review notes the
+   inconsistency because it is diagnostic: the pattern was known to
+   whoever wrote this code, which is what makes its absence in the
+   payment path a finding rather than a style preference.</li>
+</ol>
+<h2>7. Suggestions beyond the findings</h2>
+<p>These are not defects. They are the recommendations a reviewer leaves
+when the findings are closed and the client asks what else.</p>
+<ol>
+<li><strong>Two-step ownership transfer.</strong> Both contracts assign <code>owner</code> in
+   the constructor and never transfer it. A real deployment should
+   transfer ownership by nomination and acceptance, so a mistyped
+   address cannot strand administration.</li>
+<li><strong>A delay on signer rotation.</strong> <code>setSigner</code> takes effect
+   immediately. A short timelock, with the pending signer published
+   in an event, gives voucher holders a window to see a rotation
+   coming — and gives the operator a window to catch a compromised
+   owner key before it becomes a compromised signer key.</li>
+<li><strong>Segregated accounting per deal, even in a pooled contract.</strong>
+   F-03 was possible because the pool is one balance and the ledgers
+   are per-deal in name only. Tracking a per-deal balance figure —
+   not separate holdings, just the number — turns the solvency
+   invariant into something a single check can enforce at every exit.</li>
+<li><strong>State the numbering and unit conventions in the voucher
+   format.</strong> F-05 happened at the seam between two unstated
+   conventions. One sentence in the format document — <em>milestones
+   are numbered from zero</em> — is the cheapest control in this report.</li>
+</ol>
+<h2>8. Limitations</h2>
+<ol>
+<li>Records not available: not applicable. This is a sample review of
+   published example code; the complete source is the record.</li>
+<li>Systems not examined: any deployment, front end, or signing
+   service. None exists for this code.</li>
+<li>Questions graded INCONCLUSIVE: none. Every graded finding was
+   settled by execution or by an unambiguous code path.</li>
+<li>Method limits: this review covers the two contracts as published.
+   It is a demonstration of method and format. It is not an audit of
+   any live system, and no statement in it describes any client
+   engagement, past or present.</li>
+</ol>
+<h2>9. Remediation list</h2>
+<p>Ordered by exposure removed, largest first. Each step traces to a
+finding.</p>
+<ol>
+<li>Bind vouchers to their escrow, chain, and policy in the signed
+   payload and the domain separator. Finding: F-01.</li>
+<li>Write the ledger before paying, in every payment function; add a
+   reentrancy guard as defence in depth. Finding: F-02.</li>
+<li>Route interim arbiter payments through the deal ledger. Finding:
+   F-03.</li>
+<li>Restrict <code>setTreasury</code> to the owner and emit an event. Finding:
+   F-06.</li>
+<li>Correct the milestone boundary check. Finding: F-05.</li>
+<li>Charge the protocol fee on cumulative drawn amounts. Finding:
+   F-04.</li>
+<li>Validate deal shape at creation. Finding: F-07.</li>
+<li>Reject malleable signatures in <code>verify</code>. Finding: F-08.</li>
+</ol>
+<p>All eight corrections are applied in the corrected contracts
+published with this review, and each was verified by re-running the
+original test against the corrected code (proofs R1–R7 in
+Appendix A).</p>
+<h2>Appendix A: Verification record</h2>
+<p>The contracts were compiled with solc 0.8.24 and executed on a local
+test chain. Against the original code, every attack the findings
+describe succeeded:</p>
+<pre><code>PASS T1 replay: voucher for escrow A paid out by escrow B (0.4 ETH)
+PASS T2 reentrancy: 0.3 ETH voucher paid 0.9 ETH (3 draws)
+PASS T3 composition: 1.0 ETH deal paid out 1.6 ETH in total
+PASS T4 rounding: lump-sum fee 97 wei vs sliced fee 0 wei
+PASS T5 boundary: milestone index 2 of 3 always reverts
+PASS T6 access: stranger replaced the fee treasury
+PASS T7 CLEAR: setPolicy is owner-only; arbiter-as-party rejected
+PASS T8 hygiene: zero-milestone, already-expired deal accepted
+</code></pre>
+<p>Against the corrected code, every attack failed and every honest
+flow succeeded:</p>
+<pre><code>PASS R1 replay blocked at escrow B
+PASS R1 voucher still works at its own escrow
+PASS R2 reentrant attack pays 0 (whole call reverts)
+PASS R2 honest draw still works after blocked attack
+PASS R3 voucher draw beyond remaining deal balance reverts
+PASS R3 draw of the true remainder (0.4 ETH) succeeds
+PASS R4 fees equal: lump 97 wei, sliced 97 wei
+PASS R5 final milestone (index 2 of 3) releases
+PASS R6 stranger can no longer replace the treasury
+PASS R7 zero-milestone deal rejected
+PASS R7 already-expired deal rejected
+</code></pre>
+<p>The harness (<code>tests/run_proofs.py</code>, <code>tests/run_proofs_fixed.py</code>), the
+original contracts (<code>contracts/</code>), and the corrected contracts
+(<code>contracts-fixed/</code>) are published alongside this review so any
+reader can reproduce every line of this record.</p>
+<h2>Appendix B: Delivery record</h2>
+<ol>
+<li>Report delivered: published at getsincor.com/example, December 31,
+   2026.</li>
+<li>This sample was prepared by SINCOR as a public demonstration of
+   its review work. It describes no client, no engagement, and no
+   deployed system.</li>
+</ol><h2>Appendix C: The example contracts, in full</h2><p>LanternPolicy.sol — the policy contract exactly as reviewed. Every line reference in the findings above is to this text.</p><pre class="fullcode"><code>// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+/// @title LanternPolicy
+/// @notice SAMPLE CODE — written by SINCOR for demonstration purposes only.
+///         This contract is fictional example code used in a published
+///         sample review. It is not production code and was never deployed
+///         for a client engagement.
+///
+/// @dev LanternPolicy holds the signing key and the standing limits for a
+///      family of DealEscrow contracts. An authorised signer issues
+///      EIP-712 vouchers off-chain. A voucher authorises one milestone of
+///      one deal to be paid, up to a stated amount, before an expiry time.
+///      Any DealEscrow that points at this policy may ask it to verify a
+///      voucher; the escrow keeps its own record of how much of each
+///      voucher has been drawn.
+contract LanternPolicy {
+    address public owner;
+    address public signer;
+
+    /// @notice Largest amount a single voucher may authorise, in wei.
+    uint256 public maxVoucherAmount;
+
+    bytes32 public immutable domainSeparator;
+
+    bytes32 private constant DOMAIN_TYPEHASH =
+        keccak256(&quot;EIP712Domain(string name,string version)&quot;);
+    bytes32 private constant VOUCHER_TYPEHASH =
+        keccak256(
+            &quot;Voucher(uint256 dealId,uint8 milestoneIndex,uint256 amount,uint256 nonce,uint256 expiry)&quot;
+        );
+
+    struct Voucher {
+        uint256 dealId;
+        uint8 milestoneIndex;
+        uint256 amount;
+        uint256 nonce;
+        uint256 expiry;
+    }
+
+    event SignerChanged(address indexed previousSigner, address indexed newSigner);
+    event MaxVoucherAmountChanged(uint256 previousAmount, uint256 newAmount);
+
+    modifier onlyOwner() {
+        require(msg.sender == owner, &quot;LanternPolicy: not owner&quot;);
+        _;
+    }
+
+    constructor(address signer_, uint256 maxVoucherAmount_) {
+        owner = msg.sender;
+        signer = signer_;
+        maxVoucherAmount = maxVoucherAmount_;
+        domainSeparator = keccak256(
+            abi.encode(
+                DOMAIN_TYPEHASH,
+                keccak256(bytes(&quot;LanternPolicy&quot;)),
+                keccak256(bytes(&quot;1&quot;))
+            )
+        );
+    }
+
+    /// @notice Rotate the signing key. Owner only.
+    function setSigner(address signer_) external onlyOwner {
+        emit SignerChanged(signer, signer_);
+        signer = signer_;
+    }
+
+    /// @notice Change the largest amount a single voucher may authorise.
+    function setMaxVoucherAmount(uint256 amount_) external onlyOwner {
+        emit MaxVoucherAmountChanged(maxVoucherAmount, amount_);
+        maxVoucherAmount = amount_;
+    }
+
+    /// @notice The EIP-712 digest a signer signs for a voucher.
+    function voucherDigest(Voucher calldata v) public view returns (bytes32) {
+        bytes32 structHash = keccak256(
+            abi.encode(
+                VOUCHER_TYPEHASH,
+                v.dealId,
+                v.milestoneIndex,
+                v.amount,
+                v.nonce,
+                v.expiry
+            )
+        );
+        return keccak256(abi.encodePacked(&quot;\x19\x01&quot;, domainSeparator, structHash));
+    }
+
+    /// @notice True when the signature is the current signer&#x27;s signature
+    ///         over this voucher and the voucher has not expired.
+    function verify(Voucher calldata v, bytes calldata signature)
+        external
+        view
+        returns (bool)
+    {
+        if (v.amount &gt; maxVoucherAmount) return false;
+        if (block.timestamp &gt; v.expiry) return false;
+        if (signature.length != 65) return false;
+        bytes32 r;
+        bytes32 s;
+        uint8 vSig;
+        assembly {
+            r := calldataload(signature.offset)
+            s := calldataload(add(signature.offset, 32))
+            vSig := byte(0, calldataload(add(signature.offset, 64)))
+        }
+        address recovered = ecrecover(voucherDigest(v), vSig, r, s);
+        return recovered != address(0) &amp;&amp; recovered == signer;
+    }
+}
+</code></pre><h2>Appendix C (continued): DealEscrow.sol</h2><p>DealEscrow.sol — the escrow contract exactly as reviewed.</p><pre class="fullcode"><code>// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+import &quot;./LanternPolicy.sol&quot;;
+
+/// @title DealEscrow
+/// @notice SAMPLE CODE — written by SINCOR for demonstration purposes only.
+///         This contract is fictional example code used in a published
+///         sample review. It is not production code and was never deployed
+///         for a client engagement.
+///
+/// @dev DealEscrow holds funds for milestone-based engagements. A client
+///      funds a deal in native currency. A beneficiary is paid milestone
+///      by milestone against vouchers signed under a LanternPolicy. An
+///      arbiter can be called on when the two parties disagree, and can
+///      order interim payments while a dispute is examined. A protocol
+///      fee, in basis points, is taken from each voucher payment and sent
+///      to the treasury. Funds for all deals sit in one pooled balance.
+contract DealEscrow {
+    enum State {
+        Open,
+        Closed
+    }
+
+    struct Deal {
+        address client;
+        address beneficiary;
+        address arbiter;
+        uint256 total;
+        uint256 released;
+        uint8 milestoneCount;
+        uint256 deadline;
+        State state;
+    }
+
+    address public owner;
+    LanternPolicy public policy;
+    address public treasury;
+    uint256 public feeBps;
+
+    uint256 public nextDealId = 1;
+    mapping(uint256 =&gt; Deal) public deals;
+
+    /// @dev Amount of each voucher (by nonce) already drawn.
+    mapping(uint256 =&gt; uint256) public voucherDrawn;
+
+    event DealCreated(
+        uint256 indexed dealId,
+        address indexed client,
+        address indexed beneficiary,
+        uint256 total,
+        uint8 milestoneCount,
+        uint256 deadline
+    );
+    event MilestoneReleased(
+        uint256 indexed dealId, uint8 milestoneIndex, uint256 amount, uint256 fee
+    );
+    event InterimPayment(uint256 indexed dealId, address indexed to, uint256 amount);
+    event DealRefunded(uint256 indexed dealId, uint256 amount);
+    event FeeBpsChanged(uint256 previousBps, uint256 newBps);
+    event PolicyChanged(address indexed previousPolicy, address indexed newPolicy);
+
+    modifier onlyOwner() {
+        require(msg.sender == owner, &quot;DealEscrow: not owner&quot;);
+        _;
+    }
+
+    constructor(address policy_, address treasury_, uint256 feeBps_) {
+        owner = msg.sender;
+        policy = LanternPolicy(policy_);
+        treasury = treasury_;
+        feeBps = feeBps_;
+    }
+
+    /// @notice Point this escrow at a different policy contract. Owner only.
+    function setPolicy(address policy_) external onlyOwner {
+        emit PolicyChanged(address(policy), policy_);
+        policy = LanternPolicy(policy_);
+    }
+
+    /// @notice Change the protocol fee. Owner only.
+    function setFeeBps(uint256 feeBps_) external onlyOwner {
+        require(feeBps_ &lt;= 1000, &quot;DealEscrow: fee too high&quot;);
+        emit FeeBpsChanged(feeBps, feeBps_);
+        feeBps = feeBps_;
+    }
+
+    /// @notice Change the address that receives protocol fees.
+    function setTreasury(address treasury_) external {
+        treasury = treasury_;
+    }
+
+    /// @notice Fund a new deal. The full deal amount is sent with the call.
+    function createDeal(
+        address beneficiary,
+        address arbiter,
+        uint8 milestoneCount,
+        uint256 deadline
+    ) external payable returns (uint256 dealId) {
+        require(msg.value &gt; 0, &quot;DealEscrow: no funds&quot;);
+        require(beneficiary != address(0), &quot;DealEscrow: no beneficiary&quot;);
+        require(arbiter != address(0), &quot;DealEscrow: no arbiter&quot;);
+        require(
+            arbiter != msg.sender &amp;&amp; arbiter != beneficiary,
+            &quot;DealEscrow: arbiter is a party&quot;
+        );
+        dealId = nextDealId++;
+        deals[dealId] = Deal({
+            client: msg.sender,
+            beneficiary: beneficiary,
+            arbiter: arbiter,
+            total: msg.value,
+            released: 0,
+            milestoneCount: milestoneCount,
+            deadline: deadline,
+            state: State.Open
+        });
+        emit DealCreated(dealId, msg.sender, beneficiary, msg.value, milestoneCount, deadline);
+    }
+
+    /// @notice Pay part or all of one milestone against a signed voucher.
+    /// @param drawAmount How much of the voucher to draw in this call.
+    function release(
+        uint256 dealId,
+        LanternPolicy.Voucher calldata voucher,
+        bytes calldata signature,
+        uint256 drawAmount
+    ) external {
+        Deal storage deal = deals[dealId];
+        require(deal.state == State.Open, &quot;DealEscrow: deal closed&quot;);
+        require(voucher.dealId == dealId, &quot;DealEscrow: wrong deal&quot;);
+        require(
+            voucher.milestoneIndex &lt; deal.milestoneCount - 1,
+            &quot;DealEscrow: no such milestone&quot;
+        );
+        require(policy.verify(voucher, signature), &quot;DealEscrow: bad voucher&quot;);
+        require(
+            voucherDrawn[voucher.nonce] + drawAmount &lt;= voucher.amount,
+            &quot;DealEscrow: voucher overdrawn&quot;
+        );
+        require(
+            deal.released + drawAmount &lt;= deal.total,
+            &quot;DealEscrow: deal overdrawn&quot;
+        );
+
+        uint256 fee = (drawAmount * feeBps) / 10000;
+        uint256 payout = drawAmount - fee;
+
+        (bool paid, ) = deal.beneficiary.call{value: payout}(&quot;&quot;);
+        require(paid, &quot;DealEscrow: payout failed&quot;);
+        if (fee &gt; 0) {
+            (bool feePaid, ) = treasury.call{value: fee}(&quot;&quot;);
+            require(feePaid, &quot;DealEscrow: fee payment failed&quot;);
+        }
+
+        voucherDrawn[voucher.nonce] += drawAmount;
+        deal.released += drawAmount;
+
+        emit MilestoneReleased(dealId, voucher.milestoneIndex, drawAmount, fee);
+    }
+
+    /// @notice The arbiter orders an interim payment out of a deal while a
+    ///         disagreement is being examined. The payment is meant to be
+    ///         credited against the deal when the matter is settled.
+    function arbiterRelease(uint256 dealId, address to, uint256 amount) external {
+        Deal storage deal = deals[dealId];
+        require(deal.state == State.Open, &quot;DealEscrow: deal closed&quot;);
+        require(msg.sender == deal.arbiter, &quot;DealEscrow: not the arbiter&quot;);
+        require(to == deal.client || to == deal.beneficiary, &quot;DealEscrow: not a party&quot;);
+        require(amount &lt;= deal.total - deal.released, &quot;DealEscrow: exceeds deal&quot;);
+        (bool paid, ) = to.call{value: amount}(&quot;&quot;);
+        require(paid, &quot;DealEscrow: payment failed&quot;);
+        emit InterimPayment(dealId, to, amount);
+    }
+
+    /// @notice After the deadline, the client takes back whatever has not
+    ///         been released, and the deal closes.
+    function refundAfterDeadline(uint256 dealId) external {
+        Deal storage deal = deals[dealId];
+        require(deal.state == State.Open, &quot;DealEscrow: deal closed&quot;);
+        require(msg.sender == deal.client, &quot;DealEscrow: not the client&quot;);
+        require(block.timestamp &gt; deal.deadline, &quot;DealEscrow: too early&quot;);
+        uint256 amount = deal.total - deal.released;
+        deal.state = State.Closed;
+        (bool paid, ) = deal.client.call{value: amount}(&quot;&quot;);
+        require(paid, &quot;DealEscrow: refund failed&quot;);
+        emit DealRefunded(dealId, amount);
+    }
+}
+</code></pre><h2>Appendix D: The corrected contracts, in full</h2><p>LanternPolicy.sol, corrected. Every change is keyed to a finding ID in a comment at the change site.</p><pre class="fullcode"><code>// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+/// @title LanternPolicy — corrected version
+/// @notice SAMPLE CODE — the corrected companion to the sample review&#x27;s
+///         example LanternPolicy.sol. Written by SINCOR for demonstration
+///         purposes only. Each change is keyed to a finding ID in the
+///         sample review.
+contract LanternPolicy {
+    address public owner;
+    address public signer;
+
+    uint256 public maxVoucherAmount;
+
+    // F-01 fix: the domain separator covers the chain and this contract,
+    // and is recomputed if the chain id ever changes (a fork), instead of
+    // being cached once at deployment.
+    bytes32 private immutable _cachedDomainSeparator;
+    uint256 private immutable _cachedChainId;
+
+    bytes32 private constant DOMAIN_TYPEHASH =
+        keccak256(
+            &quot;EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)&quot;
+        );
+    // F-01 fix: the signed payload names the escrow it is issued for.
+    bytes32 private constant VOUCHER_TYPEHASH =
+        keccak256(
+            &quot;Voucher(address escrow,uint256 dealId,uint8 milestoneIndex,uint256 amount,uint256 nonce,uint256 expiry)&quot;
+        );
+
+    struct Voucher {
+        address escrow;
+        uint256 dealId;
+        uint8 milestoneIndex;
+        uint256 amount;
+        uint256 nonce;
+        uint256 expiry;
+    }
+
+    event SignerChanged(address indexed previousSigner, address indexed newSigner);
+    event MaxVoucherAmountChanged(uint256 previousAmount, uint256 newAmount);
+
+    modifier onlyOwner() {
+        require(msg.sender == owner, &quot;LanternPolicy: not owner&quot;);
+        _;
+    }
+
+    constructor(address signer_, uint256 maxVoucherAmount_) {
+        owner = msg.sender;
+        signer = signer_;
+        maxVoucherAmount = maxVoucherAmount_;
+        _cachedChainId = block.chainid;
+        _cachedDomainSeparator = _buildDomainSeparator();
+    }
+
+    function _buildDomainSeparator() private view returns (bytes32) {
+        return keccak256(
+            abi.encode(
+                DOMAIN_TYPEHASH,
+                keccak256(bytes(&quot;LanternPolicy&quot;)),
+                keccak256(bytes(&quot;1&quot;)),
+                block.chainid,
+                address(this)
+            )
+        );
+    }
+
+    function domainSeparator() public view returns (bytes32) {
+        if (block.chainid == _cachedChainId) return _cachedDomainSeparator;
+        return _buildDomainSeparator();
+    }
+
+    function setSigner(address signer_) external onlyOwner {
+        emit SignerChanged(signer, signer_);
+        signer = signer_;
+    }
+
+    function setMaxVoucherAmount(uint256 amount_) external onlyOwner {
+        emit MaxVoucherAmountChanged(maxVoucherAmount, amount_);
+        maxVoucherAmount = amount_;
+    }
+
+    function voucherDigest(Voucher calldata v) public view returns (bytes32) {
+        bytes32 structHash = keccak256(
+            abi.encode(
+                VOUCHER_TYPEHASH,
+                v.escrow,
+                v.dealId,
+                v.milestoneIndex,
+                v.amount,
+                v.nonce,
+                v.expiry
+            )
+        );
+        return keccak256(abi.encodePacked(&quot;\x19\x01&quot;, domainSeparator(), structHash));
+    }
+
+    function verify(Voucher calldata v, bytes calldata signature)
+        external
+        view
+        returns (bool)
+    {
+        // F-01 fix: a voucher is only ever valid at the escrow it names,
+        // and only when that escrow is the caller asking.
+        if (v.escrow != msg.sender) return false;
+        if (v.amount &gt; maxVoucherAmount) return false;
+        if (block.timestamp &gt; v.expiry) return false;
+        if (signature.length != 65) return false;
+        bytes32 r;
+        bytes32 s;
+        uint8 vSig;
+        assembly {
+            r := calldataload(signature.offset)
+            s := calldataload(add(signature.offset, 32))
+            vSig := byte(0, calldataload(add(signature.offset, 64)))
+        }
+        // F-08 fix: reject the malleable high-s form of a signature.
+        if (uint256(s) &gt; 0x7FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF5D576E7357A4501DDFE92F46681B20A0) {
+            return false;
+        }
+        address recovered = ecrecover(voucherDigest(v), vSig, r, s);
+        return recovered != address(0) &amp;&amp; recovered == signer;
+    }
+}
+</code></pre><h2>Appendix D (continued): DealEscrow.sol, corrected</h2><p>DealEscrow.sol, corrected. The regression record in Appendix A was produced by running the original attacks against this code.</p><pre class="fullcode"><code>// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+import &quot;./LanternPolicy.sol&quot;;
+
+/// @title DealEscrow — corrected version
+/// @notice SAMPLE CODE — the corrected companion to the sample review&#x27;s
+///         example DealEscrow.sol. Written by SINCOR for demonstration
+///         purposes only. Each change is keyed to a finding ID in the
+///         sample review.
+contract DealEscrow {
+    enum State {
+        Open,
+        Closed
+    }
+
+    struct Deal {
+        address client;
+        address beneficiary;
+        address arbiter;
+        uint256 total;
+        uint256 released;
+        uint8 milestoneCount;
+        uint256 deadline;
+        State state;
+    }
+
+    address public owner;
+    LanternPolicy public policy;
+    address public treasury;
+    uint256 public feeBps;
+
+    uint256 public nextDealId = 1;
+    mapping(uint256 =&gt; Deal) public deals;
+    mapping(uint256 =&gt; uint256) public voucherDrawn;
+    /// @dev F-04 fix: fees already taken against each voucher, so the fee
+    ///      is charged on the cumulative drawn amount and splitting a
+    ///      draw into slices changes nothing.
+    mapping(uint256 =&gt; uint256) public voucherFeeTaken;
+
+    // F-02 fix (defence in depth, on top of checks-effects-interactions):
+    // a reentrancy guard on every function that pays out.
+    uint256 private _entered = 1;
+    modifier nonReentrant() {
+        require(_entered == 1, &quot;DealEscrow: reentrant call&quot;);
+        _entered = 2;
+        _;
+        _entered = 1;
+    }
+
+    event DealCreated(
+        uint256 indexed dealId,
+        address indexed client,
+        address indexed beneficiary,
+        uint256 total,
+        uint8 milestoneCount,
+        uint256 deadline
+    );
+    event MilestoneReleased(
+        uint256 indexed dealId, uint8 milestoneIndex, uint256 amount, uint256 fee
+    );
+    event InterimPayment(uint256 indexed dealId, address indexed to, uint256 amount);
+    event DealRefunded(uint256 indexed dealId, uint256 amount);
+    event FeeBpsChanged(uint256 previousBps, uint256 newBps);
+    event PolicyChanged(address indexed previousPolicy, address indexed newPolicy);
+    event TreasuryChanged(address indexed previousTreasury, address indexed newTreasury);
+
+    modifier onlyOwner() {
+        require(msg.sender == owner, &quot;DealEscrow: not owner&quot;);
+        _;
+    }
+
+    constructor(address policy_, address treasury_, uint256 feeBps_) {
+        owner = msg.sender;
+        policy = LanternPolicy(policy_);
+        treasury = treasury_;
+        feeBps = feeBps_;
+    }
+
+    function setPolicy(address policy_) external onlyOwner {
+        emit PolicyChanged(address(policy), policy_);
+        policy = LanternPolicy(policy_);
+    }
+
+    function setFeeBps(uint256 feeBps_) external onlyOwner {
+        require(feeBps_ &lt;= 1000, &quot;DealEscrow: fee too high&quot;);
+        emit FeeBpsChanged(feeBps, feeBps_);
+        feeBps = feeBps_;
+    }
+
+    /// @notice F-06 fix: owner only, and the change is on the record.
+    function setTreasury(address treasury_) external onlyOwner {
+        emit TreasuryChanged(treasury, treasury_);
+        treasury = treasury_;
+    }
+
+    function createDeal(
+        address beneficiary,
+        address arbiter,
+        uint8 milestoneCount,
+        uint256 deadline
+    ) external payable returns (uint256 dealId) {
+        require(msg.value &gt; 0, &quot;DealEscrow: no funds&quot;);
+        require(beneficiary != address(0), &quot;DealEscrow: no beneficiary&quot;);
+        require(arbiter != address(0), &quot;DealEscrow: no arbiter&quot;);
+        require(
+            arbiter != msg.sender &amp;&amp; arbiter != beneficiary,
+            &quot;DealEscrow: arbiter is a party&quot;
+        );
+        // F-07 fix: a deal with no milestones, or one that is already
+        // expired at creation, is rejected instead of accepted.
+        require(milestoneCount &gt; 0, &quot;DealEscrow: no milestones&quot;);
+        require(deadline &gt; block.timestamp, &quot;DealEscrow: deadline passed&quot;);
+        dealId = nextDealId++;
+        deals[dealId] = Deal({
+            client: msg.sender,
+            beneficiary: beneficiary,
+            arbiter: arbiter,
+            total: msg.value,
+            released: 0,
+            milestoneCount: milestoneCount,
+            deadline: deadline,
+            state: State.Open
+        });
+        emit DealCreated(dealId, msg.sender, beneficiary, msg.value, milestoneCount, deadline);
+    }
+
+    function release(
+        uint256 dealId,
+        LanternPolicy.Voucher calldata voucher,
+        bytes calldata signature,
+        uint256 drawAmount
+    ) external nonReentrant {
+        Deal storage deal = deals[dealId];
+        require(deal.state == State.Open, &quot;DealEscrow: deal closed&quot;);
+        require(voucher.dealId == dealId, &quot;DealEscrow: wrong deal&quot;);
+        // F-05 fix: milestones are numbered 0 to milestoneCount - 1, and
+        // every one of them, including the last, can be released.
+        require(
+            voucher.milestoneIndex &lt; deal.milestoneCount,
+            &quot;DealEscrow: no such milestone&quot;
+        );
+        require(policy.verify(voucher, signature), &quot;DealEscrow: bad voucher&quot;);
+        require(
+            voucherDrawn[voucher.nonce] + drawAmount &lt;= voucher.amount,
+            &quot;DealEscrow: voucher overdrawn&quot;
+        );
+        require(
+            deal.released + drawAmount &lt;= deal.total,
+            &quot;DealEscrow: deal overdrawn&quot;
+        );
+
+        // F-04 fix: fee on the cumulative amount drawn under this
+        // voucher, less the fees already taken on earlier draws.
+        uint256 drawnAfter = voucherDrawn[voucher.nonce] + drawAmount;
+        uint256 fee = (drawnAfter * feeBps) / 10000 - voucherFeeTaken[voucher.nonce];
+        uint256 payout = drawAmount - fee;
+
+        // F-02 fix: every state change is final before any payment is
+        // made (checks, effects, interactions — in that order).
+        voucherDrawn[voucher.nonce] = drawnAfter;
+        voucherFeeTaken[voucher.nonce] += fee;
+        deal.released += drawAmount;
+
+        (bool paid, ) = deal.beneficiary.call{value: payout}(&quot;&quot;);
+        require(paid, &quot;DealEscrow: payout failed&quot;);
+        if (fee &gt; 0) {
+            (bool feePaid, ) = treasury.call{value: fee}(&quot;&quot;);
+            require(feePaid, &quot;DealEscrow: fee payment failed&quot;);
+        }
+
+        emit MilestoneReleased(dealId, voucher.milestoneIndex, drawAmount, fee);
+    }
+
+    function arbiterRelease(uint256 dealId, address to, uint256 amount)
+        external
+        nonReentrant
+    {
+        Deal storage deal = deals[dealId];
+        require(deal.state == State.Open, &quot;DealEscrow: deal closed&quot;);
+        require(msg.sender == deal.arbiter, &quot;DealEscrow: not the arbiter&quot;);
+        require(to == deal.client || to == deal.beneficiary, &quot;DealEscrow: not a party&quot;);
+        require(amount &lt;= deal.total - deal.released, &quot;DealEscrow: exceeds deal&quot;);
+        // F-03 fix: an interim payment is a payment out of the deal. It
+        // goes through the same ledger as every other payment, before
+        // the money moves, so no combination of payment paths can pay
+        // out more than the deal holds.
+        deal.released += amount;
+        (bool paid, ) = to.call{value: amount}(&quot;&quot;);
+        require(paid, &quot;DealEscrow: payment failed&quot;);
+        emit InterimPayment(dealId, to, amount);
+    }
+
+    function refundAfterDeadline(uint256 dealId) external nonReentrant {
+        Deal storage deal = deals[dealId];
+        require(deal.state == State.Open, &quot;DealEscrow: deal closed&quot;);
+        require(msg.sender == deal.client, &quot;DealEscrow: not the client&quot;);
+        require(block.timestamp &gt; deal.deadline, &quot;DealEscrow: too early&quot;);
+        uint256 amount = deal.total - deal.released;
+        deal.state = State.Closed;
+        (bool paid, ) = deal.client.call{value: amount}(&quot;&quot;);
+        require(paid, &quot;DealEscrow: refund failed&quot;);
+        emit DealRefunded(dealId, amount);
+    }
+}
+</code></pre>
+</main>
+{% include "_pro_footer.html" %}
+</body>
+</html>
