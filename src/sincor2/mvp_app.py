@@ -1071,7 +1071,7 @@ _PUBLIC_MARKETING_CACHE_EXACT = frozenset({
     '/venom/flagship', '/seal', '/seal/check', '/marketplace',
     '/products', '/store', '/antivenom', '/partners', '/shield',
     '/scan', '/blog', '/whitepaper', '/security', '/terms', '/privacy',
-    '/refunds', '/sitemap',
+    '/example', '/refunds', '/sitemap',
 })
 _PUBLIC_MARKETING_CACHE_PREFIXES = ('/products/', '/store/', '/blog/')
 

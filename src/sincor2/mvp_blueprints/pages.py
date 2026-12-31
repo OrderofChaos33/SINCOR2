@@ -681,6 +681,12 @@ def privacy_page():
     return render_template("privacy.html")
 
 
+@bp.route("/example")
+def example_page():
+    """Sample smart contract review (public demonstration)."""
+    return render_template("example.html")
+
+
 @bp.route("/terms")
 def terms_page():
     return render_template("terms.html")
