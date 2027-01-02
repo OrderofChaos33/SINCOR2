@@ -688,16 +688,26 @@ def ensure_platform_agent() -> Dict[str, Any]:
 #
 # Wallets are the runner's signing-key addresses: heartbeat EIP-191
 # signatures must recover to the registered wallet, so the seed must bind the
-# key the runner actually signs with (NOT the stale wallet values in the
-# runner's cohort.json, which do not match its keys). Override without a code
+# key the runner actually signs with. Ground truth is the runner's
+# cohort_keys.json (the keys themselves); the runner's cohort.json carries
+# the same addresses and is a valid cross-check. Override without a code
 # change via LIVENESS_COHORT_WALLETS (JSON object mapping agent_id to wallet).
+#
+# 2027-01-01 repair: the previous built-in defaults below were a retired key
+# set no runner key derives to, and the production service had booted under
+# a stale LIVENESS_COHORT_WALLETS override (a third, older set) whose
+# corrected replacement was upserted via the Railway API without a restart —
+# variable upserts do not restart the service, so the boot seed kept
+# re-registering the stale wallets from the persisted registry. Defaults now
+# equal the runner's real signing addresses, so the seed is correct even if
+# the override is ever lost.
 _LIVENESS_COHORT_WALLETS_DEFAULT = {
-    "sincor-liveness-01": "0xC2d20A60B4ea93c0aA68a131205224E159766C62",
-    "sincor-liveness-02": "0x4e36d02e8cCE2Fc98576dDEFdA2282623f586717",
-    "sincor-liveness-03": "0x75B0A7efB0B2B8025a8d52bc0f2AefbAAd3187C0",
-    "sincor-liveness-04": "0xB569346B5dFdB0b1e4044f289f912D56D2CEA809",
-    "sincor-liveness-05": "0x4aeF0adF086549eebCAFA2596E277d1a1c4824B8",
-    "sincor-liveness-06": "0xd3A8660d0E95c3FA767A3e1401940a412C116E1a",
+    "sincor-liveness-01": "0x90A1d519Bf737118916A87d0295b96D76fA42E06",
+    "sincor-liveness-02": "0x122482a77A2ED0944FD3e584B11F8b848F14484a",
+    "sincor-liveness-03": "0x8de0289EDE3b879586d8a9B86F4282962aAE3e85",
+    "sincor-liveness-04": "0xd98745E0Cc3183896Ff9fcA9fc932cD91B6055Fa",
+    "sincor-liveness-05": "0x418176e47FfD019Cf9f38dF36c9e6C2D6bAb8ecC",
+    "sincor-liveness-06": "0x494543912e13af8746fC1CeF54C28789019881e0",
 }
 
 _LIVENESS_COHORT_META = {
