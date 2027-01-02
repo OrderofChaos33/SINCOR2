@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Independent Review: Solmate ERC-4626 and ERC-20 — SINCOR</title>
+<meta name="description" content="An independent SINCOR review of a public codebase the reviewers did not write: Solmate's ERC-4626 vault and ERC-20 at a pinned commit, with execution proofs.">
+<link rel="shortcut icon" href="/static/sincor_favicon.png">
+<link rel="stylesheet" href="/static/sincor-pro.css">
+<style>
+.ex-wrap { max-width: 880px; margin: 0 auto; padding: 40px 20px 84px; }
+.ex-wrap h1 { font-size: 32px; line-height: 1.25; margin: 0 0 14px; }
+.ex-wrap h2 { font-size: 23px; margin: 44px 0 12px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+.ex-wrap h3.finding { font-size: 19px; margin: 38px 0 10px; color: var(--gold-bright); }
+.ex-wrap p, .ex-wrap li { font-size: 16px; line-height: 1.72; color: var(--text); }
+.ex-wrap ul, .ex-wrap ol { padding-left: 1.4rem; }
+.ex-wrap hr { border: none; border-top: 1px solid var(--line); margin: 40px 0; }
+.ex-wrap pre { background: var(--bg-card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; overflow-x: auto; }
+.ex-wrap code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.55; color: #dbe4f0; }
+.ex-wrap p code, .ex-wrap li code { background: var(--bg-card-2); padding: 1px 5px; border-radius: 5px; font-size: 13.5px; }
+.ex-toplink { font-size: 15px; border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; background: var(--bg-card); }
+.sev { font-weight: 700; padding: 0 8px; border-radius: 999px; font-size: 13px; }
+.sev-Critical { background: #5b1a1a; color: #ff9d9d; }
+.sev-High { background: #5b3413; color: #ffc98a; }
+.sev-Medium { background: #4d4413; color: #f0e08a; }
+.sev-Low { background: #1d3a24; color: #9fe8b4; }
+.sev-Informational { background: #22304d; color: #a9c6f5; }
+</style>
+</head>
+<body>
+{% include "_pro_nav.html" %}
+<main class="ex-wrap">
+<h1>Independent Review: Solmate ERC-4626 Vault and ERC-20</h1>
+<p class="ex-toplink">First sample: <a href="/example">the worked sample review</a>, a full review of two example contracts written for that page, with findings, proofs, and corrected code.</p>
+<h2>Engagement header</h2>
+<ol>
+<li>Engagement ID: INDEPENDENT-2027-001.</li>
+<li>Subject: four contracts from the Solmate library
+   (github.com/transmissions11/solmate), reviewed from the public
+   repository at commit
+   89365b880c4f3c786bdd453d4b8e8fe410344a69 (July 21, 2025):
+   <code>src/tokens/ERC4626.sol</code>, <code>src/tokens/ERC20.sol</code>,
+   <code>src/utils/FixedPointMathLib.sol</code>, and <code>src/utils/SafeTransferLib.sol</code>.</li>
+<li>Chain and deployment: none examined. This is a source review of a
+   public library, with execution confirmation on a local test chain.</li>
+<li>Scope window: the four files above, complete: 768 lines in total,
+   454 nSLOC (non-blank, non-comment lines, counted per file).</li>
+<li>Report date: January 1, 2027.</li>
+<li>Lead reviewer: SINCOR review team.</li>
+<li>Report version: 1.0.</li>
+<li>Method: full manual read of every line in scope, followed by
+   targeted execution of each suspected path, in Foundry
+   (<code>forge test</code>). A finding is graded CONFIRMED only when execution
+   produced the behaviour the code read predicted.</li>
+<li>Standing of this review: independent and unpaid. Solmate did not
+   commission it, has not seen it before publication, and is not a
+   SINCOR client. It is published as a second sample, of a public
+   codebase the reviewers did not write, next to the worked sample
+   review of SINCOR's own example contracts.</li>
+</ol>
+<h2>Executive summary</h2>
+<p>Solmate is a widely used library of gas-optimised EVM building
+blocks. The ERC-20 in scope is careful work: its permit
+implementation is replay-safe across nonces and chain forks, and its
+allowance handling in the vault's withdrawal paths is exact. Three
+controls were examined and held, and they are listed as CLEAR items
+below.</p>
+<p>Two findings, both in the ERC-4626 vault's accounting assumptions,
+and one informational note:</p>
+<ul>
+<li>The vault's share conversion math carries no virtual offset and no
+  minimum initial supply. In a concrete vault that defines
+  <code>totalAssets()</code> as its own token balance, the standard subclass
+  pattern, a first depositor can set the share price with a 1-wei
+  deposit and a donation, and take part of the next depositor's
+  money. Proven by execution (proof P1). Finding S2-01, High.</li>
+<li><code>deposit</code> and <code>mint</code> issue shares against the amount requested,
+  not the amount that arrived. With a fee-on-transfer asset the
+  vault issues unbacked shares from the first deposit. Proven by
+  execution (proof P2). Finding S2-02, Medium.</li>
+<li>The fixed-point library's multiply-divide is not a 512-bit
+  operation: it reverts when the product would overflow 256 bits.
+  That is a fail-closed behaviour, recorded so integrators know the
+  boundary exists. Finding S2-03, Informational.</li>
+</ul>
+<p>Because ERC4626 here is an abstract contract, both findings are
+stated against the concrete pattern the library is designed to be
+subclassed into, and the proofs run against a concrete subclass
+written to that pattern (balance-based <code>totalAssets()</code>, the same
+shape as Solmate's own test vault). Nothing in this report claims a
+defect in any specific deployed vault; a deployment's exposure
+depends on its subclass and its asset, which is exactly the
+judgement a review of the library has to make explicit.</p>
+<h2>1. Scope</h2>
+<p>In scope: the four files named in the header, complete, at the
+pinned commit. The interaction surface reviewed: deposit, mint,
+withdraw, redeem, and every conversion and preview function in
+ERC4626; transfer, transferFrom, approve, and permit in ERC20; the
+multiply-divide and fixed-point helpers in FixedPointMathLib; and
+the transfer wrappers in SafeTransferLib.</p>
+<p>Out of scope: every other Solmate contract, any concrete vault
+deployment, and any subclass. Where a finding depends on subclass
+behaviour, the dependency is stated in the finding and the proof
+uses the standard pattern.</p>
+<h2>2. Methodology</h2>
+<p>Two passes, as in the worked sample: a full manual read, then an
+execution pass in Foundry against a concrete subclass and mock
+tokens built on the reviewed code itself. The mock tokens are
+subclasses of the reviewed ERC20, so the proofs exercise the
+library's own transfer and accounting code end to end.</p>
+<h2>3. Findings</h2>
+<p>Findings are ordered by severity, highest first.</p>
+<hr />
+<h3 class="finding">Finding S2-01: First-depositor inflation: the conversion math has no virtual offset</h3>
+<ol>
+<li>Severity: <span class="sev sev-High">High</span>.</li>
+<li>Category: Spend Control.</li>
+<li>Confidence grade: CONFIRMED (executed; see proof P1), against the
+   standard balance-based subclass described below.</li>
+<li>Status: Open in the library as published. Mitigations are the
+   subclass author's to add.</li>
+<li>Location: <code>ERC4626.sol</code>, <code>convertToShares</code> and <code>convertToAssets</code>
+   (lines 124–134), read against <code>deposit</code> (lines 46–58).</li>
+</ol>
+<p><strong>What the code does.</strong> When any shares exist, <code>convertToShares</code>
+returns <code>assets * totalSupply / totalAssets()</code>, rounded down. There
+is no virtual share offset, no virtual asset offset, and no minimum
+first deposit. The first depositor therefore receives shares at a
+rate of one share per unit of asset, however small the deposit.</p>
+<p><strong>Why it is wrong.</strong> In a concrete vault whose <code>totalAssets()</code> is
+the vault's own asset balance, which is the pattern Solmate's own
+test vault uses and the pattern most simple subclasses follow, the
+share price is whatever the vault's balance says it is, and anyone
+can move that balance by transferring assets to the vault directly.
+The first depositor deposits 1 wei for 1 share, then donates a
+large sum to the vault. The share price is now enormous. The next
+depositor's shares are computed against that price and rounded
+down: deposits below the price mint zero shares and revert, and a
+deposit just above the price mints a single share worth less than
+was paid. The first depositor then redeems and takes the difference.</p>
+<p><strong>How it was proven.</strong> A concrete vault was deployed over a mock
+token built on the reviewed ERC20. The attacker deposited 1 wei
+(receiving 1 share) and transferred 10,000 units directly to the
+vault. A victim deposit of 9,999 units reverted with ZERO_SHARES.
+The victim then deposited 15,000 units and received 1 share, which
+redeemed for 12,500 units. The attacker redeemed 1 share for 12,501
+units, against 10,001 spent. The victim lost 2,500 units to the
+first depositor. (Proof P1.)</p>
+<p><strong>Impact.</strong> In any fresh concrete vault of this pattern, the first
+depositor can extract value from the second, and can deny service
+to deposits below the manipulated price. The attack needs the
+attacker to be first and to fund the donation, part of which the
+victim's deposit repays; the grading reflects that shape: real loss
+to an identifiable later user, a specific trigger position, scored
+I3 at E2 under the SINCOR taxonomy, High. Vaults that seed their own
+first deposit, add a virtual offset in the subclass, or define
+<code>totalAssets()</code> from internal accounting rather than raw balance
+are not exposed in the same way, and the finding says so.</p>
+<p><strong>Recommendation.</strong> Subclasses should not ship the bare conversion:
+add a virtual offset to both conversions (the approach later
+standardised in OpenZeppelin's ERC-4626), or burn a minimum initial
+deposit to an address that cannot redeem, or seed the vault at
+deployment from the operator's own funds. Library users should be
+told in the contract's documentation that the bare form is exposed,
+in the same place the contract currently documents its rounding.</p>
+<hr />
+<h3 class="finding">Finding S2-02: Shares are issued against the amount requested, not the amount received</h3>
+<ol>
+<li>Severity: <span class="sev sev-Medium">Medium</span>.</li>
+<li>Category: Spend Control.</li>
+<li>Confidence grade: CONFIRMED (executed; see proof P2).</li>
+<li>Status: Open in the library as published.</li>
+<li>Location: <code>ERC4626.sol</code>, <code>deposit</code> (lines 46–58) and <code>mint</code>
+   (lines 60–72).</li>
+</ol>
+<p><strong>What the code does.</strong> <code>deposit</code> computes the shares from the
+<code>assets</code> argument, transfers that amount in, and mints. Nothing
+measures the vault's balance before and after the transfer, so
+nothing checks that the amount that arrived equals the amount the
+shares were priced on.</p>
+<p><strong>Why it is wrong.</strong> For a standard asset the two amounts are the
+same and the code is correct. For a fee-on-transfer asset, or any
+asset whose transfer delivers less than requested, they differ from
+the first transaction: the vault holds less than the shares claim.
+Every later conversion is priced off the real balance, so the
+shortfall is silently shared by all holders, and the first
+depositor can redeem against assets later depositors brought in.
+This is an accounting assumption the code makes without stating it:
+the header documents the vault as a minimal ERC-4626, and ERC-4626
+integrations are routinely pointed at assets nobody re-checked for
+transfer fees.</p>
+<p><strong>How it was proven.</strong> A concrete vault was deployed over a token
+that keeps 10% of every transfer as a fee. A deposit of 1,000 units
+delivered 900 to the vault and minted 1,000 shares. (Proof P2.)</p>
+<p><strong>Impact.</strong> Silent divergence between shares issued and assets held
+for a known class of assets; no effect with standard assets. Scored
+I2, E1 (standing behaviour once such an asset is integrated), graded
+Medium.</p>
+<p><strong>Recommendation.</strong> Either measure the received amount (balance
+before and after the transfer) and price shares on it, or state the
+restriction in the contract documentation in terms an integrator
+cannot miss: this vault requires an asset that delivers the full
+requested amount on every transfer.</p>
+<hr />
+<h3 class="finding">Finding S2-03: The multiply-divide helpers are not 512-bit (informational)</h3>
+<ol>
+<li>Severity: <span class="sev sev-Informational">Informational</span>.</li>
+<li>Category: Accounting.</li>
+<li>Confidence grade: CONFIRMED (executed; see proof C3).</li>
+<li>Status: Standing behaviour, documented here for integrators.</li>
+<li>Location: <code>FixedPointMathLib.sol</code>, <code>mulDivDown</code> and <code>mulDivUp</code>
+   (lines 36–69).</li>
+</ol>
+<p><strong>What the code does.</strong> Both helpers compute <code>x * y</code> in 256 bits and
+revert if the product would overflow, rather than carrying a
+512-bit intermediate as a full mulDiv implementation does. The
+rounding directions are exactly as documented: down truncates, up
+adds one when there is a remainder.</p>
+<p><strong>Why it is reported.</strong> In the vault conversions, the products are
+<code>assets * totalSupply</code> and <code>shares * totalAssets()</code>. For ordinary
+magnitudes these never approach the boundary. For very large
+balances or supplies they can, and the failure mode is a revert in
+a view-adjacent accounting path, which integrators should know
+about before they meet it. The behaviour fails closed (a revert,
+never a wrapped result), which is why this is informational and not
+a finding against the library's safety.</p>
+<p><strong>Recommendation.</strong> None for the library. Integrators working near
+the boundary should use a 512-bit mulDiv for the conversions.</p>
+<hr />
+<h2>4. Controls examined that held (CLEAR)</h2>
+<ol>
+<li><strong>CLEAR: permit is replay-safe, including across a fork.</strong>
+   <code>ERC20.permit</code> binds the owner's nonce into the signed payload
+   and increments it on use, and <code>DOMAIN_SEPARATOR()</code> recomputes
+   when the chain ID differs from the one cached at deployment.
+   Execution: a valid permit set the allowance, and presenting the
+   identical signature a second time reverted with INVALID_SIGNER,
+   because the nonce had moved. (Proof C1.) The review also read
+   the malleability question here: <code>permit</code> does not restrict the
+   <code>s</code> value, but the malleated twin of a permit signature signs the
+   same nonce, and the nonce is consumed by the first presentation,
+   so the twin buys an attacker nothing. Recorded because the
+   property was checked, not assumed.</li>
+<li><strong>CLEAR: withdrawal allowance accounting is exact.</strong>
+   <code>withdraw</code> and <code>redeem</code> spend the owner's share allowance when a
+   third party calls, decrementing a finite approval by exactly the
+   shares burned and leaving an unlimited approval untouched, as
+   documented. Both branches executed. (Proof C2.)</li>
+<li><strong>CLEAR: ordering inside the money paths.</strong> <code>deposit</code> transfers
+   assets in before minting (the code's own comment names the
+   ERC-777 reentrancy reason), and <code>withdraw</code> and <code>redeem</code> burn
+   shares before transferring assets out. The ordering <code>release</code>
+   style bugs depend on is absent here. Examined by full read and
+   exercised by every executed flow in this report, all of which ran
+   through SafeTransferLib's return-data checks.</li>
+</ol>
+<h2>5. Suggestions beyond the findings</h2>
+<ol>
+<li><strong>Say the quiet parts in the contract header.</strong> The two
+   accounting assumptions in S2-01 and S2-02 are the two questions
+   every ERC-4626 integrator has to answer. One paragraph in the
+   ERC4626 header, naming the subclass obligations (offset or seed
+   deposit; full-delivery assets), would prevent more loss than any
+   code change in this report.</li>
+<li><strong>A first-deposit note in <code>convertToShares</code>.</strong> The supply-equals-
+   zero branch returns assets one-for-one. A comment there, pointing
+   at the inflation shape, costs one line.</li>
+</ol>
+<h2>6. Limitations</h2>
+<ol>
+<li>ERC4626 in scope is abstract. Findings S2-01 and S2-02 are proven
+   against the standard concrete pattern the library is subclassed
+   into; a specific deployment may already mitigate either, and this
+   review does not claim otherwise for any named deployment.</li>
+<li>This review covers four files at one commit. It is not an audit
+   of Solmate as a whole and not a substitute for one.</li>
+<li>This review was produced independently, without the knowledge or
+   involvement of the Solmate authors, as a published work sample.</li>
+</ol>
+<h2>Appendix A: Verification record</h2>
+<p>The proofs were written in Foundry against the reviewed code at the
+pinned commit, with mock tokens and a concrete vault that are
+themselves subclasses of the reviewed contracts. Full output is
+published with this review (<code>FORGE-RESULTS-REVIEW2.txt</code>):</p>
+<pre><code>PASS test_P1_inflationAttack
+PASS test_P2_feeOnTransferAccounting
+PASS test_C1_permitAndReplay
+PASS test_C2_withdrawAllowance
+PASS test_C3_mulDiv
+</code></pre>
+<h2>Appendix B: Delivery record</h2>
+<ol>
+<li>Report delivered: published as the second sample review,
+   January 1, 2027, next to the worked sample review at
+   getsincor.com/example.</li>
+<li>Subject repository: github.com/transmissions11/solmate, commit
+   89365b880c4f3c786bdd453d4b8e8fe410344a69, AGPL-3.0-only. The
+   reviewed sources are reproduced in the review package
+   (<code>sample-review-2/foundry/src/</code>) under their original licence for
+   verification purposes.</li>
+</ol>
+</main>
+{% include "_pro_footer.html" %}
+</body>
+</html>
