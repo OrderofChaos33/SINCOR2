@@ -687,6 +687,12 @@ def example_page():
     return render_template("example.html")
 
 
+@bp.route("/example-2")
+def example_2_page():
+    """Independent review of a public codebase (Solmate, pinned commit)."""
+    return render_template("example-2.html")
+
+
 @bp.route("/terms")
 def terms_page():
     return render_template("terms.html")
