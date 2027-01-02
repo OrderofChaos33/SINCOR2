@@ -29,7 +29,7 @@ is UNLISTED, never deleted: the record and its recorded PayPal
 instruments stay in this file, intact, so offers already made
 privately keep working payment links; the storefront simply never
 renders the product. Inside the P53 VENOM record the same rule runs
-per checkout option: the Pilot ($3,500) and the Flagship BITE ($9,500)
+per checkout option: the Pilot ($3,500) and the Flagship BITE ($12,500)
 stay listed and buyable, while the Indie BITE and the ANTIVENOM Roving
 tiers are flagged unlisted on the option itself — recorded and
 resolvable, never rendered. The same per-option rule runs inside
@@ -202,7 +202,7 @@ SKU_PRODUCTS: tuple[dict, ...] = (
     },
     # ---------------- Security: VENOM (SKU 53) ----------------
     # Founder directive 2026-12-03 (corrected): the record is LISTED and
-    # the Pilot ($3,500) + Flagship BITE ($9,500) are buyable in public.
+    # the Pilot ($3,500) + Flagship BITE ($12,500) are buyable in public.
     # The Indie BITE and the ANTIVENOM Roving tiers sit under the $3,500
     # floor: their checkout options are flagged unlisted — recorded and
     # resolvable for offers already made privately, never rendered.
@@ -214,7 +214,7 @@ SKU_PRODUCTS: tuple[dict, ...] = (
         "category": "Security reviews",
         "format": "Security review · deep scan + complete technical manual",
         "who": "Protocol teams shipping contracts on Base — full protocols and serious launches alike.",
-        "price_display": "$9,500",
+        "price_display": "$12,500",
         "price_qualifier": "USD · Flagship BITE · Pilot $3,500, credited in full toward Flagship",
         "blurb": (
             "VENOM is SINCOR's security-review arm. The ladder is the same on every "
@@ -235,7 +235,7 @@ SKU_PRODUCTS: tuple[dict, ...] = (
             "SINCOR certification — the manual is certified and signed by the reviewing team that did the work",
             "The fix is included — remediation written by the team that built the attack, re-tested until each proof-of-concept is dead",
             "Completeness guarantee* — the deep scan missed nothing inside the agreed scope",
-            "Flagship BITE — $9,500 · everything in the Pilot, across the full surface: multiple contract systems, the economic-attack surface, the full VENOM container, differential fuzzing against an independent spec, forensic drain-scenario replays for drain-class findings, the 5-day clock, a PoC with every finding",
+            "Flagship BITE — $12,500 · everything in the Pilot, across the full surface: multiple contract systems, the economic-attack surface, the full VENOM container, differential fuzzing against an independent spec, forensic drain-scenario replays for drain-class findings, the 5-day clock, a PoC with every finding",
             "Post-fix exploit coverage* — if an exploit lands through a finding certified as fixed, we come back and fix it",
             "Ongoing protection* — Flagship: nested defensive swarms keep watch over the remediated surface for twelve months after the fix, so the cure is guarded, not just delivered",
             "Setup included on every engagement — a $5,000 value",
@@ -251,7 +251,7 @@ SKU_PRODUCTS: tuple[dict, ...] = (
             "Engagements section of the Terms of Service. *See terms."
         ),
         "checkout": (
-            _paypal("SINCOR_STORE_PAYPAL_P53_FLAGSHIP", "https://www.paypal.com/ncp/payment/MABLHBCRCRWWS", "Buy Flagship BITE", "$9,500 · one-time"),
+            _paypal("SINCOR_STORE_PAYPAL_P53_FLAGSHIP", "https://www.paypal.com/ncp/payment/MABLHBCRCRWWS", "Buy Flagship BITE", "$12,500 · one-time"),
             _paypal("SINCOR_STORE_PAYPAL_P53_PILOT", "https://www.paypal.com/ncp/payment/KDEQPUQKQH46W", "Start with the Pilot", "$3,500 · one-time · 100% credited toward Flagship BITE within 30 days of Pilot delivery"),
             _paypal_unlisted("SINCOR_STORE_PAYPAL_P53_INDIE", "https://www.paypal.com/ncp/payment/R9PDKK8FJJ65W", "Buy Indie BITE", "$500 · band floor, one-time"),
             _paypal_unlisted("SINCOR_STORE_PAYPAL_P53_SENTINEL", "https://www.paypal.com/webapps/billing/plans/subscribe?plan_id=P-03U19506VV3585142NMAW3HA", "Subscribe — Sentinel", "$497/mo · ANTIVENOM Roving"),

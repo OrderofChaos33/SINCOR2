@@ -16,10 +16,11 @@ flow in ``sincor2.x402_trust_api``:
   called (and the payment is not consumed);
 - replayed payment header -> 409 on second call, one settle total;
 - discovery lists authorization-verify at "0.02";
-- store_status honesty: fee_authorization has NO server-side
-  consumed-nonce or revocation store reachable from this code path
-  (only the caller-supplied used_nonces set of authorized_dry_run),
-  so single_use / revocation must report exactly "not_checked".
+- store_status honesty: single-use / revocation are checked against
+  the server-side SEAL registry (sincor2.onchain.seal_registry) when
+  one is configured — an isolated tmp registry in these tests — and
+  report the store's real answer; with the registry disabled
+  (SEAL_REGISTRY_PATH=off) they must report exactly "not_checked".
 """
 from __future__ import annotations
 
@@ -129,15 +130,24 @@ def _post(client, payload, header=None):
     return client.post("/api/x402/authorize/verify", **kwargs)
 
 
+@pytest.fixture(autouse=True)
+def _seal_registry_env(tmp_path, monkeypatch):
+    """Isolate the SEAL registry per test: the endpoint resolves its
+    store from SEAL_REGISTRY_PATH, and no test may share state with
+    another test — or with the operator's real registry file."""
+    monkeypatch.setenv(
+        "SEAL_REGISTRY_PATH", str(tmp_path / "seal-registry.json"))
+
+
 class TestAuthorizeVerify:
     def test_unpaid_returns_402_facilitator_untouched(
             self, client, facilitator):
         resp = _post(client, _record_payload())
         assert resp.status_code == 402
         body = resp.get_json()
-        assert body["x402Version"] == 1
+        assert body["x402Version"] == 2
         (accepts,) = body["accepts"]
-        assert accepts["maxAmountRequired"] == "20000"
+        assert accepts["amount"] == "20000"
         assert accepts["payTo"] == PAY_TO
         assert facilitator.verify_calls == 0
         assert facilitator.settle_calls == 0
@@ -240,19 +250,37 @@ class TestAuthorizeVerify:
         assert second.status_code == 409
         assert facilitator.settle_calls == 1
 
-    def test_store_status_honesty(self, client, facilitator):
+    def test_store_status_checked_against_registry(
+            self, client, facilitator):
         resp = _post(client, _record_payload(),
                      header=_payment_header(nonce=8))
         assert resp.status_code == 200
         body = resp.get_json()
-        # No server-side consumed-nonce/revocation store exists to
-        # check against — the endpoint must say exactly that, never
-        # a fabricated "unused"/"not_revoked" pass.
+        # The server-side SEAL registry is configured (isolated tmp
+        # file): the endpoint reports the store's REAL answer for a
+        # fresh record — checked, unused, not revoked — and the
+        # EIP-712 scheme that verified it.
+        assert body["store_status"] == "checked"
+        assert body["checks"]["single_use"] == "unused"
+        assert body["checks"]["revocation"] == "not_revoked"
+        assert "server-side SEAL registry" in body["store_reason"]
+        assert body["signature_scheme"] == "eip712"
+        assert body["valid"] is True
+
+    def test_store_status_honesty_when_registry_disabled(
+            self, client, facilitator, monkeypatch):
+        # With the store explicitly disabled, the endpoint must fall
+        # back to the honest degraded report — exactly "not_checked",
+        # never a fabricated "unused"/"not_revoked" pass.
+        monkeypatch.setenv("SEAL_REGISTRY_PATH", "off")
+        resp = _post(client, _record_payload(),
+                     header=_payment_header(nonce=9))
+        assert resp.status_code == 200
+        body = resp.get_json()
         assert body["store_status"] == "not_checked"
         assert body["checks"]["single_use"] == "not_checked"
         assert body["checks"]["revocation"] == "not_checked"
         assert "not checked" in body["store_reason"]
-        assert "no server-side" in body["store_reason"]
 
 
 class TestDiscovery:

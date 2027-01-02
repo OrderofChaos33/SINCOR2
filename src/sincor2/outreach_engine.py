@@ -372,7 +372,7 @@ class OutreachEngine:
                 "exploits, every finding written up with a working proof: "
                 "https://getsincor.com/venom/review\n"
                 "2. $3,500 VENOM Pilot. 14 days, one bounded system, full report. The fee is "
-                "credited toward the $9,500 Flagship if you continue within 30 days.\n\n"
+                "credited toward the $12,500 Flagship if you continue within 30 days.\n\n"
                 "Pick one, or tell me it's not a fit and I'll close the loop.\n\n"
                 "Court\nSINCOR Business Solutions LLC\n"
                 f"Unsubscribe: {unsub}\nReply STOP and we will not contact you again.\n{postal}"

@@ -3,7 +3,7 @@
 Why this exists
 ---------------
 The store sells services that start with a conversation (free VENOM scan
--> $3,500 Pilot -> $9,500 Flagship -> PARAHELION inquiry). Before this
+-> $3,500 Pilot -> $12,500 Flagship -> PARAHELION inquiry). Before this
 module, two of those conversations left no durable trace on the server:
 the ``/contact`` form only wrote a log line, and the free scan kept
 nothing about the visitor. Both are revenue leaks. This module is the

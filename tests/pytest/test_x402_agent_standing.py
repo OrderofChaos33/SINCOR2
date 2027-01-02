@@ -183,7 +183,7 @@ class TestAgentStanding:
         assert resp.status_code == 402
         body = resp.get_json()
         assert body["error"] == "payment_required"
-        assert body["accepts"][0]["maxAmountRequired"] == "20000"
+        assert body["accepts"][0]["amount"] == "20000"
         assert facilitator.verify_calls == 0
         assert facilitator.settle_calls == 0
 

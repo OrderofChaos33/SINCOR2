@@ -11,14 +11,22 @@
     GET /api/x402/agents/standing?agent_id=|wallet=
                                              paid, $0.02 USDC on Base
 
-Flow (x402 v1, scheme ``exact``, EIP-3009 USDC on Base): the agent
-calls the endpoint; without a payment header it gets ``402`` with the
-server's own ``accepts[]`` terms; it signs a USDC authorization and
-retries with the ``X-PAYMENT`` header; the server verifies and settles
-through a facilitator (the facilitator broadcasts and pays gas); the
-answer returns in the same response with the settlement transaction
-hash in the ``X-PAYMENT-RESPONSE`` header (base64 JSON, x402 v1
-shape). No account, no API key — the signed payment is the credential.
+Flow (scheme ``exact``, EIP-3009 USDC on Base; x402 **v2 primary,
+v1 accepted**): the agent calls the endpoint; without a payment
+header it gets ``402`` with the server's own v2 ``accepts[]`` terms,
+a v2 ``resource`` object and an ``extensions.bazaar`` discovery
+declaration (the Coinbase Bazaar / agentic.market indexing shape),
+plus the same document in the ``PAYMENT-REQUIRED`` header. A v1
+challenge shape is served when the client asks (``X-X402-Version: 1``
+header or ``?x402Version=1``). The agent signs a USDC authorization
+and retries with the ``PAYMENT-SIGNATURE`` header (v2) or the
+``X-PAYMENT`` header (v1) — both are accepted and validated against
+the same server-side requirement; the server verifies and settles
+through a facilitator (the facilitator broadcasts and pays gas);
+the answer returns in the same response with the settlement
+transaction hash in the ``PAYMENT-RESPONSE`` and
+``X-PAYMENT-RESPONSE`` headers (base64 JSON). No account, no API
+key — the signed payment is the credential.
 
 Charge-only-when-ready contract (the InovTrust rule, enforced here):
 
@@ -73,6 +81,28 @@ and defaults to the recommended keyless route,
 ``SINCOR_X402_FACILITATOR_API_KEY`` is attached when set (PayAI
 merchant-portal keys; needed only past the free-credit tier) and is
 never logged or returned.
+
+CDP Facilitator (Bazaar indexing path): when CDP API credentials are
+present in the environment (``CDP_API_KEY_ID`` + ``CDP_API_KEY_SECRET``,
+an EC key PEM minted into per-request ES256 JWTs exactly as
+``sincor2.onramp`` and lane3 do, or a raw ``CDP_API_KEY`` bearer),
+``facilitator_from_env`` returns a ``CdpFacilitatorClient`` pointed at
+``https://api.cdp.coinbase.com/platform/v2/x402`` speaking x402 v2 —
+settlement through CDP is what catalogs these routes in the Bazaar.
+Credentials are attached ONLY to that host over HTTPS and credentialed
+requests refuse redirects (the lane3/PR #691 rule). When the keys are
+absent the existing keyless facilitator path keeps working unchanged
+— the CDP wiring is configured-off, never a hard dependency. For v2
+payments the facilitator payload always carries ``resource`` and
+``extensions`` (injected server-side when the client omitted them):
+the Bazaar indexer reads discovery data from exactly those fields at
+settle time.
+
+Pricing: the catalog's prices come from ``config/x402_pricing.yaml``
+(the ``trust_api.resources`` section) — the single source the
+discovery document, the challenges and the Bazaar declarations all
+read. The in-code price constants below are fallbacks for a missing
+or unreadable config only.
 """
 
 from __future__ import annotations
@@ -81,12 +111,14 @@ import base64
 import json
 import logging
 import os
+import secrets
 import threading
 import time
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Protocol, Tuple
+from urllib.parse import urlparse
 
 from sincor2 import kya_trust_score, sanctions_screen, x402_agent_standing, x402_contract_screen, x402_intel, x402_settlement_proof, x402_verdict
 
@@ -109,13 +141,62 @@ FACILITATOR_KEY_ENV = "SINCOR_X402_FACILITATOR_API_KEY"
 PAY_TO_ENV = "SINCOR_X402_PAYTO"
 DEFAULT_FACILITATOR_URL = "https://facilitator.payai.network"
 
+#: Coinbase CDP Facilitator (x402 v2; settlement through CDP is what
+#: catalogs a route in the Bazaar). Credential env names follow the
+#: repo's existing CDP convention (sincor2.onramp, lane3,
+#: base_agentkit): CDP_API_KEY_ID + CDP_API_KEY_SECRET (EC PEM ->
+#: ES256 JWT), or CDP_API_KEY as a raw bearer fallback.
+CDP_FACILITATOR_URL = "https://api.cdp.coinbase.com/platform/v2/x402"
+CDP_KEY_ID_ENV = "CDP_API_KEY_ID"
+CDP_KEY_SECRET_ENV = "CDP_API_KEY_SECRET"
+CDP_KEY_ENV = "CDP_API_KEY"
+CDP_HOSTS_ENV = "SINCOR_X402_CDP_HOSTS"
+DEFAULT_CDP_HOSTS = ("api.cdp.coinbase.com",)
+
 MAX_TIMEOUT_SECONDS = 120
 
-# Prices (USDC, 6 decimals). Justified in BUILD-REPORT.md.
+# Prices (USDC, 6 decimals). Justified in BUILD-REPORT.md. These
+# constants are FALLBACKS only: the governing prices are read from
+# config/x402_pricing.yaml (trust_api.resources) by _load_config_prices
+# below, so the catalog can never drift from the pricing config again.
 SANCTIONS_PRICE_ATOMIC = "10000"   # $0.01
 KYA_PRICE_ATOMIC = "20000"         # $0.02
 VERDICT_PRICE_ATOMIC = "50000"     # $0.05
 LEAD_PRICE_ATOMIC = "500000"       # $0.50
+
+PRICING_CONFIG_PATH = (Path(__file__).resolve().parents[2]
+                       / "config" / "x402_pricing.yaml")
+
+
+def _load_config_prices() -> Dict[str, str]:
+    """Trust-API prices from config/x402_pricing.yaml
+    (``trust_api.resources.<id>.amount_usdc`` -> atomic string).
+
+    Fail-soft by design: a missing or malformed config returns {}
+    and the in-code fallback constants govern, so a config accident
+    can never take the paid surface down or silently reprice it.
+    """
+    try:
+        import yaml
+        data = yaml.safe_load(
+            PRICING_CONFIG_PATH.read_text(encoding="utf-8")) or {}
+        section = (data.get("trust_api") or {}).get("resources") or {}
+        prices: Dict[str, str] = {}
+        for resource_id, entry in section.items():
+            if isinstance(entry, dict) \
+                    and entry.get("amount_usdc") is not None:
+                prices[str(resource_id)] = str(int(round(
+                    float(entry["amount_usdc"]) * 1_000_000)))
+        return prices
+    except Exception:
+        return {}
+
+
+_CONFIG_PRICES = _load_config_prices()
+
+
+def _price(resource_id: str, fallback_atomic: str) -> str:
+    return _CONFIG_PRICES.get(resource_id, fallback_atomic)
 
 #: Lead-lookup index location: the ``LEAD_INDEX_PATH`` env var when
 #: set (production points it at the real, gitignored index built by
@@ -180,19 +261,23 @@ class HttpFacilitatorClient:
     def _post(self, path: str, payment_payload: Dict[str, Any],
               payment_requirements: Dict[str, Any]) -> Dict[str, Any]:
         body = {
-            "x402Version": 1,
+            "x402Version": int(payment_payload.get("x402Version") or 1),
             "paymentPayload": payment_payload,
             "paymentRequirements": payment_requirements,
         }
         headers = {"Content-Type": "application/json"}
-        if self._api_key:
-            headers["Authorization"] = f"Bearer {self._api_key}"
+        headers.update(self._auth_headers(self._base_url + path))
         req = urllib.request.Request(
             self._base_url + path,
             data=json.dumps(body).encode("utf-8"),
             headers=headers, method="POST")
         with urllib.request.urlopen(req, timeout=self._timeout) as resp:
             return json.loads(resp.read().decode("utf-8"))
+
+    def _auth_headers(self, url: str) -> Dict[str, str]:
+        if self._api_key:
+            return {"Authorization": f"Bearer {self._api_key}"}
+        return {}
 
     def verify(self, payment_payload, payment_requirements):
         try:
@@ -226,11 +311,118 @@ class HttpFacilitatorClient:
         )
 
 
+def _cdp_hosts() -> Tuple[str, ...]:
+    raw = (os.environ.get(CDP_HOSTS_ENV) or "").strip()
+    if raw:
+        return tuple(h.strip().lower() for h in raw.split(",") if h.strip())
+    return DEFAULT_CDP_HOSTS
+
+
+def _cdp_credentials() -> Optional[Tuple[str, str, str]]:
+    """(kind, key_id_or_token, secret_pem) for the CDP facilitator, or
+    None when no CDP credential form is present. Same convention as
+    sincor2.onramp._credentials: PEM pair -> ES256 JWT; raw key ->
+    bearer. Env values are never logged or returned."""
+    key_id = (os.environ.get(CDP_KEY_ID_ENV) or "").strip()
+    secret = (os.environ.get(CDP_KEY_SECRET_ENV) or "").strip()
+    raw = (os.environ.get(CDP_KEY_ENV) or "").strip()
+    if key_id and secret and "BEGIN" in secret and "PRIVATE KEY" in secret:
+        return ("jwt", key_id, secret)
+    if raw:
+        return ("bearer", raw, "")
+    return None
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Refuse redirects on credentialed requests (lane3/PR #691 rule):
+    urllib would otherwise re-send the Authorization header to the
+    redirect target, leaking the CDP credential to another origin."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D102
+        return None
+
+
+class CdpFacilitatorClient(HttpFacilitatorClient):
+    """Coinbase CDP Facilitator client (x402 v2).
+
+    Same verify/settle contract as the standard client, with CDP API
+    authentication: a per-request ES256 JWT minted from
+    CDP_API_KEY_ID + CDP_API_KEY_SECRET, scoped by the ``uris`` claim
+    to the exact method+host+path (the scheme sincor2.onramp and
+    lane3 already use), or a raw CDP_API_KEY bearer fallback.
+    Credentials are attached ONLY when the request URL is HTTPS and
+    its host is on the CDP allowlist, and credentialed requests
+    refuse redirects. With no credentials the client still speaks
+    the v2 contract and fails closed on the facilitator's answer —
+    it never fabricates a verification or a settlement.
+    """
+
+    def __init__(self, base_url: str = CDP_FACILITATOR_URL, *,
+                 timeout: float = 15.0) -> None:
+        super().__init__(base_url, api_key="", timeout=timeout)
+
+    def _auth_headers(self, url: str) -> Dict[str, str]:
+        parsed = urlparse(url)
+        if parsed.scheme != "https" or \
+                (parsed.hostname or "").lower() not in _cdp_hosts():
+            return {}
+        creds = _cdp_credentials()
+        if creds is None:
+            return {}
+        kind, key_id, secret = creds
+        if kind == "bearer":
+            return {"Authorization": f"Bearer {key_id}"}
+        try:
+            import jwt as pyjwt
+        except Exception:
+            return {}
+        now = int(time.time())
+        token = pyjwt.encode(
+            {"iss": "cdp", "nbf": now, "exp": now + 120,
+             "sub": key_id,
+             "uris": [f"POST {parsed.netloc}{parsed.path}"]},
+            secret, algorithm="ES256",
+            headers={"kid": key_id, "nonce": secrets.token_hex(16)})
+        return {"Authorization": f"Bearer {token}"}
+
+    def _post(self, path: str, payment_payload: Dict[str, Any],
+              payment_requirements: Dict[str, Any]) -> Dict[str, Any]:
+        body = {
+            "x402Version": 2,
+            "paymentPayload": payment_payload,
+            "paymentRequirements": payment_requirements,
+        }
+        url = self._base_url + path
+        headers = {"Content-Type": "application/json"}
+        headers.update(self._auth_headers(url))
+        req = urllib.request.Request(
+            url, data=json.dumps(body).encode("utf-8"),
+            headers=headers, method="POST")
+        if "Authorization" in headers:
+            opener = urllib.request.build_opener(_NoRedirectHandler())
+        else:
+            opener = urllib.request.build_opener()
+        with opener.open(req, timeout=self._timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+
 def facilitator_from_env() -> HttpFacilitatorClient:
-    """Build the production facilitator client from the environment."""
+    """Build the production facilitator client from the environment.
+
+    CDP wiring: when CDP API credentials are present, or the
+    facilitator URL is explicitly pointed at the CDP host, the CDP
+    client (v2, Bazaar-indexing) is used. Otherwise the keyless
+    standard client keeps working exactly as before.
+    """
+    base_url = ((os.environ.get(FACILITATOR_URL_ENV) or "").strip()
+                or DEFAULT_FACILITATOR_URL)
+    host = (urlparse(base_url).hostname or "").lower()
+    if host in _cdp_hosts() or _cdp_credentials() is not None:
+        if host not in _cdp_hosts():
+            base_url = CDP_FACILITATOR_URL
+        return CdpFacilitatorClient(base_url)
     return HttpFacilitatorClient(
-        (os.environ.get(FACILITATOR_URL_ENV) or "").strip()
-        or DEFAULT_FACILITATOR_URL,
+        base_url,
         api_key=(os.environ.get(FACILITATOR_KEY_ENV) or "").strip(),
     )
 
@@ -253,6 +445,93 @@ def _requirement(resource_path: str, amount_atomic: str,
     }
 
 
+def _requirement_v2(resource_path: str, amount_atomic: str,
+                    description: str, pay_to: str) -> Dict[str, Any]:
+    """The x402 v2 PaymentRequirements shape: CAIP-2 network and
+    ``amount`` (v1's ``maxAmountRequired``), no ``resource`` field —
+    in v2 the resource travels as its own object beside ``accepts``."""
+    return {
+        "scheme": "exact",
+        "network": NETWORK_CAIP2,
+        "amount": str(amount_atomic),
+        "asset": USDC_BASE,
+        "payTo": pay_to,
+        "maxTimeoutSeconds": MAX_TIMEOUT_SECONDS,
+        "extra": {"name": "USD Coin", "version": "2"},
+    }
+
+
+def _resource_info(res: Dict[str, Any]) -> Dict[str, Any]:
+    """The v2 resource object for one catalog resource."""
+    return {
+        "url": res["path"],
+        "description": res["description"],
+        "mimeType": "application/json",
+    }
+
+
+def _load_bazaar_builder():
+    """The vendored sincor-x402 Bazaar extension builder + validator
+    (the package's ONE generator, method-aware: GET resources declare
+    queryParams, body methods declare a JSON body). Loaded exactly
+    like the other vendored helpers in this module."""
+    vendored = (Path(__file__).resolve().parents[2]
+                / "packages" / "sincor-x402" / "src")
+    import sys
+    if vendored.is_dir() and str(vendored) not in sys.path:
+        sys.path.insert(0, str(vendored))
+    from sincor_x402.discovery import (
+        build_bazaar_extension,
+        validate_bazaar_extension,
+    )
+    return build_bazaar_extension, validate_bazaar_extension
+
+
+def _example_value(name: str, prop: Dict[str, Any]) -> Any:
+    """Type-valid example value for one input-schema property."""
+    if name in ("address", "wallet", "wallet_address", "payee_wallet",
+                "payer_wallet"):
+        return "0x0000000000000000000000000000000000000000"
+    ptype = prop.get("type")
+    if ptype == "integer":
+        return 0
+    if ptype == "number":
+        return 0
+    if ptype == "boolean":
+        return False
+    if ptype == "array":
+        return []
+    if ptype == "object":
+        return {}
+    return ""
+
+
+def bazaar_extension_for(res: Dict[str, Any]) -> Dict[str, Any]:
+    """The ``extensions`` block declaring one resource to the Bazaar:
+    ``{"bazaar": {"info": ..., "schema": ...}}`` built from the
+    resource's own method and input schema, with a type-valid
+    example. Validated locally with the vendored validator before
+    it is ever served — a malformed declaration raises here, at
+    build time, never silently ships."""
+    build, validate = _load_bazaar_builder()
+    example = {
+        name: _example_value(name, prop)
+        for name, prop in (res["input"].get("properties") or {}).items()
+        if isinstance(prop, dict)
+    }
+    extension = build(
+        method=res["method"],
+        body_schema=res["input"],
+        example_body=example,
+        output_example={"ok": True, "resource": res["id"]},
+    )
+    problems = validate(extension)
+    if problems:
+        raise ValueError(
+            f"bazaar declaration invalid for {res['id']}: {problems}")
+    return extension
+
+
 def _usd(atomic: str) -> str:
     return f"{int(atomic) / 1_000_000:.2f}"
 
@@ -262,7 +541,7 @@ _RESOURCES: Tuple[Dict[str, Any], ...] = (
         "id": "sanctions-screen",
         "method": "GET",
         "path": "/api/x402/sanctions-screen",
-        "amount_atomic": SANCTIONS_PRICE_ATOMIC,
+        "amount_atomic": _price("sanctions-screen", SANCTIONS_PRICE_ATOMIC),
         "available": True,
         "input": {
             "type": "object",
@@ -290,7 +569,7 @@ _RESOURCES: Tuple[Dict[str, Any], ...] = (
         "id": "kya-trust-score",
         "method": "GET",
         "path": "/api/x402/kya-trust-score",
-        "amount_atomic": KYA_PRICE_ATOMIC,
+        "amount_atomic": _price("kya-trust-score", KYA_PRICE_ATOMIC),
         "available": True,
         "input": {
             "type": "object",
@@ -321,7 +600,7 @@ _RESOURCES: Tuple[Dict[str, Any], ...] = (
         "id": "payment-verdict",
         "method": "POST",
         "path": "/api/x402/verdict",
-        "amount_atomic": VERDICT_PRICE_ATOMIC,
+        "amount_atomic": _price("payment-verdict", VERDICT_PRICE_ATOMIC),
         "available": True,
         "input": {
             "type": "object",
@@ -380,7 +659,7 @@ _RESOURCES: Tuple[Dict[str, Any], ...] = (
         "id": "lead-lookup",
         "method": "GET",
         "path": "/api/x402/leads/lookup",
-        "amount_atomic": LEAD_PRICE_ATOMIC,
+        "amount_atomic": _price("lead-lookup", LEAD_PRICE_ATOMIC),
         "available": True,
         "input": {
             "type": "object",
@@ -419,7 +698,7 @@ _RESOURCES: Tuple[Dict[str, Any], ...] = (
         "id": "authorization-verify",
         "method": "POST",
         "path": "/api/x402/authorize/verify",
-        "amount_atomic": AUTHORIZE_VERIFY_PRICE_ATOMIC,
+        "amount_atomic": _price("authorization-verify", AUTHORIZE_VERIFY_PRICE_ATOMIC),
         "available": True,
         "input": {
             "type": "object",
@@ -430,7 +709,7 @@ _RESOURCES: Tuple[Dict[str, Any], ...] = (
                                    "canonical fee_authorization shape "
                                    "(canonical_dict fields) plus a "
                                    "signatures list of approver "
-                                   "EIP-191 signatures (JSON body)",
+                                   "EIP-712 signatures (JSON body)",
                 },
                 "expected": {
                     "type": "object",
@@ -452,19 +731,20 @@ _RESOURCES: Tuple[Dict[str, Any], ...] = (
             "a malformed record is a 400 and is never charged."),
         "backed_by": (
             "The canonical sincor2.onchain.fee_authorization "
-            "verification primitives (signer recovery over the "
-            "domain-separated record hash, check_plan_scope). "
-            "Single-use/revocation status is reported as "
-            "not_checked: fee_authorization has no server-side "
-            "consumed-nonce or revocation store (its only replay "
-            "protection is the caller-supplied used_nonces set), "
-            "and this endpoint never fabricates that pass."),
+            "verification primitives (EIP-712 typed-data signer "
+            "recovery and EIP-1271 smart-account validation, "
+            "check_plan_scope). Single-use/revocation status is "
+            "checked against the server-side SEAL registry "
+            "(sincor2.onchain.seal_registry: consumed-nonce and "
+            "revocation store) whenever one is configured; it is "
+            "reported as not_checked only when the registry is "
+            "disabled, and this endpoint never fabricates that pass."),
     },
     {
         "id": "settlement-proof",
         "method": "GET",
         "path": "/api/x402/settlements/proof",
-        "amount_atomic": SETTLEMENT_PROOF_PRICE_ATOMIC,
+        "amount_atomic": _price("settlement-proof", SETTLEMENT_PROOF_PRICE_ATOMIC),
         "available": True,
         "input": {
             "type": "object",
@@ -499,7 +779,7 @@ _RESOURCES: Tuple[Dict[str, Any], ...] = (
         "id": "agent-standing",
         "method": "GET",
         "path": "/api/x402/agents/standing",
-        "amount_atomic": AGENT_STANDING_PRICE_ATOMIC,
+        "amount_atomic": _price("agent-standing", AGENT_STANDING_PRICE_ATOMIC),
         "available": True,
         "input": {
             "type": "object",
@@ -530,7 +810,7 @@ _RESOURCES: Tuple[Dict[str, Any], ...] = (
         "id": "contract-screen",
         "method": "GET",
         "path": "/api/x402/contracts/screen",
-        "amount_atomic": CONTRACT_SCREEN_PRICE_ATOMIC,
+        "amount_atomic": _price("contract-screen", CONTRACT_SCREEN_PRICE_ATOMIC),
         "available": True,
         "input": {
             "type": "object",
@@ -560,7 +840,7 @@ _RESOURCES: Tuple[Dict[str, Any], ...] = (
         "id": "threat-intel",
         "method": "GET",
         "path": "/api/x402/intel",
-        "amount_atomic": INTEL_PRICE_ATOMIC,
+        "amount_atomic": _price("threat-intel", INTEL_PRICE_ATOMIC),
         "available": True,
         "input": {
             "type": "object",
@@ -621,32 +901,47 @@ _RESOURCES: Tuple[Dict[str, Any], ...] = (
 
 
 def discovery_document(pay_to: str) -> Dict[str, Any]:
-    """The free ``GET /api/x402`` document: every call, its price,
-    asset, network and payTo, and one honest line about its backing."""
+    """The free discovery document (``GET /api/x402`` and
+    ``GET /.well-known/x402``): every available call with its v2
+    ``accepts`` terms and its Bazaar discovery declaration, its
+    price, asset, network and payTo, and one honest line about its
+    backing. Prices come from config/x402_pricing.yaml via
+    ``_load_config_prices`` — this document and the served
+    challenges cannot drift from the config.
+
+    Unavailable resources are NOT listed: a discoverable set that
+    advertises an unbacked call would fail Bazaar schema validation
+    and mislead buyers. contract-security-report stays unlisted
+    until a real automated analyzer backs it (its route still
+    answers an honest, never-charged 404)."""
     resources = []
     for res in _RESOURCES:
+        if not res["available"]:
+            continue
         entry = {
             "id": res["id"],
             "method": res["method"],
             "path": res["path"],
-            "available": res["available"],
+            "available": True,
             "description": res["description"],
             "backed_by": res["backed_by"],
             "input": res["input"],
+            "price_usdc": _usd(res["amount_atomic"]),
+            "amount_atomic": res["amount_atomic"],
+            "asset": USDC_BASE,
+            "network": NETWORK,
+            "network_caip2": NETWORK_CAIP2,
+            "payTo": pay_to,
+            "scheme": "exact",
+            "resource": _resource_info(res),
+            "accepts": [_requirement_v2(
+                res["path"], res["amount_atomic"], res["description"],
+                pay_to)],
+            "extensions": bazaar_extension_for(res),
         }
-        if res["available"]:
-            entry.update({
-                "price_usdc": _usd(res["amount_atomic"]),
-                "amount_atomic": res["amount_atomic"],
-                "asset": USDC_BASE,
-                "network": NETWORK,
-                "network_caip2": NETWORK_CAIP2,
-                "payTo": pay_to,
-                "scheme": "exact",
-            })
         resources.append(entry)
     return {
-        "x402Version": 1,
+        "x402Version": 2,
         "name": "SINCOR trust-data API",
         "network": NETWORK,
         "network_caip2": NETWORK_CAIP2,
@@ -655,9 +950,10 @@ def discovery_document(pay_to: str) -> Dict[str, Any]:
         "asset_symbol": "USDC",
         "payTo": pay_to,
         "payment": {
-            "header": "X-PAYMENT",
-            "format": "base64-encoded x402 v1 payment payload "
-                      "(EIP-3009 authorization)",
+            "headers": ["PAYMENT-SIGNATURE", "X-PAYMENT"],
+            "format": "base64-encoded x402 payment payload "
+                      "(EIP-3009 authorization); v2 primary, "
+                      "v1 payloads accepted",
             "charge_policy": "charged only when the answer is ready: "
                              "400/404/503 answers are never settled",
         },
@@ -746,6 +1042,47 @@ def _decode_payment_header(raw: str) -> Dict[str, Any]:
     if not isinstance(decoded, dict):
         raise ValueError("payment payload is not an object")
     return decoded
+
+
+def _claimed_matches_v2(payload: Dict[str, Any],
+                        requirement: Dict[str, Any]) -> bool:
+    """The v2 form of the accepts hedge: a v2 ``accepted`` entry
+    names ``amount`` (not ``maxAmountRequired``) and a CAIP-2
+    network. It must match the server's own requirement on the same
+    six fields, with the network compared across both spellings
+    (``eip155:8453`` == ``base``). A payload carrying no claim is
+    tolerated — the facilitator still receives the server's own
+    requirement, never client terms."""
+    claimed = payload.get("accepted")
+    if claimed is None:
+        return True
+    if not isinstance(claimed, dict):
+        return False
+    try:
+        if int(claimed.get("amount")) != int(
+                requirement["maxAmountRequired"]):
+            return False
+    except (TypeError, ValueError):
+        return False
+    if str(claimed.get("scheme") or "") != requirement["scheme"]:
+        return False
+    if str(claimed.get("network") or "") not in (
+            NETWORK_CAIP2, requirement["network"]):
+        return False
+    if str(claimed.get("asset") or "").lower() != \
+            str(requirement["asset"]).lower():
+        return False
+    if str(claimed.get("payTo") or "").lower() != \
+            str(requirement["payTo"]).lower():
+        return False
+    if claimed.get("maxTimeoutSeconds") is not None:
+        try:
+            if int(claimed["maxTimeoutSeconds"]) != int(
+                    requirement["maxTimeoutSeconds"]):
+                return False
+        except (TypeError, ValueError):
+            return False
+    return True
 
 
 def _claimed_matches(payload: Dict[str, Any],
@@ -928,13 +1265,49 @@ def attach_x402_trust_api(app: Any, *,
             pay_to)
         for res in _RESOURCES if res["available"]
     }
+    requirements_v2 = {
+        res["id"]: _requirement_v2(
+            res["path"], res["amount_atomic"], res["description"],
+            pay_to)
+        for res in _RESOURCES if res["available"]
+    }
+    resources_by_id = {res["id"]: res for res in _RESOURCES}
 
-    def _challenge(requirement: Dict[str, Any]):
-        return jsonify({
-            "x402Version": 1,
+    def _wants_v1() -> bool:
+        return (request.headers.get("X-X402-Version") or "").strip() \
+            == "1" or (request.args.get("x402Version") or "").strip() \
+            == "1"
+
+    def _challenge(requirement: Dict[str, Any],
+                   res: Dict[str, Any]):
+        """The unpaid 402. v2 by default (Bazaar's shape: resource
+        object, v2 accepts, extensions.bazaar, and the same document
+        in the PAYMENT-REQUIRED header); the v1 body when a legacy
+        client asks for it explicitly."""
+        if _wants_v1():
+            return jsonify({
+                "x402Version": 1,
+                "error": "payment_required",
+                "accepts": [requirement],
+            }), 402
+        body = {
+            "x402Version": 2,
             "error": "payment_required",
-            "accepts": [requirement],
-        }), 402
+            "resource": _resource_info(res),
+            "accepts": [requirements_v2[res["id"]]],
+            "extensions": bazaar_extension_for(res),
+        }
+        response = jsonify(body)
+        response.status_code = 402
+        response.headers["PAYMENT-REQUIRED"] = base64.b64encode(
+            json.dumps(body).encode("utf-8")).decode("ascii")
+        return response
+
+    def _accepts_for(version: int, requirement: Dict[str, Any],
+                     res: Dict[str, Any]):
+        if version == 2:
+            return [requirements_v2[res["id"]]]
+        return [requirement]
 
     def _paid(resource_id: str,
               prepare: Callable[[], Tuple[int, Dict[str, Any],
@@ -953,9 +1326,11 @@ def attach_x402_trust_api(app: Any, *,
         on every uncharged exit; only a served answer consumes it.
         """
         requirement = requirements[resource_id]
+        res = resources_by_id[resource_id]
         raw = (request.headers.get("X-PAYMENT")
                or request.headers.get("PAYMENT-SIGNATURE") or "")
         payload: Optional[Dict[str, Any]] = None
+        payload_version = 1
         ref: Optional[str] = None
         if raw:
             try:
@@ -963,11 +1338,20 @@ def attach_x402_trust_api(app: Any, *,
             except Exception:
                 return jsonify({
                     "ok": False, "error": "malformed_payment_header"}), 400
-            if not _claimed_matches(payload, requirement):
+            try:
+                payload_version = int(payload.get("x402Version") or 1)
+            except (TypeError, ValueError):
+                payload_version = 1
+            claimed_ok = (
+                _claimed_matches_v2(payload, requirement)
+                if payload_version == 2
+                else _claimed_matches(payload, requirement))
+            if not claimed_ok:
                 return jsonify({
                     "ok": False,
                     "error": "accepts_mismatch",
-                    "accepts": [requirement],
+                    "accepts": _accepts_for(
+                        payload_version, requirement, res),
                 }), 402
             # W-246: local validation BEFORE the facilitator — a
             # locally-invalid authorization is refused here and the
@@ -980,7 +1364,8 @@ def attach_x402_trust_api(app: Any, *,
                     "ok": False,
                     "error": "payment_validation_failed",
                     "detail": local_error,
-                    "accepts": [requirement],
+                    "accepts": _accepts_for(
+                        payload_version, requirement, res),
                 }), 402
             inner = payload.get("payload") or {}
             try:
@@ -1002,18 +1387,42 @@ def attach_x402_trust_api(app: Any, *,
             if answer is None:
                 return jsonify(body), status
             if ref is None or payload is None:
-                return _challenge(requirement)
+                return _challenge(requirement, res)
+
+            # Facilitator translation: the facilitator receives the
+            # payment in ITS version, built server-side from the
+            # validated authorization — never the client's raw
+            # terms. For CDP (v2) the payload always carries
+            # ``resource`` and ``extensions``: the Bazaar indexer
+            # reads discovery data from exactly those fields at
+            # settle time, and a client that omitted them must not
+            # silently lose its indexing.
+            if isinstance(facilitator, CdpFacilitatorClient):
+                f_requirement = requirements_v2[resource_id]
+                f_payload = {
+                    "x402Version": 2,
+                    "resource": payload.get("resource")
+                                or _resource_info(res),
+                    "accepted": f_requirement,
+                    "payload": payload.get("payload") or {},
+                    "extensions": payload.get("extensions")
+                                  or bazaar_extension_for(res),
+                }
+            else:
+                f_requirement = requirement
+                f_payload = payload
 
             with consumed.lock:
-                verify = facilitator.verify(payload, requirement)
+                verify = facilitator.verify(f_payload, f_requirement)
                 if not verify.is_valid:
                     return jsonify({
                         "ok": False,
                         "error": "payment_verification_failed",
                         "detail": verify.invalid_reason,
-                        "accepts": [requirement],
+                        "accepts": _accepts_for(
+                            payload_version, requirement, res),
                     }), 402
-                settle = facilitator.settle(payload, requirement)
+                settle = facilitator.settle(f_payload, f_requirement)
                 if not settle.success:
                     return jsonify({
                         "ok": False,
@@ -1030,8 +1439,10 @@ def attach_x402_trust_api(app: Any, *,
                 "payer": payer,
             }
             response = jsonify({**answer, "settlement": receipt})
-            response.headers["X-PAYMENT-RESPONSE"] = base64.b64encode(
+            receipt_b64 = base64.b64encode(
                 json.dumps(receipt).encode("utf-8")).decode("ascii")
+            response.headers["X-PAYMENT-RESPONSE"] = receipt_b64
+            response.headers["PAYMENT-RESPONSE"] = receipt_b64
             return response
         finally:
             if ref is not None:
@@ -1042,6 +1453,12 @@ def attach_x402_trust_api(app: Any, *,
 
     @app.get("/api/x402")
     def x402_discovery():  # type: ignore[no-redef]
+        return jsonify(discovery_document(pay_to)), 200
+
+    @app.get("/.well-known/x402")
+    def x402_well_known():  # type: ignore[no-redef]
+        # The conventional self-describing discovery location an
+        # arriving agent probes first; same document as /api/x402.
         return jsonify(discovery_document(pay_to)), 200
 
     @app.get("/api/x402/sanctions-screen")

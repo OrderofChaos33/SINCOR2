@@ -43,13 +43,17 @@ produces the same hash on any machine.
 
 ### 1. Sign the envelope
 
-The human operator authors the record and the approvers sign its hash
-with their wallets. In SINCOR's reference verifier the signature is an
-EIP-191 `personal_sign` over the domain-separated record hash, chosen so
-any wallet can produce it with a plain signing prompt. (SINCOR's
-marketplace bid flow uses EIP-712 typed data; see the
-[glossary](../glossary.md).) Two signatures from a three-approver record
-with quorum 2 activate the envelope. One does not.
+The human operator authors the record and the approvers sign it with
+their wallets. SEAL's scheme is EIP-712 typed data: the record is a
+typed struct signed under the "SINCOR SEAL" domain, so a wallet shows
+the signer the actual fields being approved (cap, treasury, window,
+nonce) instead of an opaque hash. Smart-account approvers are
+supported through EIP-1271: the verifier asks the approver contract
+whether a signature is valid for it. Two signatures from a
+three-approver record with quorum 2 activate the envelope. One does
+not. (Pre-migration EIP-191 `personal_sign` signatures are not the
+SEAL scheme; the verifier accepts them only behind an explicit,
+logged legacy policy switch during migration, never by default.)
 
 ### 2. Set the window
 
@@ -76,10 +80,14 @@ check still pays.
 
 ### 4. Spend the nonce, once
 
-A valid record authorizes exactly one run. Its nonce is journaled when it
-is used, so replaying the same approval authorizes nothing further.
-Authorizing the same job again takes a fresh record, signed again; budget
-never stacks silently across records.
+A valid record authorizes exactly one run. Its nonce is journaled in
+the server-side SEAL registry when it is used: consumption is recorded
+atomically, so replaying the same approval authorizes nothing further,
+and a record can also be revoked in the registry, after which it
+authorizes nothing at all. The verification endpoint reports the
+registry's real answer (unused, consumed, or revoked) rather than
+assuming it. Authorizing the same job again takes a fresh record,
+signed again; budget never stacks silently across records.
 
 ## Authorization is not execution
 

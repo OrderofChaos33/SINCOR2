@@ -16,11 +16,13 @@ Verdict expectations (rule-based v1, sincor2.x402_verdict):
 - replayed payment header -> 409, settle still exactly once;
 - a supplied authorization record is built and signed with the REAL
   fee_authorization helpers (demo_record / sign_record /
-  synthetic_approvers): a valid record's signatures, expiry and
-  treasury scope verify, but its single-use status cannot be checked
-  server-side, so per the module's honesty contract it caps the
-  verdict at "hold" with that reason stated; a tampered record is
-  "invalid" and also holds.
+  synthetic_approvers): a valid record's signatures (EIP-712),
+  expiry and treasury scope verify, and its single-use status is
+  checked against the server-side SEAL registry (an isolated tmp
+  registry in these tests), so it fully verifies and does not hold
+  the verdict; with the registry disabled it falls back to the
+  honesty contract — "unverifiable", verdict capped at "hold" with
+  that reason stated; a tampered record is "invalid" and also holds.
 """
 from __future__ import annotations
 
@@ -147,6 +149,16 @@ def client(facilitator):
     return app.test_client()
 
 
+@pytest.fixture(autouse=True)
+def _seal_registry_env(tmp_path, monkeypatch):
+    """Isolate the SEAL registry per test: the verdict's
+    authorization-record check resolves its store from
+    SEAL_REGISTRY_PATH, and no test may share state with another
+    test — or with the operator's real registry file."""
+    monkeypatch.setenv(
+        "SEAL_REGISTRY_PATH", str(tmp_path / "seal-registry.json"))
+
+
 def _snapshot(fetched_at: str) -> dict:
     return {
         "source": "OFAC SDN (test fixture)",
@@ -269,9 +281,9 @@ class TestVerdictFlow:
         resp = client.post("/api/x402/verdict", json=_verdict_body())
         assert resp.status_code == 402
         body = resp.get_json()
-        assert body["x402Version"] == 1
+        assert body["x402Version"] == 2
         (accepts,) = body["accepts"]
-        assert accepts["maxAmountRequired"] == "50000"
+        assert accepts["amount"] == "50000"
         assert accepts["payTo"] == PAY_TO
         assert facilitator.verify_calls == 0
         assert facilitator.settle_calls == 0
@@ -409,14 +421,33 @@ def _auth_payload(*, tamper: bool = False) -> dict:
 
 
 class TestAuthorizationRecord:
-    def test_valid_record_holds_only_on_single_use_unchecked(
+    def test_valid_record_fully_verified_allows(
             self, client, facilitator, fresh_snapshot, kya_stores):
         resp = _paid_post(
             client, _verdict_body(authorization_record=_auth_payload()))
         assert resp.status_code == 200
         body = resp.get_json()
-        # Signatures/expiry/scope verified — the ONLY hold driver is
-        # the honestly-reported single-use gap, never a block.
+        # Signatures (EIP-712), expiry, treasury scope AND the
+        # server-side registry's single-use answer all verify: the
+        # record no longer holds the verdict on its own.
+        assert body["verdict"] == "allow"
+        assert body["checks"]["authorization_record"] == "verified"
+        assert any("single-use status checked against the server-side "
+                   "SEAL registry" in r for r in body["reasons"])
+        assert body["reason_code"] is None
+        assert facilitator.settle_calls == 1
+
+    def test_valid_record_holds_when_registry_disabled(
+            self, client, facilitator, fresh_snapshot, kya_stores,
+            monkeypatch):
+        # The pre-registry honesty position, preserved: with the
+        # store disabled the record is unverifiable overall and the
+        # verdict caps at hold, with the reason stated.
+        monkeypatch.setenv("SEAL_REGISTRY_PATH", "off")
+        resp = _paid_post(
+            client, _verdict_body(authorization_record=_auth_payload()))
+        assert resp.status_code == 200
+        body = resp.get_json()
         assert body["verdict"] == "hold"
         assert body["checks"]["authorization_record"] == "unverifiable"
         assert any("single-use status not checked" in r
@@ -501,8 +532,13 @@ class TestReasonCodes:
         assert body["checks"]["authorization_record"] == "expired"
         assert body["reason_code"] == "RECORD_EXPIRED"
 
-    def test_valid_record_is_record_unverifiable(
-            self, client, facilitator, fresh_snapshot, kya_stores):
+    def test_valid_record_is_record_unverifiable_registry_off(
+            self, client, facilitator, fresh_snapshot, kya_stores,
+            monkeypatch):
+        # RECORD_UNVERIFIABLE is the degraded-mode code: it applies
+        # when the registry cannot answer (here: disabled). With the
+        # registry configured the same record verifies outright.
+        monkeypatch.setenv("SEAL_REGISTRY_PATH", "off")
         resp = _paid_post(client, _verdict_body(
             authorization_record=_auth_payload()))
         body = resp.get_json()

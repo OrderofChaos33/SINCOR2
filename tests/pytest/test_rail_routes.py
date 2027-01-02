@@ -493,13 +493,15 @@ def test_settle_non_pack_challenge_refused(rail_app, rail_env, mock_comms,
                                            monkeypatch):
     """A challenge for a non-pack resource must not provision a pack.
 
-    The stubbed receipt carries a valid SINC transfer for the agent_task
+    The stubbed receipt carries a valid USDC transfer for the agent_task
     resource, so on-chain verification SUCCEEDS — the refusal comes from
     the rail's pack-resource check, not from a verify failure.
+    (agent_task was SINC-denominated until the Dec 29, 2026 repricing;
+    it is now $0.50 USDC per Court's tier ruling.)
     """
     treasury = x402.get_resource("agent_task")["treasury"]
-    token_addr = pp.token_address("SINC")
-    amount_atomic = 100_000_000  # 1.0 SINC, 8 decimals
+    token_addr = pp.token_address("USDC")
+    amount_atomic = 500_000  # 0.50 USDC, 6 decimals
 
     def _fake_rpc(method, params, attempts=3):
         if method == "eth_getTransactionReceipt":

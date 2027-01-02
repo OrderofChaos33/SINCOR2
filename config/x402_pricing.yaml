@@ -1,34 +1,44 @@
-# x402 micropayment pricing — SINC on Base (8 decimals)
-# AXM agent tasks can use resource suffix _axm where noted in code.
+# x402 micropayment pricing — USDC on Base (6 decimals).
+# Court's Dec 7, 2026 decision: SINC is shut down; x402 payments are
+# USDC native. AXM remains the internal agent-to-agent ledger and is
+# never an x402 payment asset.
 
 defaults:
-  token: SINC
+  token: USDC
   treasury: "0x09E2891432827D8835d2E9b83B25e2a5ba9612Ac"
   chain_id: 8453
   challenge_ttl_seconds: 900
 
 resources:
+  # The four resources below were SINC-denominated (amount_sinc).
+  # Court ruled Dec 29, 2026 ("change to appropriate"): priced in
+  # USDC on the live trust-API catalog's tier logic — agent_task at
+  # the full-task tier (lead-lookup $0.50), bi_report_preview at the
+  # report tier (contract-screen $0.25), hook_status at the status
+  # check tier (sanctions-screen $0.01), content_draft at the intel
+  # tier (threat-intel $0.10). No SINC conversion rate was used.
   agent_task:
     label: "Single agent task invocation"
-    amount_sinc: 1.0
+    amount_usdc: 0.50
     description: "One billable agent call on the SINCOR platform"
 
   bi_report_preview:
     label: "BI report preview slice"
-    amount_sinc: 5.0
+    amount_usdc: 0.25
     description: "Preview section of a competitive intelligence report"
 
   hook_status:
     label: "Hook ladder status API"
-    amount_sinc: 0.1
+    amount_usdc: 0.01
     description: "Detailed hook order book snapshot"
 
   content_draft:
     label: "AI content draft (disclosed)"
-    amount_sinc: 2.0
+    amount_usdc: 0.10
     description: "One SEO/agent content draft from the content engine"
 
   healthcare-credential-check:
+    listed: false  # delisted 2027-01-01: under the $3,500 public floor (reversible)
     label: "Healthcare credential status check"
     token: USDC
     amount_usdc: 5.0
@@ -40,16 +50,19 @@ resources:
   # src/sincor2/rail_routes.py — the rail checkout route refuses to mint a
   # challenge when the two disagree (fail closed on price config drift).
   rail-pack-credentialing_launch:
+    listed: false  # delisted 2027-01-01: under the $3,500 public floor (reversible)
     label: "Credentialing Launch (B2B skill pack)"
     token: USDC
     amount_usdc: 297.0
     description: "B2B skill pack: Credentialing Launch — x402 USDC payment on Base"
   rail-pack-chroma_compliance:
+    listed: false  # delisted 2027-01-01: under the $3,500 public floor (reversible)
     label: "Compliance Operations (B2B skill pack)"
     token: USDC
     amount_usdc: 997.0
     description: "B2B skill pack: Compliance Operations — x402 USDC payment on Base"
   rail-pack-sadas_execution:
+    listed: false  # delisted 2027-01-01: under the $3,500 public floor (reversible)
     label: "SADAS Execution (B2B skill pack)"
     token: USDC
     amount_usdc: 2997.0
@@ -61,16 +74,19 @@ resources:
   # src/sincor2/rail_subscriptions.py — the subscription checkout refuses
   # to mint a challenge when the two disagree (fail closed on drift).
   rail-sub-starter:
+    listed: false  # delisted 2027-01-01: under the $3,500 public floor (reversible)
     label: "SINCOR Starter (subscription, 30 days)"
     token: USDC
     amount_usdc: 297.0
     description: "SINCOR Starter plan — one 30-day billing period, x402 USDC payment on Base"
   rail-sub-professional:
+    listed: false  # delisted 2027-01-01: under the $3,500 public floor (reversible)
     label: "SINCOR Professional (subscription, 30 days)"
     token: USDC
     amount_usdc: 997.0
     description: "SINCOR Professional plan — one 30-day billing period, x402 USDC payment on Base"
   rail-sub-enterprise:
+    listed: false  # delisted 2027-01-01: under the $3,500 public floor (reversible)
     label: "SINCOR Enterprise (subscription, 30 days)"
     token: USDC
     amount_usdc: 2997.0
@@ -81,21 +97,25 @@ resources:
   # src/sincor2/revenue_orchestrator.py — the rail checkout route refuses
   # to mint a challenge when the two disagree (fail closed on price drift).
   rail-pack-digital_bi_template_pack:
+    listed: false  # delisted 2027-01-01: under the $3,500 public floor (reversible)
     label: "Instant BI Template Pack (digital download)"
     token: USDC
     amount_usdc: 97.0
     description: "Digital pack: Instant BI Template Pack — x402 USDC payment on Base; token-gated download"
   rail-pack-digital_ai_agent_bundle:
+    listed: false  # delisted 2027-01-01: under the $3,500 public floor (reversible)
     label: "AI Agent Bundle (digital download)"
     token: USDC
     amount_usdc: 297.0
     description: "Digital pack: AI Agent Bundle — x402 USDC payment on Base; token-gated download"
   rail-pack-digital_growth_forecast:
+    listed: false  # delisted 2027-01-01: under the $3,500 public floor (reversible)
     label: "Growth Forecast Template (digital download)"
     token: USDC
     amount_usdc: 147.0
     description: "Digital pack: Growth Forecast Template — x402 USDC payment on Base; token-gated download"
   rail-pack-webbuilder_site:
+    listed: false  # delisted 2027-01-01: under the $3,500 public floor (reversible)
     label: "WebBuilder Site (B2B skill pack)"
     token: USDC
     amount_usdc: 497.0
@@ -105,6 +125,7 @@ resources:
     token: USDC
     amount_usdc: 3500.0
   rail-pack-venom_review:
+    listed: false  # delisted 2027-01-01: under the $3,500 public floor (reversible)
     label: "VENOM Payment Security Review (one agent payment flow)"
     token: USDC
     amount_usdc: 497.0
@@ -181,3 +202,37 @@ resources:
     token: USDC
     amount_usdc: 0.005
     description: "Single-read OFAC SDN sanctions screen for one wallet address on Base with x402 settlement. Use when you need a pre-transaction sanctions check on an unknown wallet."
+
+# ---------------------------------------------------------------------------
+# Trust-data API (src/sincor2/x402_trust_api.py) — the /api/x402 catalog.
+# SINGLE SOURCE for that surface: the discovery document, the 402
+# challenges and the Bazaar declarations all read their prices from
+# this section. Prices are the LIVE prices served in production
+# (Dec 29, 2026 audit). NOTE the standing divergence, flagged for
+# Court: the legacy bound-challenge skill flow above prices the same
+# two data reads lower (wallet-sanctions-screen $0.005,
+# kya-trust-score $0.015, anchored to published competitor points for
+# that flow). The module docstring records the two-surface pricing as
+# deliberate (BUILD-REPORT justification), so the legacy entries are
+# NOT repriced here; the trust-API surface resolves to the live
+# prices below.
+trust_api:
+  resources:
+    sanctions-screen:
+      amount_usdc: 0.01
+    kya-trust-score:
+      amount_usdc: 0.02
+    payment-verdict:
+      amount_usdc: 0.05
+    lead-lookup:
+      amount_usdc: 0.50
+    authorization-verify:
+      amount_usdc: 0.02
+    settlement-proof:
+      amount_usdc: 0.02
+    agent-standing:
+      amount_usdc: 0.02
+    contract-screen:
+      amount_usdc: 0.25
+    threat-intel:
+      amount_usdc: 0.10

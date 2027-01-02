@@ -178,8 +178,9 @@ class TestDiscovery:
         assert entry["path"] == "/api/x402/contracts/screen"
         assert entry["amount_atomic"] == "250000"
         assert entry["price_usdc"] == "0.25"
-        # The full-report stub stays honestly unavailable.
-        assert by_id["contract-security-report"]["available"] is False
+        # The full-report stub is unbacked, so it is excluded from
+        # the discoverable set entirely (Lane K2).
+        assert "contract-security-report" not in by_id
 
 
 class TestContractScreen:
@@ -187,7 +188,7 @@ class TestContractScreen:
             self, client, facilitator, fresh_snapshot, contract_code):
         resp = client.get(f"/api/x402/contracts/screen?address={CLEAN}")
         assert resp.status_code == 402
-        assert resp.get_json()["accepts"][0]["maxAmountRequired"] == "250000"
+        assert resp.get_json()["accepts"][0]["amount"] == "250000"
         assert facilitator.verify_calls == 0
         assert facilitator.settle_calls == 0
 

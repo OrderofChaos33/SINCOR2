@@ -18,20 +18,27 @@ checks over data this service actually has:
    ``block``.
 3. Authorization record (only when supplied) — verified with the
    REAL ``sincor2.onchain.fee_authorization`` machinery
-   (``AuthorizationRecord`` + ``verify_authorization`` for signature
-   quorum and the time window, ``check_plan_scope`` when the caller
-   supplies the plan fields it needs).
+   (``AuthorizationRecord`` + ``verify_with_policy`` for signature
+   quorum under the canonical EIP-712 scheme — legacy EIP-191 only
+   behind its environment fence — and the time window,
+   ``check_plan_scope`` when the caller supplies the plan fields it
+   needs), and its single-use / revocation state is read from the
+   REAL server-side SEAL registry
+   (``sincor2.onchain.seal_registry``).
 
 Honesty contract:
 
 - Every check reports its real status in ``checks``; a check that
   did not run says so (``not_checked`` / ``unknown`` /
   ``unverifiable``) and the reason is spelled out in ``reasons``.
-- Single-use status of a supplied authorization record is NEVER
-  claimed: no server-side consumed-record store is reachable from
-  this code path, so a supplied record is at best UNVERIFIABLE and
-  the verdict is at best ``hold`` — even when its signatures,
-  expiry and scope all verify.
+- Single-use status is claimed only when the registry actually
+  answered. A record the registry shows UNUSED and not revoked, with
+  signatures, expiry and scope verified, is ``verified`` and no
+  longer caps the verdict at ``hold``. A record the registry shows
+  CONSUMED (a replay) or REVOKED is a real risk hit and ``block``s.
+  When the registry is disabled or cannot be trusted, the record
+  falls back to the pre-registry honesty position: at best
+  UNVERIFIABLE, verdict at best ``hold``, with the reason stated.
 - ``verdict_id`` is a sha256 hash stamp over the canonical JSON of
   the input + ``issued_at``. It is an id, NOT a cryptographic
   signature: no server response-signing key exists in this flow.
@@ -52,6 +59,7 @@ import re
 from typing import Any, Dict, Optional, Tuple
 
 from sincor2 import kya_trust_score, sanctions_screen
+from sincor2.onchain.seal_registry import USE_DEFAULT_REGISTRY
 
 RESOURCE_ID = "payment-verdict"
 
@@ -63,8 +71,8 @@ RESOURCE_ID = "payment-verdict"
 _REASON_CODE_PRECEDENCE = (
     "SANCTIONS_HIT",        # block: OFAC SDN match on payer or payee
     "ACTIVE_RISK_FLAG",     # real hit: revoked payer identity, or a
-                            # supplied record that is invalid or
-                            # out of scope for this payment
+                            # supplied record that is invalid, out of
+                            # scope, consumed, or revoked
     "RECORD_EXPIRED",       # supplied record past its expires_at
     "RECORD_NOT_YET_VALID",  # supplied record before its not_before
     "UNREGISTERED_ENTITY",  # payer unknown to KYA: no data (hold)
@@ -110,6 +118,7 @@ def _check_authorization(
     auth: Any,
     *,
     payee_wallet: str,
+    registry: Any = USE_DEFAULT_REGISTRY,
 ) -> Tuple[str, list]:
     """Verify a supplied authorization record as far as server-side
     data allows. Returns (status, reasons).
@@ -117,16 +126,23 @@ def _check_authorization(
     Statuses: ``expired`` / ``not_yet_valid`` (window, checked
     against the server clock), ``invalid`` (construction or
     verification failed), ``out_of_scope`` (verified record,
-    payment outside its scope), ``unverifiable`` (signatures/expiry/scope checked as far as the
-    supplied fields allow, but single-use status cannot be checked —
-    no server-side record store is reachable from this code path).
-    Every non-``not_supplied`` outcome caps the verdict at ``hold``.
+    payment outside its scope), ``consumed`` / ``revoked`` (the
+    server-side registry's real answer: the record was already spent
+    or was revoked), ``verified`` (signatures, window, scope AND
+    registry state all pass), ``unverifiable`` (everything checkable
+    passed but single-use status could not be checked — the registry
+    is disabled or untrusted). ``verified`` is the only outcome that
+    does not hold the verdict; ``consumed`` / ``revoked`` block it.
     """
     from sincor2.onchain.fee_authorization import (
         AuthorizationError,
         AuthorizationRecord,
         check_plan_scope,
-        verify_authorization,
+        verify_with_policy,
+    )
+    from sincor2.onchain.seal_registry import (
+        SealRegistryError,
+        resolve_registry,
     )
 
     reasons: list = []
@@ -184,11 +200,17 @@ def _check_authorization(
 
     try:
         # Signature quorum, capability and the not_before/expires_at
-        # window — the module's own verifier, nothing reimplemented.
-        verify_authorization(record, list(signatures))
+        # window — the module's own policy verifier (EIP-712
+        # canonical, legacy EIP-191 only behind its fence), nothing
+        # reimplemented.
+        _, scheme_used = verify_with_policy(record, list(signatures))
     except AuthorizationError as exc:
         return "invalid", [
             f"authorization record verification failed: {exc}"]
+    if scheme_used != "eip712":
+        reasons.append(
+            "authorization record verified under the LEGACY EIP-191 "
+            "scheme (SEAL_ALLOW_LEGACY_EIP191 policy fallback)")
 
     # Scope against THIS payment, as far as the record's own fields
     # reach: the record's treasury is its authorized destination, so
@@ -224,27 +246,55 @@ def _check_authorization(
             "amount cap) not checked: the payment carries no "
             "chain/token plan fields for check_plan_scope")
 
-    # The hard honesty cap: verify_authorization proves the record
-    # is genuine and in-window, but NOT that it is unused. The only
-    # nonce journal in-repo is the caller-supplied ``used_nonces``
-    # set of authorized_dry_run — no server-side store is reachable
-    # from this serve path, so single-use is NOT checked and the
-    # record counts as unverifiable overall.
+    # Single-use / revocation: the server-side SEAL registry's real
+    # answer. A registry that is disabled or cannot be trusted keeps
+    # the pre-registry honesty position (unverifiable, reason stated);
+    # a registry that answers settles the question.
+    reg = resolve_registry(registry)
+    if reg is None:
+        reasons.append(
+            "single-use status not checked: the server-side SEAL "
+            "registry is disabled for this process, so the "
+            "authorization record counts as unverifiable")
+        return "unverifiable", reasons
+    try:
+        st = reg.status(record)
+    except SealRegistryError as exc:
+        reasons.append(
+            "single-use status not checked: the SEAL registry could "
+            f"not be trusted ({exc}), so the authorization record "
+            "counts as unverifiable")
+        return "unverifiable", reasons
+    if st["revocation"] == "revoked":
+        return "revoked", [
+            "authorization record is revoked in the SEAL registry"
+            + (f": {st['revoke_reason']}" if st["revoke_reason"]
+               else "")]
+    if st["single_use"] == "consumed":
+        return "consumed", [
+            "authorization record has already been consumed: a "
+            "single-use record cannot authorize a second payment"]
     reasons.append(
-        "single-use status not checked: no server-side record store "
-        "is reachable from this code path, so the authorization "
-        "record counts as unverifiable")
-    return "unverifiable", reasons
+        "single-use status checked against the server-side SEAL "
+        "registry: the record is unused and not revoked")
+    return "verified", reasons
 
 
 def serve_verdict(
     payload: Optional[Dict[str, Any]],
+    *,
+    registry: Any = USE_DEFAULT_REGISTRY,
 ) -> Tuple[int, Dict[str, Any]]:
     """Serve-path handler for the paid verdict resource.
 
     Returns (status, body). A 200 body is a computed verdict (the
     x402 layer may charge for it); 400/503 outcomes carry no answer
     and are never charged.
+
+    ``registry`` is forwarded to the authorization-record check: a
+    SealRegistry, a path, None (registry disabled — supplied records
+    stay unverifiable), or the default sentinel (resolve from
+    SEAL_REGISTRY_PATH / the default path).
     """
     payload = payload if isinstance(payload, dict) else {}
 
@@ -392,7 +442,7 @@ def serve_verdict(
         checks["authorization_record"] = "not_supplied"
     else:
         auth_status, auth_reasons = _check_authorization(
-            auth, payee_wallet=payee_wallet)
+            auth, payee_wallet=payee_wallet, registry=registry)
         checks["authorization_record"] = auth_status
         reasons.extend(auth_reasons)
         _AUTH_CODE = {
@@ -401,13 +451,22 @@ def serve_verdict(
             "invalid": "ACTIVE_RISK_FLAG",
             "out_of_scope": "ACTIVE_RISK_FLAG",
             "unverifiable": "RECORD_UNVERIFIABLE",
+            "consumed": "ACTIVE_RISK_FLAG",
+            "revoked": "ACTIVE_RISK_FLAG",
         }
         if auth_status in _AUTH_CODE:
             codes.append(_AUTH_CODE[auth_status])
-        # An authorization record never blocks on its own in v1 and
-        # never clears a hold: anything short of a fully verifiable
-        # record (impossible today — see single-use) caps at hold.
-        held = True
+        if auth_status in ("consumed", "revoked"):
+            # A record PROVEN spent or revoked is a real risk hit,
+            # not an unknown: it blocks. (v1 doctrine was "a record
+            # never blocks on its own" because no record could be
+            # fully verified; the registry changed what is provable.)
+            blocked = True
+        elif auth_status != "verified":
+            # Anything short of a fully verified record — signatures,
+            # window, scope AND registry state — caps at hold. A
+            # "verified" record neither holds nor blocks on its own.
+            held = True
 
     verdict = "block" if blocked else "hold" if held else "allow"
     # Structured reason code: the single highest-precedence code the
@@ -417,9 +476,15 @@ def serve_verdict(
     reason_code = next(
         (c for c in _REASON_CODE_PRECEDENCE if c in codes), None)
     if verdict == "allow":
-        reasons.append(
-            "all checks passed: both parties sanctions-clean, payer "
-            "KYA-registered, no authorization record supplied")
+        if auth is not None:
+            reasons.append(
+                "all checks passed: both parties sanctions-clean, "
+                "payer KYA-registered, authorization record supplied "
+                "and fully verified (signatures, scope, single-use)")
+        else:
+            reasons.append(
+                "all checks passed: both parties sanctions-clean, payer "
+                "KYA-registered, no authorization record supplied")
 
     issued_at = datetime.datetime.now(
         datetime.timezone.utc).isoformat()

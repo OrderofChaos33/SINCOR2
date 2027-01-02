@@ -187,7 +187,7 @@ class TestSettlementProof:
         resp = client.get(
             "/api/x402/settlements/proof?task_id=tsk_settled001")
         assert resp.status_code == 402
-        assert resp.get_json()["accepts"][0]["maxAmountRequired"] == "20000"
+        assert resp.get_json()["accepts"][0]["amount"] == "20000"
         assert facilitator.verify_calls == 0
         assert facilitator.settle_calls == 0
 

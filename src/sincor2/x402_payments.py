@@ -245,9 +245,16 @@ def get_resource(resource_id: str) -> dict[str, Any] | None:
 
 def list_resources() -> list[dict[str, Any]]:
     cfg = load_pricing()
+    raw = cfg.get("resources") or {}
     return [
         get_resource(rid)  # type: ignore
-        for rid in (cfg.get("resources") or {}).keys()
+        for rid in raw.keys()
+        # ``listed: false`` in the pricing config delists a resource from
+        # the public catalog (Court's $3,500 floor, applied 2027-01-01):
+        # the entry, its price parity data and its direct handlers stay
+        # intact — it simply is not served in the catalog listing.
+        if not (isinstance(raw.get(rid), dict)
+                and raw[rid].get("listed") is False)
     ]
 
 

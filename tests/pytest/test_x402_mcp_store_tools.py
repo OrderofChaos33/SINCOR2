@@ -254,9 +254,9 @@ class TestSanctionsRoundTrip:
         # 1. Unpaid: the HTTP 402 body verbatim, facilitator untouched.
         is_err, challenge = _call("sanctions_screen", {"address": CLEAN})
         assert is_err is True
-        assert challenge["x402Version"] == 1
-        assert challenge["accepts"][0]["maxAmountRequired"] == "10000"
-        assert challenge["accepts"][0]["resource"] == \
+        assert challenge["x402Version"] == 2
+        assert challenge["accepts"][0]["amount"] == "10000"
+        assert challenge["resource"]["url"] == \
             "/api/x402/sanctions-screen"
         assert facilitator.verify_calls == 0
         assert facilitator.settle_calls == 0
@@ -325,7 +325,7 @@ class TestVerdictRoundTrip:
             {"payer_wallet": WALLET, "payee_wallet": CLEAN,
              "amount": 125.0})
         assert is_err is True
-        assert challenge["accepts"][0]["maxAmountRequired"] == "50000"
+        assert challenge["accepts"][0]["amount"] == "50000"
         assert facilitator.settle_calls == 0
 
     def test_paid_allow_for_registered_clean_payer(

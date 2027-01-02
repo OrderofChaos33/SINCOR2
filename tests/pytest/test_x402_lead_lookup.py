@@ -161,14 +161,14 @@ class TestLeadLookup:
         resp = client.get("/api/x402/leads/lookup?q=meridian")
         assert resp.status_code == 402
         body = resp.get_json()
-        assert body["x402Version"] == 1
+        assert body["x402Version"] == 2
         (accepts,) = body["accepts"]
         assert accepts["scheme"] == "exact"
-        assert accepts["network"] == "base"
-        assert accepts["maxAmountRequired"] == "500000"
+        assert accepts["network"] == "eip155:8453"
+        assert accepts["amount"] == "500000"
         assert accepts["asset"] == USDC_BASE
         assert accepts["payTo"] == PAY_TO
-        assert accepts["resource"] == "/api/x402/leads/lookup"
+        assert body["resource"]["url"] == "/api/x402/leads/lookup"
         assert facilitator.verify_calls == 0
         assert facilitator.settle_calls == 0
 

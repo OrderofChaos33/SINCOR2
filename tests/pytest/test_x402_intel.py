@@ -142,7 +142,7 @@ class TestIntel:
             self, client, facilitator, fixture_snapshot):
         resp = client.get("/api/x402/intel")
         assert resp.status_code == 402
-        assert resp.get_json()["accepts"][0]["maxAmountRequired"] == "100000"
+        assert resp.get_json()["accepts"][0]["amount"] == "100000"
         assert facilitator.verify_calls == 0
         assert facilitator.settle_calls == 0
 

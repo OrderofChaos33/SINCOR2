@@ -224,7 +224,7 @@ class TestDiscovery:
         resp = client.get("/api/x402")
         assert resp.status_code == 200
         doc = resp.get_json()
-        assert doc["x402Version"] == 1
+        assert doc["x402Version"] == 2
         assert doc["network"] == "base"
         assert doc["asset"] == USDC_BASE
         assert doc["payTo"] == PAY_TO
@@ -247,8 +247,10 @@ class TestDiscovery:
         assert kya["price_usdc"] == "0.02"
         assert "KYA registry" in kya["backed_by"]
 
-        report = by_id["contract-security-report"]
-        assert report["available"] is False
+        # contract-security-report is deliberately NOT in the
+        # discoverable set: it has no backing analyzer, and an
+        # unbacked entry would fail Bazaar schema validation.
+        assert "contract-security-report" not in by_id
 
 
 # ---------------------------------------------------------------------------
@@ -261,13 +263,32 @@ class TestSanctionsScreen:
         resp = client.get(f"/api/x402/sanctions-screen?address={CLEAN}")
         assert resp.status_code == 402
         body = resp.get_json()
-        assert body["x402Version"] == 1
+        # v2 is the default challenge shape (Bazaar's version).
+        assert body["x402Version"] == 2
         (accepts,) = body["accepts"]
         assert accepts["scheme"] == "exact"
-        assert accepts["network"] == "base"
-        assert accepts["maxAmountRequired"] == "10000"
+        assert accepts["network"] == "eip155:8453"
+        assert accepts["amount"] == "10000"
         assert accepts["asset"] == USDC_BASE
         assert accepts["payTo"] == PAY_TO
+        assert body["resource"]["url"] == "/api/x402/sanctions-screen"
+        assert "bazaar" in body["extensions"]
+        assert resp.headers.get("PAYMENT-REQUIRED")
+        assert facilitator.verify_calls == 0
+        assert facilitator.settle_calls == 0
+
+    def test_unpaid_call_v1_shape_on_request(self, client, facilitator,
+                                             fresh_snapshot):
+        # Legacy clients keep working: ask for v1, get the v1 body.
+        resp = client.get(
+            f"/api/x402/sanctions-screen?address={CLEAN}",
+            headers={"X-X402-Version": "1"})
+        assert resp.status_code == 402
+        body = resp.get_json()
+        assert body["x402Version"] == 1
+        (accepts,) = body["accepts"]
+        assert accepts["network"] == "base"
+        assert accepts["maxAmountRequired"] == "10000"
         assert facilitator.verify_calls == 0
         assert facilitator.settle_calls == 0
 

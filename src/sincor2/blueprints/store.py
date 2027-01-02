@@ -61,7 +61,7 @@ def _view(product: dict) -> dict:
         view["price_display"] = f"${view['price_usd']}"
         view["price_qualifier"] = "USD · one-time"
     # Numeric price for the Product JSON-LD, derived from the price
-    # string the page itself prints ("$9,500", "$112,000/yr"). Only a
+    # string the page itself prints ("$12,500", "$112,000/yr"). Only a
     # plain dollar figure qualifies; anything else (including every
     # price-hidden product) gets no Offer price at all.
     view["schema_price"] = None
@@ -102,7 +102,34 @@ def store_index():
     ordered = [c for c in CATEGORY_ORDER if c in by_category]
     ordered += sorted(c for c in by_category if c not in CATEGORY_ORDER)
     groups = [{"category": c, "products": by_category[c]} for c in ordered]
-    return render_template("store_index.html", groups=groups, products=views)
+    return render_template(
+        "store_index.html", groups=groups, products=views,
+        x402_resources=_x402_store_resources())
+
+
+def _x402_store_resources() -> list[dict]:
+    """The pay-per-call x402 APIs for the store's agent section.
+
+    Read from the trust API's own discovery document (whose prices
+    come from config/x402_pricing.yaml), so the store can never
+    quote a price the endpoint would not charge. Fail-soft: any
+    error yields an empty section, never a broken store page.
+    """
+    try:
+        from sincor2.x402_trust_api import DEFAULT_PAY_TO, discovery_document
+        doc = discovery_document(DEFAULT_PAY_TO)
+        return [
+            {
+                "id": r["id"],
+                "method": r["method"],
+                "path": r["path"],
+                "description": r["description"],
+                "price_usdc": r["price_usdc"],
+            }
+            for r in doc.get("resources", [])
+        ]
+    except Exception:
+        return []
 
 
 @store_bp.get("/store/<slug>")

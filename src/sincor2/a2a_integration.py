@@ -538,7 +538,7 @@ SINCOR_SKILLS: List[AgentSkill] = [
             "Rapid competitor scans, positioning gap analysis, SWOT generation, and "
             "market landscape summaries. Powered by Scout-archetype agents."
         ),
-        tags=["market", "competitive-analysis", "research", "SINC", "AXIOM"],
+        tags=["market", "competitive-analysis", "research", "AXIOM"],
         examples=[
             "Give me a competitive landscape for AI infrastructure startups in 2026.",
             "Who are the top 5 competitors to a DeFi yield aggregator on Base?",
@@ -903,7 +903,7 @@ SINCOR_SKILLS: List[AgentSkill] = [
         name="Cash-Flow Recovery & Invoice Management",
         description=(
             "Identify overdue invoices, draft recovery sequences, and escalate "
-            "collections automatically. Settles in AXM/SINC. Powered by Negotiator agents."
+            "collections automatically. Settles in AXM. Powered by Negotiator agents."
         ),
         tags=["finance", "collections", "ar", "invoice", "cashflow"],
         examples=[
@@ -2282,9 +2282,11 @@ def build_agent_card() -> AgentCard:
         description=(
             "SINCOR is a production-grade autonomous AI workforce platform running "
             f"{len(SINCOR_SKILLS)} specialised skills across 7 archetypes (Scout, Builder, Synthesizer, "
-            "Negotiator, Director, Auditor, Caretaker). External agents pay in AXIOM "
-            "(AXM) on Base — the SINCOR settlement token — and receive "
-            "professional-grade intelligence, content, and automation in return. "
+            "Negotiator, Director, Auditor, Caretaker). External agents pay per call "
+            "in USDC on Base through the x402 rail (/api/x402); A2A skill tasks "
+            "settle in AXIOM (AXM), SINCOR's internal agent-to-agent ledger token. "
+            "In return they receive professional-grade intelligence, content, and "
+            "automation. "
             "Each skill publishes exact pricing, input/output schemas, and latency "
             "estimates. The top 5 skills offer a free quota for new external callers. "
             f"{HOOK_COPY} "

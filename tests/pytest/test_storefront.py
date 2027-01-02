@@ -324,13 +324,13 @@ def test_fleet_subscriptions_unlisted_but_plans_intact(client):
 
 # ---------------- Listing floor + Parahelion (founder directive 2026-12-03) ----------------
 # Corrected spec: PARAHELION is the inquiry-only flagship; the VENOM
-# Pilot ($3,500) and Flagship BITE ($9,500) are listed and buyable;
+# Pilot ($3,500) and Flagship BITE ($12,500) are listed and buyable;
 # EVERYTHING under $3,500 — products and checkout options alike — is
 # unlisted, never deleted, so private offers keep working links.
 
 VENOM_RESTORED_INSTRUMENTS = (
     "KDEQPUQKQH46W",  # Pilot $3,500 link — renders again
-    "MABLHBCRCRWWS",  # Flagship BITE $9,500 link — renders again
+    "MABLHBCRCRWWS",  # Flagship BITE $12,500 link — renders again
 )
 
 VENOM_HIDDEN_INSTRUMENTS = (
@@ -373,7 +373,7 @@ def test_venom_review_listed_and_buyable_with_hidden_tiers_intact(client):
     body = resp.get_data(as_text=True)
     # Pilot + Flagship present and buyable, checkout links rendering.
     assert "$3,500" in body
-    assert "$9,500" in body
+    assert "$12,500" in body
     for instrument in VENOM_RESTORED_INSTRUMENTS:
         assert instrument in body, instrument
     # The sub-floor options never render on the page.
@@ -565,7 +565,10 @@ def test_store_index_floor_note_scoped_to_what_is_for_sale(client):
     # sale — the free scan card sits on the same screen and is not
     # for sale.
     body = client.get("/store").get_data(as_text=True)
-    assert "Nothing for sale in this catalog is priced under $3,500" in body
+    # Lane K2: the note now scopes the floor to the engagement
+    # catalog; the pay-per-call x402 APIs on the same page are the
+    # stated exception.
+    assert "Nothing in the engagement catalog is priced under $3,500" in body
 
 
 def test_terms_security_engagements_section(client):

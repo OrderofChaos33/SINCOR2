@@ -8,25 +8,42 @@ expiry and — when the caller supplies expectations — plan scope,
 each reported individually.
 
 Checks are computed with the REAL primitives of
-``sincor2.onchain.fee_authorization`` (``_recover_signer`` for the
-signature check, ``check_plan_scope`` for scope); nothing is
+``sincor2.onchain.fee_authorization`` (``attribute_signatures`` for
+the signature check, ``check_plan_scope`` for scope); nothing is
 reimplemented here.
 
-Honesty contract — single-use / revocation:
+Signature scheme — EIP-712 canonical, EIP-191 fenced:
 
-- ``fee_authorization`` has NO server-side consumed-nonce or
-  revocation store reachable from this code path. Its only replay
-  protection is the caller-supplied ``used_nonces`` set that
-  ``authorized_dry_run`` requires its caller to pass in and persist
-  itself (fee_authorization.py: ``used_nonces: Set[str]`` parameter,
-  journaled in-memory by that call). There is no revocation list,
-  registry, or query function anywhere in the module.
-- Therefore this endpoint NEVER reports a single-use or revocation
-  pass it did not perform: ``single_use`` and ``revocation`` are
-  ``"not_checked"``, ``store_status`` is ``"not_checked"``, and the
-  reason is stated in the response. A record can verify as
-  cryptographically valid while its single-use/revocation status is
-  simply unknown to this server.
+- Signatures are attributed under the canonical EIP-712 typed-data
+  scheme (the SEAL domain; see fee_authorization).  Smart-account
+  approvers are supported through EIP-1271 when an RPC endpoint is
+  configured (``SEAL_RPC_URL``); the response's ``signature_scheme``
+  field names the scheme that actually verified.
+- The legacy EIP-191 scheme is attempted ONLY when EIP-712
+  attribution falls short AND ``SEAL_ALLOW_LEGACY_EIP191`` explicitly
+  opens the fence; a legacy verification is reported as
+  ``"eip191-legacy"`` in the response, never silently.
+
+Single-use / revocation — checked against the server-side registry:
+
+- ``sincor2.onchain.seal_registry`` is the server-side consumed-nonce
+  and revocation store.  When a registry is configured (the default:
+  ``SEAL_REGISTRY_PATH``, else ``~/.sincor/seal-registry.json``),
+  ``single_use`` reports ``"unused"`` / ``"consumed"`` and
+  ``revocation`` reports ``"not_revoked"`` / ``"revoked"`` from the
+  store, ``store_status`` is ``"checked"``, and a consumed or revoked
+  record is NOT valid however good its signatures are.
+- A plain verification does not burn the record.  A caller presenting
+  the record to SPEND it passes ``"consume": true``: when every other
+  check passes, the record is consumed atomically in the registry
+  (``consumed_now`` in the response), and any later presentation —
+  consume or not — reports it consumed and invalid.
+- ``not_checked`` survives only as the honest degraded mode: when the
+  store is explicitly disabled (``SEAL_REGISTRY_PATH=off``, or a
+  caller injecting ``registry=None``), the endpoint says so and
+  states the reason, exactly as it did before the store existed.
+- A registry that exists but cannot be trusted (corrupt file) fails
+  closed: 503, uncharged, no verdict.
 
 Charge semantics are the caller's (the x402 ``_paid`` helper): a
 malformed record is a 400 and is never charged; a well-formed record
@@ -36,26 +53,38 @@ verdict is the product.
 
 from __future__ import annotations
 
+import logging
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from sincor2.onchain.fee_authorization import (
     FEE_CONVERSION_CAPABILITY,
+    SCHEME_EIP191_LEGACY,
+    SCHEME_EIP712,
     AuthorizationError,
     AuthorizationRecord,
-    _recover_signer,
+    _parse_signature,
+    attribute_signatures,
     check_plan_scope,
+    legacy_eip191_allowed,
 )
+from sincor2.onchain.seal_eip1271 import checker_from_env
+from sincor2.onchain.seal_registry import (
+    USE_DEFAULT_REGISTRY,
+    SealRegistryError,
+    resolve_registry,
+)
+
+logger = logging.getLogger("sincor.x402.authorize_verify")
 
 RESOURCE_ID = "authorization-verify"
 
 STORE_STATUS = "not_checked"
 STORE_REASON = (
-    "single-use/revocation status was not checked: no server-side "
-    "consumed-nonce or revocation store is accessible from this code "
-    "path (fee_authorization's only replay protection is the "
-    "caller-supplied used_nonces set passed to authorized_dry_run; "
-    "there is no revocation store in the module)"
+    "single-use/revocation status was not checked: the server-side "
+    "SEAL registry is disabled for this process "
+    "(SEAL_REGISTRY_PATH=off), so no consumed-nonce or revocation "
+    "store was consulted"
 )
 
 _RECORD_FIELDS = (
@@ -81,8 +110,16 @@ def _parse_record(payload: Dict[str, Any]):
     Returns (record, signatures, error_response). Exactly the
     canonical_dict() shape is accepted, plus a ``signatures`` list
     (inside the record object, or top-level beside it). Any missing
-    field, bad type, bad address, or unparseable signature is a
+    field, bad type, bad address, or non-hex signature is a
     malformed record (400, uncharged) — never a verdict.
+
+    Signatures are NOT required to be 65-byte ECDSA at this layer:
+    an EIP-1271 contract signature is arbitrary bytes whose validity
+    only the approver contract can judge. The serve path restores
+    the 65-byte malformed line when no EIP-1271 checker is
+    configured (nothing shorter could ever attribute there). A
+    well-formed hex signature that attributes to no approver is the
+    "invalid" verdict below.
     """
     if not isinstance(payload, dict):
         return None, None, _malformed("payload must be a JSON object")
@@ -119,13 +156,9 @@ def _parse_record(payload: Dict[str, Any]):
     except (AuthorizationError, TypeError, ValueError, AttributeError) as exc:
         return None, None, _malformed(f"record rejected: {exc}")
 
-    # Unparseable signatures are malformed, not a verdict: every
-    # signature must at least recover SOME signer over this record's
-    # hash. (A recoverable signature from a non-approver, or one made
-    # over a different record, is the "invalid" verdict below.)
     for sig in signatures:
         try:
-            _recover_signer(record.auth_hash(), sig)
+            _parse_signature(sig)
         except AuthorizationError as exc:
             return None, None, _malformed(f"unparseable signature: {exc}")
     return record, signatures, None
@@ -190,16 +223,55 @@ def _scope_check(record: AuthorizationRecord,
     return "mismatch" if mismatch else "match"
 
 
+def _attribute(record: AuthorizationRecord,
+               signatures: List[str],
+               checker) -> Tuple[set, str]:
+    """Attribute signatures to approvers under the endpoint's scheme
+    policy. Returns (approver_signers, scheme_that_verified).
+
+    EIP-712 first. The legacy EIP-191 attribution is computed ONLY
+    when EIP-712 falls short of quorum AND the legacy fence is open,
+    and it is used only when it attributes strictly more approvers —
+    a legacy success is always reported as "eip191-legacy"."""
+    approvers = set(record.approvers)
+    eip_signers = attribute_signatures(
+        record, signatures, scheme=SCHEME_EIP712,
+        is_valid_signature=checker) & approvers
+    if len(eip_signers) >= record.quorum:
+        return eip_signers, SCHEME_EIP712
+    if legacy_eip191_allowed():
+        try:
+            legacy_signers = attribute_signatures(
+                record, signatures, scheme=SCHEME_EIP191_LEGACY) & approvers
+        except AuthorizationError:
+            legacy_signers = set()
+        if len(legacy_signers) > len(eip_signers):
+            logger.warning(
+                "authorization %s attributed under LEGACY EIP-191 "
+                "policy", record.auth_hash_hex()[:18])
+            return legacy_signers, SCHEME_EIP191_LEGACY
+    return eip_signers, SCHEME_EIP712
+
+
 def serve_authorize_verify(
     payload: Optional[Dict[str, Any]],
     *,
     now: Optional[int] = None,
+    registry: Any = USE_DEFAULT_REGISTRY,
+    is_valid_signature=None,
 ) -> Tuple[int, Dict[str, Any]]:
     """Serve-path handler for the paid authorization-verify resource.
 
     Malformed input -> (400, ...) and the caller never charges.
     A well-formed record -> (200, verdict) even when the verdict is
     invalid/expired/scope-mismatched: the verdict is the answer.
+    A registry that cannot be trusted -> (503, ...), uncharged.
+
+    ``registry``: a SealRegistry, a path, None (store disabled — the
+    honest not_checked mode), or the default sentinel (resolve from
+    SEAL_REGISTRY_PATH / the default path). ``is_valid_signature``
+    injects an EIP-1271 checker; by default one is built from
+    SEAL_RPC_URL when that is configured.
     """
     record, signatures, error = _parse_record(payload or {})
     if error is not None:
@@ -208,11 +280,23 @@ def serve_authorize_verify(
     now = int(now if now is not None else time.time())
     reasons: List[str] = []
 
-    # 1. Signature: recover each signer over the record hash with the
-    # module's own primitive; valid iff at least `quorum` DISTINCT
-    # approvers signed (verify_authorization's quorum rule).
-    signers = {_recover_signer(record.auth_hash(), s) for s in signatures}
-    approver_signers = signers & set(record.approvers)
+    # 1. Signature: attribute each signature to an approver under the
+    # scheme policy (EIP-712 canonical; EIP-1271 for smart accounts;
+    # legacy EIP-191 only behind its fence). Valid iff at least
+    # `quorum` DISTINCT approvers are attributed.
+    checker = (is_valid_signature if is_valid_signature is not None
+               else checker_from_env())
+    if checker is None:
+        # With no EIP-1271 checker configured, nothing but a 65-byte
+        # ECDSA signature can ever attribute — anything shorter is
+        # malformed, not a verdict (the pre-1271 line, preserved).
+        for sig in signatures:
+            if len(_parse_signature(sig)) != 65:
+                return _malformed(
+                    "signature must be 65 bytes when no EIP-1271 "
+                    "checker is configured to judge a contract "
+                    "signature")
+    approver_signers, scheme_used = _attribute(record, signatures, checker)
     signature_ok = len(approver_signers) >= record.quorum
     if not signature_ok:
         reasons.append(
@@ -238,16 +322,65 @@ def serve_authorize_verify(
     # 3. Scope: only when the caller supplied expectations.
     scope = _scope_check(record, (payload or {}).get("expected"), reasons)
 
-    # 4. Single-use / revocation: NOT CHECKED — no server-side store
-    # exists to check against (see module docstring). Never a pass.
-    reasons.append(STORE_REASON)
-
-    valid = bool(
+    base_valid = bool(
         signature_ok
         and record.capability == FEE_CONVERSION_CAPABILITY
         and expiry == "valid"
         and scope in ("match", "not_requested")
     )
+
+    # 4. Single-use / revocation: checked against the server-side
+    # registry when one is configured. A record the registry shows
+    # consumed or revoked is not valid. Consumption happens only on
+    # an explicit "consume": true presentation AND only when every
+    # other check passed — a failed verification never burns a record.
+    reg = resolve_registry(registry)
+    consumed_now = False
+    if reg is None:
+        single_use = STORE_STATUS
+        revocation = STORE_STATUS
+        store_status = STORE_STATUS
+        store_reason = STORE_REASON
+        reasons.append(STORE_REASON)
+        store_ok = True  # unknown, as before: never a claimed pass
+        valid = base_valid
+    else:
+        try:
+            st = reg.status(record)
+        except SealRegistryError as exc:
+            return 503, {
+                "ok": False,
+                "error": "registry_unavailable",
+                "detail": (f"the SEAL registry could not be trusted, "
+                           f"so no verdict was computed: {exc}"),
+                "resource": RESOURCE_ID,
+            }
+        store_status = "checked"
+        store_reason = (
+            "single-use/revocation checked against the server-side "
+            f"SEAL registry ({reg.path})")
+        single_use = st["single_use"]
+        revocation = st["revocation"]
+        store_ok = single_use == "unused" and revocation != "revoked"
+        if revocation == "revoked":
+            reasons.append(
+                "authorization revoked"
+                + (f": {st['revoke_reason']}" if st["revoke_reason"]
+                   else ""))
+        if single_use == "consumed":
+            reasons.append(
+                "authorization already consumed: a single-use record "
+                "cannot be presented twice")
+        if (payload or {}).get("consume") and base_valid and store_ok:
+            try:
+                reg.consume(record, actor="authorization-verify")
+                consumed_now = True
+                single_use = "consumed"
+            except AuthorizationError as exc:
+                store_ok = False
+                reasons.append(f"consumption refused: {exc}")
+        valid = base_valid and store_ok
+
     return 200, {
         "ok": True,
         "resource": RESOURCE_ID,
@@ -256,11 +389,16 @@ def serve_authorize_verify(
             "signature": "valid" if signature_ok else "invalid",
             "expiry": expiry,
             "scope": scope,
-            "single_use": STORE_STATUS,
-            "revocation": STORE_STATUS,
+            "single_use": single_use,
+            "revocation": revocation,
         },
-        "store_status": STORE_STATUS,
-        "store_reason": STORE_REASON,
+        "signature_scheme": (
+            "eip191-legacy" if scheme_used == SCHEME_EIP191_LEGACY
+            else SCHEME_EIP712),
+        "consumed_now": consumed_now,
+        "store_status": store_status,
+        "store_reason": store_reason,
         "authorization_hash": record.auth_hash_hex(),
+        "record_id": record.record_id(),
         "reasons": reasons,
     }

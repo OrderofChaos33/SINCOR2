@@ -443,15 +443,16 @@ def test_ofac_real_snapshot_sanctioned_wallet_refused(env, monkeypatch):
 
 
 def test_small_skill_serve_not_subject_to_finality_wait(env):
-    """Scoping pin: a per-call skill resource (agent_task, 1 SINC)
-    fulfills at 1 confirmation — the 12-block wait and OFAC gate apply
-    only to rail-pack-*/rail-sub-* high-value settlements."""
+    """Scoping pin: a per-call skill resource (agent_task, $0.50 USDC
+    since the Dec 29, 2026 repricing; previously 1 SINC) fulfills at
+    1 confirmation — the 12-block wait and OFAC gate apply only to
+    rail-pack-*/rail-sub-* high-value settlements."""
     assert x402.is_high_value_rail_resource("agent_task") is False
     assert x402.is_high_value_rail_resource(
         "rail-pack-credentialing_launch") is True
     assert x402.is_high_value_rail_resource("rail-sub-starter") is True
 
-    env["chain"].register(TX_C, PAYER, 100_000_000, token="SINC",
+    env["chain"].register(TX_C, PAYER, 500_000, token="USDC",
                            block=100)
     env["chain"].head = 100  # 1 confirmation
     ch = x402.create_challenge("agent_task")
