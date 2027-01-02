@@ -138,6 +138,28 @@ def _start_ofac_auto_refresh() -> None:
         logger.warning("[boot] OFAC auto-refresh not started: %s", _safe_error(exc))
 
 
+def _start_seal_keystore_bootstrap() -> None:
+    """Provision the production SEAL keystore on first boot.
+
+    Mirrors _start_ofac_auto_refresh: fully isolated — any failure is
+    logged and swallowed so it can never break app boot. Active only
+    when SEAL_KEYSTORE_INIT=generate (set on the production service for
+    the 2027-01-01 EIP-712 cutover): creates the keystore at
+    SEAL_KEYSTORE_PATH on the persistent volume and generates the
+    server-side signing key inside it, on this machine. An existing
+    keystore is never touched, and no key material or passphrase is
+    ever logged.
+    """
+    try:
+        from sincor2.onchain.seal_keystore import ensure_keystore_from_env
+
+        status = ensure_keystore_from_env()
+        if status != "disabled":
+            logger.info("[boot] SEAL keystore bootstrap: %s", status)
+    except Exception as exc:
+        logger.warning("[boot] SEAL keystore bootstrap failed: %s", _safe_error(exc))
+
+
 def start_background_load() -> None:
     """Idempotent. Called from gunicorn post_worker_init and on first request."""
     global _thread_started
@@ -148,6 +170,7 @@ def start_background_load() -> None:
         thread = threading.Thread(target=_load_loop, name="sincor2-boot", daemon=True)
         thread.start()
     _start_ofac_auto_refresh()
+    _start_seal_keystore_bootstrap()
 
 
 def _build_stamp() -> dict:

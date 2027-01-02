@@ -134,3 +134,54 @@ def test_default_keystore_path_is_outside_the_repo():
     default = Path(default_keystore_path()).expanduser()
     assert repo_root not in default.parents
     assert str(default).startswith(str(Path.home()))
+
+
+# --- boot-time production provisioning (ensure_keystore_from_env) ----------
+
+from sincor2.onchain.seal_keystore import (  # noqa: E402
+    PRODUCTION_KEY_LABEL,
+    ensure_keystore_from_env,
+)
+
+
+def _provision_env(monkeypatch, tmp_path, **overrides):
+    env = {
+        "SEAL_KEYSTORE_INIT": "generate",
+        "SEAL_KEYSTORE_PATH": str(tmp_path / "seal-keystore.json"),
+        "SEAL_KEYSTORE_PASSPHRASE": PASSPHRASE,
+    }
+    env.update(overrides)
+    for name in ("SEAL_KEYSTORE_INIT", "SEAL_KEYSTORE_PATH",
+                 "SEAL_KEYSTORE_PASSPHRASE"):
+        if env.get(name) is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, env[name])
+    return env
+
+
+def test_ensure_keystore_disabled_without_init_flag(monkeypatch, tmp_path):
+    _provision_env(monkeypatch, tmp_path, SEAL_KEYSTORE_INIT=None)
+    assert ensure_keystore_from_env() == "disabled"
+    assert not (tmp_path / "seal-keystore.json").exists()
+
+
+def test_ensure_keystore_creates_and_generates_server_key(monkeypatch, tmp_path):
+    _provision_env(monkeypatch, tmp_path)
+    assert ensure_keystore_from_env() == "created"
+    ks = SealKeystore.open(str(tmp_path / "seal-keystore.json"))
+    labels = ks.labels()
+    assert PRODUCTION_KEY_LABEL in labels
+    assert labels[PRODUCTION_KEY_LABEL].startswith("0x")
+    mode = stat.S_IMODE(os.stat(tmp_path / "seal-keystore.json").st_mode)
+    assert mode == 0o600
+    # Second boot: the existing keystore is never touched.
+    assert ensure_keystore_from_env() == "exists"
+    assert SealKeystore.open(str(tmp_path / "seal-keystore.json")).labels() == labels
+
+
+def test_ensure_keystore_refuses_without_passphrase(monkeypatch, tmp_path):
+    _provision_env(monkeypatch, tmp_path, SEAL_KEYSTORE_PASSPHRASE=None)
+    with pytest.raises(SealKeystoreError, match="refusing"):
+        ensure_keystore_from_env()
+    assert not (tmp_path / "seal-keystore.json").exists()
