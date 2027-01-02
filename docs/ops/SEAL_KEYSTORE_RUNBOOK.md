@@ -149,3 +149,15 @@ confirming the live endpoints report `eip712` first.
    production and confirm the SEAL items read NO-DRIFT.
 7. Decide the legacy-fence sunset (section 6) once no pre-cutover
    records remain in flight.
+
+## Production cutover record
+
+- 2027-01-01 (Court's order, "Complete fix the right way"): main was
+  restored to the cb59c9aa lineage with this SEAL fix and Lane K2
+  merged; production variables set: SEAL_REGISTRY_PATH and
+  SEAL_KEYSTORE_PATH on the persistent volume (/data),
+  SEAL_KEYSTORE_PASSPHRASE (Railway variable only), SEAL_KEYSTORE_INIT
+  =generate (first boot creates the keystore and the seal-server key
+  on the volume), SEAL_RPC_URL copied from the existing Alchemy
+  endpoint variable. LIVENESS_COHORT_WALLETS corrected to the runner's
+  six cohort addresses in the same pass.

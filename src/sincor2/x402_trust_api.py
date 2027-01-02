@@ -649,11 +649,13 @@ _RESOURCES: Tuple[Dict[str, Any], ...] = (
             "screen (fail-closed past 48h — a stale snapshot "
             "answers 503 and is never charged), the SINCOR KYA "
             "registry, and the fee-authorization verifier "
-            "(sincor2.onchain.fee_authorization). Single-use status "
-            "of a supplied authorization record is NOT checked — "
-            "no server-side record store exists — so a supplied "
-            "record caps the verdict at hold and the response "
-            "says so."),
+            "(sincor2.onchain.fee_authorization). Single-use and "
+            "revocation status of a supplied authorization record "
+            "is checked against the server-side SEAL registry "
+            "(sincor2.onchain.seal_registry) whenever one is "
+            "configured; only with no registry configured does a "
+            "supplied record cap the verdict at hold, reported as "
+            "not_checked in the response."),
     },
     {
         "id": "lead-lookup",

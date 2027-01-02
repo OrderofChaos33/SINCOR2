@@ -28,18 +28,39 @@ PRICE_FLOOR = 3500.0
 
 
 def _get(url: str, timeout: int = 20):
-    """(status, text) for a plain GET; status None on transport error."""
-    req = urllib.request.Request(url, headers={"User-Agent": "seal-drift-check/1"})
+    """(status, text) for a plain GET; status None on transport error.
+
+    Prefers ``requests`` when importable: on the production network
+    path (Cloudflare -> Railway), stdlib http.client reads are
+    truncated mid-body (IncompleteRead) while urllib3 reads complete.
+    The urllib fallback retries transport failures before giving up,
+    and a truncated body is never treated as content.
+    """
+    headers = {"User-Agent": "seal-drift-check/1"}
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return resp.status, resp.read().decode("utf-8", "replace")
-    except urllib.error.HTTPError as exc:
+        import requests  # type: ignore
+    except Exception:
+        requests = None
+    if requests is not None:
         try:
-            return exc.code, exc.read().decode("utf-8", "replace")
-        except Exception:
-            return exc.code, ""
-    except Exception as exc:  # transport failure: report, never guess
-        return None, f"{type(exc).__name__}: {exc}"
+            resp = requests.get(url, headers=headers, timeout=timeout)
+            return resp.status_code, resp.text
+        except Exception as exc:
+            return None, f"{type(exc).__name__}: {exc}"
+    last_exc: Exception | None = None
+    for _attempt in range(3):
+        req = urllib.request.Request(url, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return resp.status, resp.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as exc:
+            try:
+                return exc.code, exc.read().decode("utf-8", "replace")
+            except Exception:
+                return exc.code, ""
+        except Exception as exc:  # transport failure: retry, then report
+            last_exc = exc
+    return None, f"{type(last_exc).__name__}: {last_exc}"
 
 
 def check_tree_scheme() -> tuple:
