@@ -1041,6 +1041,19 @@ def mount(app: Flask) -> bool:
     except Exception as err:
         logger.warning("[KYA] blueprint skipped: %s", err)
     try:
+        # Operator tombstone pardons run BEFORE the seeds: a cohort wallet
+        # ghost-tombstoned during an outage cascade otherwise refuses its
+        # own corrected registration (the 2027-01-01 liveness lockout).
+        from sincor2.kya_registry import apply_env_tombstone_pardons
+
+        lifted = apply_env_tombstone_pardons()
+        if lifted:
+            logger.warning(
+                "[KYA] Operator tombstone pardons applied at boot: %s",
+                ",".join(sorted({str(e.get("wallet") or "") for e in lifted})))
+    except Exception as err:
+        logger.warning("[KYA] Tombstone pardon pass skipped: %s", err)
+    try:
         ensure_platform_agent()
     except Exception as err:
         logger.warning("[A2A] Platform agent seed skipped: %s", err)

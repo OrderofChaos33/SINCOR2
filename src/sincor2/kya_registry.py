@@ -104,6 +104,10 @@ _STORE: Dict[str, Dict[str, Any]] = {}
 _BY_AGENT: Dict[str, str] = {}
 _BY_CARD: Dict[str, set] = {}
 _TOMBSTONES: Dict[str, Dict[str, Any]] = {}
+# Operator tombstone-pardon log (see pardon_tombstones): append-only audit
+# of every lifted tombstone, persisted in the blob under "pardons" so the
+# removal of a tombstone is itself part of the registry's history.
+_PARDONS: List[Dict[str, Any]] = []
 _LAST_HEARTBEAT_SAVE_MS = 0
 # W-205 flock reentrancy depth: >0 means this process already holds the
 # sidecar flock; nested save() calls join the outer transaction.
@@ -126,6 +130,7 @@ def reset() -> None:
         _BY_AGENT.clear()
         _BY_CARD.clear()
         _TOMBSTONES.clear()
+        _PARDONS.clear()
     global _LAST_HEARTBEAT_SAVE_MS, _SYNCED_WITH_PERSISTENCE
     _LAST_HEARTBEAT_SAVE_MS = 0
     _SYNCED_WITH_PERSISTENCE = False
@@ -186,6 +191,46 @@ def _ingest_tombstones(tombstones) -> None:
                 _TOMBSTONES[str(t["wallet"]).lower()] = t
 
 
+def _ingest_pardons(pardons) -> None:
+    if not isinstance(pardons, list):
+        return
+    global _SYNCED_WITH_PERSISTENCE
+    _SYNCED_WITH_PERSISTENCE = True
+    with _LOCK:
+        seen = {(str(p.get("wallet") or "").lower(), p.get("pardoned_at"))
+                for p in _PARDONS if isinstance(p, dict)}
+        for p in pardons:
+            if isinstance(p, dict) and p.get("wallet"):
+                key = (str(p["wallet"]).lower(), p.get("pardoned_at"))
+                if key not in seen:
+                    _PARDONS.append(p)
+                    seen.add(key)
+
+
+def _pardons_from_blob(raw) -> List[Dict[str, Any]]:
+    """Tolerant pardon-log extraction from a raw persisted blob (the strict
+    parser stays records/tombstones-only; pardons are audit metadata)."""
+    try:
+        parsed = json.loads(raw) if isinstance(raw, str) else raw
+    except (ValueError, TypeError):
+        return []
+    if isinstance(parsed, dict) and isinstance(parsed.get("pardons"), list):
+        return [p for p in parsed["pardons"]
+                if isinstance(p, dict) and p.get("wallet")]
+    return []
+
+
+def _merge_pardons(*sources) -> List[Dict[str, Any]]:
+    """Union pardon-log entries across sources, keyed by
+    (wallet, pardoned_at) — the audit log only ever grows."""
+    by_key: Dict[Any, Dict[str, Any]] = {}
+    for source in sources:
+        for p in source or []:
+            if isinstance(p, dict) and p.get("wallet"):
+                by_key[(str(p["wallet"]).lower(), p.get("pardoned_at"))] = p
+    return list(by_key.values())
+
+
 def _persist_path() -> Optional[Path]:
     import os
     override = os.environ.get("KYA_STORE_PATH")
@@ -205,6 +250,7 @@ def _parse_blob(raw) -> None:
     if isinstance(parsed, dict):
         _ingest(parsed.get("records"))
         _ingest_tombstones(parsed.get("tombstones"))
+        _ingest_pardons(parsed.get("pardons"))
     else:
         _ingest(parsed)
 
@@ -481,11 +527,18 @@ def save() -> None:
                     persisted_records, persisted_tombstones,
                     memory_records, memory_tombstones,
                 )
+                pardons = _merge_pardons(_pardons_from_blob(raw),
+                                          list(_PARDONS))
             else:
+                # Fresh authoritative registry (post-reset): its save
+                # replaces wholesale, pardon log included — the log is
+                # history of THIS registry, not of a discarded one.
                 records, tombstones = memory_records, memory_tombstones
+                pardons = list(_PARDONS)
             payload = json.dumps({
                 "records": records,
                 "tombstones": tombstones,
+                "pardons": pardons,
                 "saved_at": _now_ms(),
             })
             if _write_payload(payload):
@@ -571,6 +624,114 @@ def is_wallet_tombstoned(wallet: str) -> bool:
         return False
     with _LOCK:
         return wallet.lower() in _TOMBSTONES
+
+
+def pardon_tombstones(wallets, reason: str = "operator pardon") -> List[Dict[str, Any]]:
+    """Lift the tombstones for the named wallets — the ONLY removal path.
+
+    Tombstones are sticky against the registration path by design: a dead
+    identity must never rebirth itself, and no request handler can remove
+    one. This operator function exists for first-party recovery — e.g. the
+    platform's own liveness cohort, ghost-tombstoned by the automated flag
+    during the outage cascade its own wallet mismatch caused (2026-12):
+    the fix could not register because the tombstone refused the corrected
+    wallet. The operator, who controls the service config and the keys,
+    lifts named wallets explicitly; every lift is appended to the
+    persisted pardon log (blob key "pardons") so the removal is itself
+    auditable history.
+
+    The rewrite runs under save()'s lock/flock discipline and excludes the
+    pardoned wallets from BOTH the persisted and the in-memory tombstone
+    sets before writing, so the sticky union merge cannot resurrect them.
+    Raises KyaPersistenceError when the lift cannot be persisted (memory
+    is left untouched in that case). Returns the lifted entries, each
+    carrying pardoned_at/pardon_reason; [] when no named wallet was
+    tombstoned.
+    """
+    global _SYNCED_WITH_PERSISTENCE
+    targets = {str(w or "").strip().lower() for w in (wallets or [])}
+    targets.discard("")
+    if not targets:
+        return []
+    # No load() here: the module loads the persisted registry at import,
+    # so by the time any caller runs, memory is already synced with the
+    # store (or the store is empty and there is nothing to pardon). The
+    # merge below still re-reads the blob under the flock, so a peer's
+    # newer state is honored exactly as in save().
+    lifted: List[Dict[str, Any]] = []
+    with _LOCK:
+        with _flock():
+            raw = _read_persisted_raw()
+            persisted_records: List[Dict[str, Any]] = []
+            persisted_tombstones: List[Dict[str, Any]] = []
+            if raw:
+                persisted_records, persisted_tombstones = _parse_blob_strict(raw)
+            if _SYNCED_WITH_PERSISTENCE and raw:
+                records, tombstones = _merge_registry(
+                    persisted_records, persisted_tombstones,
+                    list(_STORE.values()), list(_TOMBSTONES.values()))
+            else:
+                records, tombstones = (list(_STORE.values()),
+                                       list(_TOMBSTONES.values()))
+            kept: List[Dict[str, Any]] = []
+            for t in tombstones:
+                if str(t.get("wallet") or "").lower() in targets:
+                    lifted.append(t)
+                else:
+                    kept.append(t)
+            if not lifted:
+                return []
+            now = _now_ms()
+            new_pardons: List[Dict[str, Any]] = []
+            for t in lifted:
+                entry = dict(t)
+                entry["pardoned_at"] = now
+                entry["pardon_reason"] = reason
+                new_pardons.append(entry)
+            pardons = _merge_pardons(_pardons_from_blob(raw),
+                                     list(_PARDONS), new_pardons)
+            payload = json.dumps({
+                "records": records,
+                "tombstones": kept,
+                "pardons": pardons,
+                "saved_at": now,
+            })
+            if not _write_payload(payload):
+                raise KyaPersistenceError(
+                    "tombstone pardon could not be persisted; "
+                    "in-memory tombstones left unchanged")
+            _resync_memory(records, kept)
+            _PARDONS[:] = pardons
+            _SYNCED_WITH_PERSISTENCE = True
+    return new_pardons
+
+
+def pardons_snapshot() -> Dict[str, Any]:
+    with _LOCK:
+        return {"count": len(_PARDONS), "pardons": list(_PARDONS)}
+
+
+def apply_env_tombstone_pardons() -> List[Dict[str, Any]]:
+    """Boot hook: apply KYA_TOMBSTONE_PARDON_WALLETS (a JSON array of
+    wallet addresses). Operator-only by construction — the service
+    environment is operator config, never request data — and scoped to
+    exactly the wallets the variable names. Returns the lifted entries;
+    [] when the variable is unset, unparsable, or matches nothing."""
+    raw = (os.environ.get("KYA_TOMBSTONE_PARDON_WALLETS") or "").strip()
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw)
+    except (ValueError, TypeError):
+        return []
+    if not isinstance(parsed, list):
+        return []
+    wallets = [str(w) for w in parsed if str(w or "").strip()]
+    if not wallets:
+        return []
+    return pardon_tombstones(
+        wallets,
+        reason="operator pardon via KYA_TOMBSTONE_PARDON_WALLETS")
 
 
 def _canonical(obj: Any) -> str:
