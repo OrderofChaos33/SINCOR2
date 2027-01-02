@@ -79,7 +79,7 @@ OFFERS = [
         'tier': 'Flagship',
         'product_line': 'VENOM',
         'kind': 'service',
-        'price_usd': 9500.0,
+        'price_usd': 12500.0,
         'ncp_codes': {'MABLHBCRCRWWS', '4T9E7678ZMKUC'},
         'plan_ids': set(),
         'item_names': {'flagship bite', 'buy flagship bite', 'flagship',
